@@ -38,7 +38,8 @@ func main() {
 	h := handler.NewUserHandler(svc)
 	authSvc := service.NewAuthService(svc, cfg.JWTSecret)
 	authH := handler.NewAuthHandler(authSvc)
-	e := router.NewServer(h, authH, cfg.JWTSecret)
+	nbH := handler.NewNotebookHandler(service.NewNotebookService(repository.NewNotebookRepository(pool)))
+	e := router.NewServer(h, authH, nbH, cfg.JWTSecret)
 
 	// Start server
 	sc := echo.StartConfig{Address: ":" + cfg.Port}

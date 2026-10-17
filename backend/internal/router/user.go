@@ -8,7 +8,7 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 )
 
-func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, jwtSecret string) *echo.Echo {
+func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.NotebookHandler, jwtSecret string) *echo.Echo {
 	e := echo.New()
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.Recover())
@@ -21,5 +21,12 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, jwtSecret stri
 	me.GET("", h.GetMe)
 	me.PUT("", h.UpdateMe)
 	me.DELETE("", h.DeleteMe)
+
+	notebooks := e.Group("/notebooks", appmw.JWT(jwtSecret))
+	notebooks.GET("", nb.List)
+	notebooks.POST("", nb.Create)
+	notebooks.GET("/:id", nb.Get)
+	notebooks.PUT("/:id", nb.Update)
+	notebooks.DELETE("/:id", nb.Delete)
 	return e
 }
