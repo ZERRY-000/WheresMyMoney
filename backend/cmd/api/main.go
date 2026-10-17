@@ -15,7 +15,11 @@ import (
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("failed to load config", "error", err)
+		return
+	}
 
 	// connect to postgres
 	pool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
@@ -32,7 +36,9 @@ func main() {
 	repo := repository.NewUserRepository(pool)
 	svc := service.NewUserService(repo)
 	h := handler.NewUserHandler(svc)
-	e := router.NewServer(h)
+	authSvc := service.NewAuthService(svc, cfg.JWTSecret)
+	authH := handler.NewAuthHandler(authSvc)
+	e := router.NewServer(h, authH, cfg.JWTSecret)
 
 	// Start server
 	sc := echo.StartConfig{Address: ":" + cfg.Port}

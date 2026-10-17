@@ -5,12 +5,16 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"expense-tracker/internal/model"
 )
 
-var ErrUserNotFound = errors.New("user not found")
+var (
+	ErrUserNotFound = errors.New("user not found")
+	ErrEmailTaken   = errors.New("email already taken")
+)
 
 type UserRepository struct {
 	db *pgxpool.Pool
@@ -24,10 +28,66 @@ func NewUserRepository(db *pgxpool.Pool) *UserRepository {
 func (r *UserRepository) GetByID(ctx context.Context, id int) (model.User, error) {
 	var u model.User
 	err := r.db.QueryRow(ctx,
-		`SELECT id, email, name FROM users WHERE id = $1`, id,
-	).Scan(&u.ID, &u.Email, &u.Name)
+		`SELECT id, username, email, is_delete FROM users WHERE id = $1 AND is_delete = FALSE`, id,
+	).Scan(&u.ID, &u.Username, &u.Email, &u.IsDelete)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.User{}, ErrUserNotFound
 	}
 	return u, err
+}
+
+// GetByEmail also loads PasswordHash, for login.
+func (r *UserRepository) GetByEmail(ctx context.Context, email string) (model.User, error) {
+	var u model.User
+	err := r.db.QueryRow(ctx,
+		`SELECT id, username, email, is_delete, password_hash FROM users WHERE email = $1 AND is_delete = FALSE`, email,
+	).Scan(&u.ID, &u.Username, &u.Email, &u.IsDelete, &u.PasswordHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.User{}, ErrUserNotFound
+	}
+	return u, err
+}
+
+func (r *UserRepository) Create(ctx context.Context, username, email, passwordHash string) (model.User, error) {
+	var u model.User
+	err := r.db.QueryRow(ctx,
+		`INSERT INTO users (username, email, password_hash) VALUES ($1, $2, $3) RETURNING id, username, email, is_delete`,
+		username, email, passwordHash,
+	).Scan(&u.ID, &u.Username, &u.Email, &u.IsDelete)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
+		return model.User{}, ErrEmailTaken
+	}
+	return u, err
+}
+
+func (r *UserRepository) Update(ctx context.Context, id int, username, email *string) (model.User, error) {
+	var u model.User
+	// a nil pointer is sent as NULL, so COALESCE keeps the current value
+	err := r.db.QueryRow(ctx,
+		`UPDATE users SET username = COALESCE($1::text, username), email = COALESCE($2::text, email) WHERE id = $3 AND is_delete = FALSE RETURNING id, username, email, is_delete`,
+		username, email, id,
+	).Scan(&u.ID, &u.Username, &u.Email, &u.IsDelete)
+	if errors.Is(err, pgx.ErrNoRows) { // no row matched the id
+		return model.User{}, ErrUserNotFound
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
+		return model.User{}, ErrEmailTaken
+	}
+	return u, err
+}
+
+// Delete soft-deletes a user by setting is_delete = TRUE.
+func (r *UserRepository) Delete(ctx context.Context, id int) error {
+	tag, err := r.db.Exec(ctx,
+		`UPDATE users SET is_delete = TRUE WHERE id = $1 AND is_delete = FALSE`, id,
+	)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 { // no such user, or already deleted
+		return ErrUserNotFound
+	}
+	return nil
 }
