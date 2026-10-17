@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"expense-tracker/internal/model"
+	"wheresmymoney/internal/model"
 )
 
 var (

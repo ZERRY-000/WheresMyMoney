@@ -1,14 +1,14 @@
 services:
   db:
     image: postgres:17
-    container_name: expense-db
+    container_name: wheresmymoney-db
     restart: unless-stopped
     ports:
       - "5432:5432"
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: expense_tracker
+      POSTGRES_DB: wheresmymoney
     volumes:
       - pgdata:/var/lib/postgresql/data
 

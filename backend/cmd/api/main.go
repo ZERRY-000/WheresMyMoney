@@ -7,11 +7,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 
-	"expense-tracker/config"
-	"expense-tracker/internal/handler"
-	"expense-tracker/internal/repository"
-	"expense-tracker/internal/router"
-	"expense-tracker/internal/service"
+	"wheresmymoney/config"
+	"wheresmymoney/internal/handler"
+	"wheresmymoney/internal/repository"
+	"wheresmymoney/internal/router"
+	"wheresmymoney/internal/service"
 )
 
 func main() {

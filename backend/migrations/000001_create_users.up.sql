@@ -1,4 +1,4 @@
--- Expense tracker schema (PostgreSQL 17)
+-- WheresMyMoney schema (PostgreSQL 17)
 
 CREATE TABLE IF NOT EXISTS users (
     id         SERIAL PRIMARY KEY,

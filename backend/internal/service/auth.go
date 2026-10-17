@@ -9,8 +9,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 
-	"expense-tracker/internal/model"
-	"expense-tracker/internal/repository"
+	"wheresmymoney/internal/model"
+	"wheresmymoney/internal/repository"
 )
 
 // ErrInvalidCredentials covers both unknown email and wrong password, so

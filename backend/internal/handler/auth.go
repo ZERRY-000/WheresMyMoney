@@ -8,8 +8,8 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"expense-tracker/internal/repository"
-	"expense-tracker/internal/service"
+	"wheresmymoney/internal/repository"
+	"wheresmymoney/internal/service"
 )
 
 type AuthHandler struct {

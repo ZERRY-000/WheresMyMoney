@@ -5,8 +5,8 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"expense-tracker/internal/model"
-	"expense-tracker/internal/repository"
+	"wheresmymoney/internal/model"
+	"wheresmymoney/internal/repository"
 )
 
 type UserService struct {

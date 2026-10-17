@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	defaultDatabaseURL = "postgres://postgres:postgres@localhost:5432/expense_tracker"
+	defaultDatabaseURL = "postgres://postgres:postgres@localhost:5432/wheresmymoney"
 	defaultPort        = "1323"
 )
 

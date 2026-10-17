@@ -1,4 +1,4 @@
-module expense-tracker
+module wheresmymoney
 
 go 1.26.3
 

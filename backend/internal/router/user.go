@@ -1,8 +1,8 @@
 package router
 
 import (
-	"expense-tracker/internal/handler"
-	appmw "expense-tracker/internal/middleware"
+	"wheresmymoney/internal/handler"
+	appmw "wheresmymoney/internal/middleware"
 
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"

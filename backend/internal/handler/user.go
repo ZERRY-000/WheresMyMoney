@@ -8,9 +8,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"expense-tracker/internal/middleware"
-	"expense-tracker/internal/repository"
-	"expense-tracker/internal/service"
+	"wheresmymoney/internal/middleware"
+	"wheresmymoney/internal/repository"
+	"wheresmymoney/internal/service"
 )
 
 type UserHandler struct {
