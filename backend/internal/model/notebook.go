@@ -8,7 +8,7 @@ import (
 
 type Notebook struct {
 	ID        uuid.UUID `json:"id"`
-	UserID    int       `json:"user_id"`
+	UserID    uuid.UUID `json:"user_id"`
 	Name      string    `json:"name"`
 	IsDelete  bool      `json:"is_delete"`
 	CreatedAt time.Time `json:"created_at"`

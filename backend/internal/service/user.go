@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
 	"wheresmymoney/internal/model"
@@ -17,7 +18,7 @@ func NewUserService(repo *repository.UserRepository) *UserService {
 	return &UserService{repo: repo}
 }
 
-func (s *UserService) GetByID(ctx context.Context, id int) (model.User, error) {
+func (s *UserService) GetByID(ctx context.Context, id uuid.UUID) (model.User, error) {
 	return s.repo.GetByID(ctx, id)
 }
 
@@ -32,9 +33,9 @@ func (s *UserService) Create(ctx context.Context, username, email, password stri
 	}
 	return s.repo.Create(ctx, username, email, string(hash))
 }
-func (s *UserService) Update(ctx context.Context, id int, username, email *string) (model.User, error) {
+func (s *UserService) Update(ctx context.Context, id uuid.UUID, username, email *string) (model.User, error) {
 	return s.repo.Update(ctx, id, username, email)
 }
-func (s *UserService) Delete(ctx context.Context, id int) error {
+func (s *UserService) Delete(ctx context.Context, id uuid.UUID) error {
 	return s.repo.Delete(ctx, id)
 }

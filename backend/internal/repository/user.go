@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,7 +26,7 @@ func NewUserRepository(db *pgxpool.Pool) *UserRepository {
 	return &repo                   // return repo variable pointer
 }
 
-func (r *UserRepository) GetByID(ctx context.Context, id int) (model.User, error) {
+func (r *UserRepository) GetByID(ctx context.Context, id uuid.UUID) (model.User, error) {
 	var u model.User
 	err := r.db.QueryRow(ctx,
 		`SELECT id, username, email, is_delete FROM users WHERE id = $1 AND is_delete = FALSE`, id,
@@ -49,10 +50,14 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (model.Us
 }
 
 func (r *UserRepository) Create(ctx context.Context, username, email, passwordHash string) (model.User, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return model.User{}, err
+	}
 	var u model.User
-	err := r.db.QueryRow(ctx,
-		`INSERT INTO users (username, email, password_hash) VALUES ($1, $2, $3) RETURNING id, username, email, is_delete`,
-		username, email, passwordHash,
+	err = r.db.QueryRow(ctx,
+		`INSERT INTO users (id, username, email, password_hash) VALUES ($1, $2, $3, $4) RETURNING id, username, email, is_delete`,
+		id, username, email, passwordHash,
 	).Scan(&u.ID, &u.Username, &u.Email, &u.IsDelete)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
@@ -61,7 +66,7 @@ func (r *UserRepository) Create(ctx context.Context, username, email, passwordHa
 	return u, err
 }
 
-func (r *UserRepository) Update(ctx context.Context, id int, username, email *string) (model.User, error) {
+func (r *UserRepository) Update(ctx context.Context, id uuid.UUID, username, email *string) (model.User, error) {
 	var u model.User
 	// a nil pointer is sent as NULL, so COALESCE keeps the current value
 	err := r.db.QueryRow(ctx,
@@ -79,7 +84,7 @@ func (r *UserRepository) Update(ctx context.Context, id int, username, email *st
 }
 
 // Delete soft-deletes a user by setting is_delete = TRUE.
-func (r *UserRepository) Delete(ctx context.Context, id int) error {
+func (r *UserRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	tag, err := r.db.Exec(ctx,
 		`UPDATE users SET is_delete = TRUE WHERE id = $1 AND is_delete = FALSE`, id,
 	)
