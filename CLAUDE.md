@@ -1,0 +1,27 @@
+# WheresMyMoney
+Expense tracker: Go backend (Echo v5, pgx v5, JWT), Postgres 17 in Docker. Frontend not started yet.
+
+## Layout
+- `backend/internal/{handler,service,repository,model,middleware,router}`: requests go handler → service → repository.
+- New resources follow the notebook code as the pattern.
+- `backend/migrations`: SQL migrations. `docs/er-diagram.drawio`: ER diagram of the schema.
+- `_script/`: personal notes. `command.md` (how to run things), `idea.txt` (feature ideas), `next-task.txt` (todo list).
+
+## Conventions
+- IDs: UUID v7 generated in Go (`uuid.NewV7()`), never by the DB.
+- Soft delete: `is_delete BOOLEAN`. Every query filters `is_delete = FALSE`, and indexes are partial (`WHERE is_delete = FALSE`).
+- Ownership: the user id comes from the JWT (`/users/me`, `/notebooks`), never from the URL or body.
+- Money: BIGINT in satang, never float.
+- Commits: conventional style (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`).
+
+## Migrations
+golang-migrate, files named `NNNNNN_name.up.sql` / `.down.sql`.
+- Every up has a down that exactly undoes it.
+- Never edit a migration that has already been applied; add a new one.
+- After a schema change, update `docs/er-diagram.drawio` and the examples in `_script/command.md`.
+
+## Commands (from repo root)
+- DB: `docker compose up -d`
+- Migrate: `migrate -path backend/migrations -database "$DB" up` with `DB="postgres://postgres:postgres@localhost:5432/wheresmymoney?sslmode=disable"`
+- Run API: `cd backend && go run ./cmd/api` (port 1323)
+- Check: `cd backend && go build ./... && go test ./...`
