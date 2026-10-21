@@ -1,0 +1,37 @@
+info:
+  name: createTransactionTopicTooLong
+  type: http
+  seq: 11
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{txNotebookId}}/transactions"
+  body:
+    type: json
+    data: |-
+      {
+        "type": "expense",
+        "topic": "{{longTopic}}",
+        "amount": 6000
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("longTopic", "t".repeat(101));
+    - type: tests
+      code: |-
+        test("101-character topic returns 400", function () {
+          expect(res.status).to.equal(400);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

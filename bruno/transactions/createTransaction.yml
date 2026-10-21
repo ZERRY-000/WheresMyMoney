@@ -1,0 +1,59 @@
+info:
+  name: createTransaction
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{txNotebookId}}/transactions"
+  body:
+    type: json
+    data: |-
+      {
+        "type": "expense",
+        "topic": "  Lunch  ",
+        "detail": "with team",
+        "amount": 12050,
+        "category_id": "{{categoryId}}",
+        "occurred_at": "2026-10-21T12:30:00+07:00"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 201 && res.body.id) {
+          bru.setVar("transactionId", res.body.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 201 Created", function () {
+          expect(res.status).to.equal(201);
+        });
+
+        test("id is a UUID v7", function () {
+          expect(res.body.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        });
+
+        test("fields are saved", function () {
+          expect(res.body.notebook_id).to.equal(bru.getVar("txNotebookId"));
+          expect(res.body.category_id).to.equal(bru.getVar("categoryId"));
+          expect(res.body.topic).to.equal("Lunch");
+          expect(res.body.detail).to.equal("with team");
+          expect(res.body.amount).to.equal(12050);
+          expect(new Date(res.body.occurred_at).toISOString()).to.equal("2026-10-21T05:30:00.000Z");
+        });
+
+        test("source is manual", function () {
+          expect(res.body.source).to.equal("manual");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

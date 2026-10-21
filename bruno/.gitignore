@@ -1,0 +1,12 @@
+# Secrets
+.env*
+
+# CLI run reports (contain the bearer token in request headers)
+report.*
+
+# Dependencies
+node_modules
+
+# OS files
+.DS_Store
+Thumbs.db

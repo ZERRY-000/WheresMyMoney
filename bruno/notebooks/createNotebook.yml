@@ -1,0 +1,49 @@
+info:
+  name: createNotebook
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks"
+  body:
+    type: json
+    data: |
+      {
+        "name": "  เทสสมุดเล่มนี้ชื่อยาวมากๆ มากที่สุดยาวแบบจนทะลุร้อยตัวอักษรก็ยังยาวอยู่อย่างนั้น  "
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 201 && res.body.id) {
+          bru.setVar("notebookId", res.body.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 201 Created", function () {
+          expect(res.status).to.equal(201);
+        });
+
+        test("id is a UUID v7", function () {
+          expect(res.body.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        });
+
+        test("name is trimmed", function () {
+          expect(res.body.name).to.equal("เทสสมุดเล่มนี้ชื่อยาวมากๆ มากที่สุดยาวแบบจนทะลุร้อยตัวอักษรก็ยังยาวอยู่อย่างนั้น");
+        });
+
+        test("is not deleted", function () {
+          expect(res.body.is_delete).to.equal(false);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

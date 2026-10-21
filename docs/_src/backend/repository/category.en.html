@@ -1,0 +1,142 @@
+<!--config {"lang": "en", "title": "repository/category.go", "documented": ["ErrCategoryNotFound", "ErrCategoryNameTaken", "categoryColumns", "CategoryRepository", "NewCategoryRepository", "scanCategory", "List", "GetByID", "Create", "Update", "Delete"], "pkgs": ["context", "errors", "uuid", "pgx", "pgconn", "pgxpool", "model", "repository", "service"]} -->
+  <h1><code>repository/category.go</code></h1>
+  <p class="sub">File: <code>backend/internal/repository/category.go</code> · <a href="category.html">ภาษาไทย</a></p>
+  <p>The layer that talks to Postgres for the <code>categories</code> table: list, get, create, rename and soft delete.
+    Called by <code>CategoryService</code> and by <code>TransactionService</code> (to check that a transaction's category belongs to the user).</p>
+  <div class="note">Every query filters by <code>user_id</code> and <code>is_delete = FALSE</code>, so a user only sees their own categories; someone else's category looks the same as a missing one (<code>ErrCategoryNotFound</code>).</div>
+
+  <nav class="toc" id="top">
+    <strong>Contents</strong>
+    <ul>
+      <li><a href="#ErrCategoryNotFound"><code>var ErrCategoryNotFound, ErrCategoryNameTaken</code></a>
+        <span class="desc">Errors the repository returns upward; the handler turns them into 404 and 409</span></li>
+      <li><a href="#categoryColumns"><code>const categoryColumns</code></a>
+        <span class="desc">The column list every <code>SELECT</code> / <code>RETURNING</code> uses, in the order <code>scanCategory</code> reads</span></li>
+      <li><a href="#CategoryRepository"><code>NewCategoryRepository(db *pgxpool.Pool) *CategoryRepository</code></a>
+        <span class="desc">The struct holding the connection pool, and its constructor</span></li>
+      <li><a href="#scanCategory"><code>scanCategory(row pgx.Row) (model.Category, error)</code></a>
+        <span class="desc">Reads one row into a <code>model.Category</code> and maps DB errors to repository errors</span></li>
+      <li><a href="#List"><code>List(ctx, userID uuid.UUID, typ string) ([]model.Category, error)</code></a>
+        <span class="desc">All of the user's categories in creation order, optionally filtered by type</span></li>
+      <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Category, error)</code></a>
+        <span class="desc">One category by id, if it is the user's and not deleted</span></li>
+      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code></a>
+        <span class="desc">Creates a category with a UUID v7; a duplicate name gives <code>ErrCategoryNameTaken</code></span></li>
+      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code></a>
+        <span class="desc">Renames only; the type can't change</span></li>
+      <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
+        <span class="desc">Soft delete (<code>is_delete = TRUE</code>); linked transactions keep their <code>category_id</code></span></li>
+      <li><a href="#examples">Usage examples</a>
+        <span class="desc">Services calling the repository, and how it is built in <code>main.go</code></span></li>
+    </ul>
+  </nav>
+
+  <h2 id="ErrCategoryNotFound"><a id="ErrCategoryNameTaken"></a><code>var ErrCategoryNotFound, ErrCategoryNameTaken</code> <a class="top" href="#top">↑ Contents</a></h2>
+  {{legend}}
+  <p>Errors the upper layers check with <code>errors.Is</code>, without knowing about pgx errors.</p>
+  {{pre:backend/internal/repository/category.go:15-18}}
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>When</th><th>Handler answers</th></tr>
+    <tr><td><code>ErrCategoryNotFound</code></td><td>No matching row: the id doesn't exist, belongs to another user, or is deleted</td><td><span class="err">404</span> <code>category not found</code></td></tr>
+    <tr><td><code>ErrCategoryNameTaken</code></td><td>Hits the unique index <code>(user_id, type, name)</code> on create or rename</td><td><span class="err">409</span> <code>category name already taken</code></td></tr>
+  </table></div>
+
+  <h2 id="categoryColumns"><code>const categoryColumns</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The column list reused by every query. Its order must match the <code>row.Scan</code> order in <code>scanCategory</code>; adding a column means changing both.</p>
+  {{pre:backend/internal/repository/category.go:20-20}}
+
+  <h2 id="CategoryRepository"><a id="NewCategoryRepository"></a><code>NewCategoryRepository(db *pgxpool.Pool) *CategoryRepository</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The struct holding the pgx connection pool. Every method runs its query on <code>r.db</code>. Built once in <code>main.go</code>.</p>
+  {{pre:backend/internal/repository/category.go:22-28}}
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>db</code></td><td>The connection pool (<code>*pgxpool.Pool</code>), shared with the other repositories</td></tr>
+  </table></div>
+
+  <h2 id="scanCategory"><code>scanCategory(row pgx.Row) (model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Reads one result row (from <code>QueryRow</code>, or one step of <code>rows</code>) into a <code>model.Category</code>, and maps DB errors to repository errors. Every method that returns a category goes through here.</p>
+  {{code:backend/internal/repository/category.go:30-41:s1=31-32,s2=33-35,s3=36-39,s4=40-40}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Scan the columns, in <code>categoryColumns</code> order, into <code>c</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>No row (<code>pgx.ErrNoRows</code>) → <code>ErrCategoryNotFound</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Postgres error code <code>23505</code> (unique_violation) → <code>ErrCategoryNameTaken</code>. This works because <code>INSERT</code>/<code>UPDATE ... RETURNING</code> errors come out at scan time</span></li>
+    <li class="s4"><span class="badge">4</span><span>Return the category and any other error as is</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>row</code></td><td>One result row, a <code>pgx.Row</code>; works for both <code>QueryRow(...)</code> and <code>rows</code> in a loop</td></tr>
+    <tr><td><code>c</code></td><td>The scanned category</td></tr>
+    <tr><td><code>err</code></td><td>The error from <code>Scan</code>, including errors from the query itself</td></tr>
+    <tr><td><code>pgErr</code></td><td>The Postgres error (<code>*pgconn.PgError</code>), used to read its <code>Code</code></td></tr>
+  </table></div>
+
+  <h2 id="List"><code>List(ctx, userID uuid.UUID, typ string) ([]model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Returns the user's categories that aren't deleted, ordered by <code>id</code>. The id is a UUID v7, so this is creation order. If <code>typ</code> is not empty, only that type is returned.</p>
+  {{code:backend/internal/repository/category.go:46-66:s1=48-54,s2=55-57,s3=58-64,s4=65-65}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Query with <code>($2 = '' OR type = $2)</code>: an empty <code>typ</code> matches every type, so one query covers both cases</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>defer rows.Close()</code>, and start with an empty non-nil slice so the JSON is <code>[]</code>, not <code>null</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Scan each row with <code>scanCategory</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>Return the list with <code>rows.Err()</code> (any error that happened while iterating)</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>ctx</code></td><td>The request context; if the client disconnects, the query is cancelled</td></tr>
+    <tr><td><code>userID</code></td><td>The owner, from the JWT</td></tr>
+    <tr><td><code>typ</code></td><td><code>"income"</code>, <code>"expense"</code> or <code>""</code> (no filter); already checked by the handler</td></tr>
+    <tr><td><code>rows</code></td><td>The multi-row query result; must always be closed</td></tr>
+    <tr><td><code>categories</code></td><td>The result collected in the loop</td></tr>
+  </table></div>
+
+  <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Returns one category by <code>id</code> if it belongs to <code>userID</code> and isn't deleted; otherwise <code>ErrCategoryNotFound</code>. Used by <code>GET /categories/:id</code> and when checking a transaction's category.</p>
+  {{pre:backend/internal/repository/category.go:68-72}}
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>id</code></td><td>The id of the wanted category</td></tr>
+    <tr><td><code>userID</code></td><td>The owner, from the JWT</td></tr>
+  </table></div>
+
+  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Creates a category and returns the saved row (with <code>created_at</code> from the DB). If the name and type match one of the user's categories that isn't deleted, it returns <code>ErrCategoryNameTaken</code>.</p>
+  {{code:backend/internal/repository/category.go:74-83:s1=75-78,s2=79-82}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Make the id with <code>uuid.NewV7()</code> in Go (the DB doesn't generate ids)</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>INSERT ... RETURNING</code>, then scan through <code>scanCategory</code>, which turns a unique violation into <code>ErrCategoryNameTaken</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>name</code></td><td>The name, already trimmed and length-checked by the handler</td></tr>
+    <tr><td><code>typ</code></td><td><code>"income"</code> or <code>"expense"</code></td></tr>
+    <tr><td><code>id</code></td><td>The new category's UUID v7</td></tr>
+  </table></div>
+
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Renames only, and returns the updated row. The type can't change, because linked transactions must always have the same type as their category. Not found gives <code>ErrCategoryNotFound</code>; a duplicate name gives <code>ErrCategoryNameTaken</code>.</p>
+  {{pre:backend/internal/repository/category.go:85-92}}
+
+  <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Soft delete: sets <code>is_delete = TRUE</code> instead of removing the row. The same name can be created again, because the unique index is partial (only rows that aren't deleted).</p>
+  {{code:backend/internal/repository/category.go:94-107:s1=97-102,s2=103-105,s3=106-106}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span><code>UPDATE ... SET is_delete = TRUE</code>, only on the user's row that isn't deleted yet</span></li>
+    <li class="s2"><span class="badge">2</span><span>No row changed (missing, someone else's, or already deleted) → <code>ErrCategoryNotFound</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Success: return <code>nil</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>tag</code></td><td>The result of <code>Exec</code>; <code>RowsAffected()</code> tells how many rows changed</td></tr>
+  </table></div>
+  <div class="note">Transactions linked to this category keep their <code>category_id</code>, but no transaction can be created or updated to point at a deleted category (<code>GetByID</code> won't find it).</div>
+
+  <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
+  <h3>The service passes calls on to the repository (<code>service/category.go</code>)</h3>
+  {{pre:backend/internal/service/category.go:20-22}}
+  <h3>Checking a transaction's category (<code>service/transaction.go</code>)</h3>
+  {{pre:backend/internal/service/transaction.go:30-47}}
+  <h3>Built once and shared by two services (<code>cmd/api/main.go</code>)</h3>
+  {{pre:backend/cmd/api/main.go:42-45}}

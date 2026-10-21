@@ -1,0 +1,37 @@
+info:
+  name: createCategoryNameMaxLength
+  type: http
+  seq: 7
+
+http:
+  method: POST
+  url: "{{URL}}/categories"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "{{longName}}",
+        "type": "expense"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("longName", "x".repeat(87) + Date.now());
+    - type: tests
+      code: |-
+        test("100-character name returns 201", function () {
+          expect(bru.getVar("longName")).to.have.lengthOf(100);
+          expect(res.status).to.equal(201);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

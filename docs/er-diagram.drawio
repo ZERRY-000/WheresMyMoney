@@ -1,0 +1,130 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="er" name="ER Diagram">
+    <mxGraphModel dx="1051" dy="608" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0" adaptiveColors="auto">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="u" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;collapsible=0;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="users" vertex="1">
+          <mxGeometry height="210" width="260" x="40" y="40" as="geometry" />
+        </mxCell>
+        <mxCell id="u1" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="&lt;b&gt;PK&lt;/b&gt;  id : UUID" vertex="1">
+          <mxGeometry height="30" width="260" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="u2" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="email : TEXT (unique when active)" vertex="1">
+          <mxGeometry height="30" width="260" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="u3" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="username : TEXT" vertex="1">
+          <mxGeometry height="30" width="260" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="u4" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="password_hash : TEXT (nullable)" vertex="1">
+          <mxGeometry height="30" width="260" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="u5" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="is_delete : BOOLEAN" vertex="1">
+          <mxGeometry height="30" width="260" y="150" as="geometry" />
+        </mxCell>
+        <mxCell id="u6" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="created_at : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="30" width="260" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="n" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;collapsible=0;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="notebooks" vertex="1">
+          <mxGeometry height="210" width="250" x="400" y="40" as="geometry" />
+        </mxCell>
+        <mxCell id="n1" parent="n" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="&lt;b&gt;PK&lt;/b&gt;  id : UUID (v7)" vertex="1">
+          <mxGeometry height="30" width="250" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="n2" parent="n" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="&lt;b&gt;FK&lt;/b&gt;  user_id : UUID" vertex="1">
+          <mxGeometry height="30" width="250" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="n3" parent="n" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="name : TEXT" vertex="1">
+          <mxGeometry height="30" width="250" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="n4" parent="n" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="is_delete : BOOLEAN" vertex="1">
+          <mxGeometry height="30" width="250" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="n5" parent="n" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="created_at : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="30" width="250" y="150" as="geometry" />
+        </mxCell>
+        <mxCell id="n6" parent="n" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="updated_at : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="30" width="250" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="t" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;collapsible=0;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" value="transactions" vertex="1">
+          <mxGeometry height="390" width="300" x="750" y="40" as="geometry" />
+        </mxCell>
+        <mxCell id="t1" parent="t" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="&lt;b&gt;PK&lt;/b&gt;  id : UUID (v7)" vertex="1">
+          <mxGeometry height="30" width="300" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="t2" parent="t" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="&lt;b&gt;FK&lt;/b&gt;  notebook_id : UUID" vertex="1">
+          <mxGeometry height="30" width="300" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="t3" parent="t" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="&lt;b&gt;FK&lt;/b&gt;  category_id : UUID (nullable)" vertex="1">
+          <mxGeometry height="30" width="300" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="t4" parent="t" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="type : TEXT (income | expense)" vertex="1">
+          <mxGeometry height="30" width="300" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="t5" parent="t" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="topic : TEXT" vertex="1">
+          <mxGeometry height="30" width="300" y="150" as="geometry" />
+        </mxCell>
+        <mxCell id="t6" parent="t" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="detail : TEXT (nullable)" vertex="1">
+          <mxGeometry height="30" width="300" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="t7" parent="t" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="amount : BIGINT (satang, &amp;gt; 0)" vertex="1">
+          <mxGeometry height="30" width="300" y="210" as="geometry" />
+        </mxCell>
+        <mxCell id="t8" parent="t" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="occurred_at : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="30" width="300" y="240" as="geometry" />
+        </mxCell>
+        <mxCell id="t9" parent="t" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="source : TEXT (manual | import)" vertex="1">
+          <mxGeometry height="30" width="300" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="t10" parent="t" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="is_delete : BOOLEAN" vertex="1">
+          <mxGeometry height="30" width="300" y="300" as="geometry" />
+        </mxCell>
+        <mxCell id="t11" parent="t" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="created_at : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="30" width="300" y="330" as="geometry" />
+        </mxCell>
+        <mxCell id="t12" parent="t" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="updated_at : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="30" width="300" y="360" as="geometry" />
+        </mxCell>
+        <mxCell id="c" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;collapsible=0;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" value="categories" vertex="1">
+          <mxGeometry height="210" width="260" x="40" y="340" as="geometry" />
+        </mxCell>
+        <mxCell id="c1" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="&lt;b&gt;PK&lt;/b&gt;  id : UUID (v7)" vertex="1">
+          <mxGeometry height="30" width="260" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="c2" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="&lt;b&gt;FK&lt;/b&gt;  user_id : UUID" vertex="1">
+          <mxGeometry height="30" width="260" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="c3" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="name : TEXT" vertex="1">
+          <mxGeometry height="30" width="260" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="c4" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="type : TEXT (income | expense)" vertex="1">
+          <mxGeometry height="30" width="260" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="c5" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="is_delete : BOOLEAN" vertex="1">
+          <mxGeometry height="30" width="260" y="150" as="geometry" />
+        </mxCell>
+        <mxCell id="c6" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="created_at : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="30" width="260" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="u1" style="edgeStyle=entityRelationEdgeStyle;html=1;startArrow=ERmandOne;endArrow=ERmany;startFill=0;endFill=0;" target="n2" value="owns">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="u" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=ERmandOne;endArrow=ERmany;startFill=0;endFill=0;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" target="c" value="owns">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="n1" style="edgeStyle=entityRelationEdgeStyle;html=1;startArrow=ERmandOne;endArrow=ERmany;startFill=0;endFill=0;" target="t2" value="contains">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="c1" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=ERzeroToOne;endArrow=ERmany;startFill=0;endFill=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" target="t3" value="tags">
+          <mxGeometry relative="1" x="-0.3454" as="geometry">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="696.8" y="385" />
+              <mxPoint x="696.8" y="145" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

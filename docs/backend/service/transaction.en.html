@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>service/transaction.go</title>
+<style>
+  :root {
+    --bg: #fafaf9; --fg: #1c1917; --muted: #57534e; --border: #e7e5e4;
+    --card: #ffffff; --code-bg: #f5f5f4; --accent: #0f766e; --err: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --muted: #a8a29e; --border: #44403c;
+      --card: #292524; --code-bg: #0c0a09; --accent: #2dd4bf; --err: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+  }
+  main { max-width: 820px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.2rem; margin: 40px 0 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+  h3 { font-size: 1rem; margin: 24px 0 8px; color: var(--muted); }
+  p { margin: 8px 0; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  code { font: 0.9em ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  h1 code, h2 code { background: none; padding: 0; color: var(--accent); }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td:first-child { white-space: nowrap; }
+  ol { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .err { color: var(--err); font-weight: 600; }
+  /* snippets are always dark, whatever the page theme */
+  pre, .code { --snip-bg: #0d1117; --snip-fg: #e6edf3; --snip-muted: #8b949e; --snip-border: #30363d; }
+  pre { background: var(--snip-bg); color: var(--snip-fg); border: 1px solid var(--snip-border); border-radius: 8px; padding: 12px 14px; overflow-x: auto; margin: 12px 0; }
+  pre code { background: none; color: inherit; padding: 0; font-size: 0.85rem; line-height: 1.55; }
+  pre .c { color: var(--snip-muted); font-style: italic; }
+  /* Go syntax colors, filled in by the script at the bottom */
+  .t-kw  { color: #ff7b72; }                     /* func, return, if, var, const, nil */
+  .t-ty  { color: #7ee787; }                     /* string, error, any, pkg.Type */
+  .t-fn  { color: #d2a8ff; }                     /* function and method names */
+  .t-pkg { color: #79c0ff; }                     /* package names: echo, jwt, strings */
+  .t-par { color: #ffa657; font-style: italic; } /* parameters: secret, next, c */
+  .t-str { color: #a5d6ff; }                     /* "strings" */
+  .t-num { color: #79c0ff; }
+  .t-op  { color: #56d4dd; }                     /* := == ! || & * . , */
+  .t-pun { color: #e3b341; }                     /* ( ) [ ] { } */
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; background: #0d1117; border: 1px solid #30363d; border-radius: 8px;
+    padding: 8px 14px; margin: 12px 0; font: 0.8rem ui-monospace, "Cascadia Code", Consolas, monospace; color: #e6edf3; }
+  /* code block where each line is its own div, so a step can be colored across full lines */
+  .code { background: var(--snip-bg); color: var(--snip-fg); border: 1px solid var(--snip-border); border-radius: 8px; padding: 12px 0; overflow-x: auto; margin: 12px 0;
+    font: 0.85rem/1.55 ui-monospace, "Cascadia Code", Consolas, monospace; tab-size: 4; }
+  .code > div { white-space: pre; padding: 0 14px; min-height: 1.55em; border-left: 3px solid transparent; }
+  .code .c { color: var(--snip-muted); font-style: italic; }
+  .s1 { --step: #2563eb; } .s2 { --step: #9333ea; } .s3 { --step: #d97706; } .s4 { --step: #16a34a; }
+  /* lighter shades of the same step colors, readable on the dark snippet background */
+  .code .s1 { --step: #60a5fa; } .code .s2 { --step: #c084fc; } .code .s3 { --step: #fbbf24; } .code .s4 { --step: #4ade80; }
+  .code > div.s1, .code > div.s2, .code > div.s3, .code > div.s4 {
+    border-left-color: var(--step); background: color-mix(in srgb, var(--step) 16%, transparent); }
+  .steps { list-style: none; padding: 0; }
+  .steps li { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-left: 3px solid var(--step); border-radius: 4px;
+    background: color-mix(in srgb, var(--step) 10%, transparent); }
+  .badge { flex: none; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%;
+    background: var(--step); color: #fff; font-size: 0.8rem; font-weight: 700; }
+  html { scroll-behavior: smooth; }
+  h2 { scroll-margin-top: 16px; }
+  h2:target { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 25%, transparent); } to { background: transparent; } }
+  .toc { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; margin: 16px 0; }
+  .toc strong { font-size: 0.85rem; color: var(--muted); }
+  .toc ul { margin: 4px 0 0; padding-left: 20px; }
+  .toc a, h2 .top { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc li { margin: 8px 0; }
+  .toc .desc { display: block; color: var(--muted); font-size: 0.9rem; }
+  h2 .top { float: right; font-size: 0.8rem; font-weight: 400; }
+  /* names in snippets that jump to their section */
+  .code a, pre a { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .code a:hover, pre a:hover { text-decoration-style: solid; }
+  .note { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1><code>service/transaction.go</code></h1>
+  <p class="sub">File: <code>backend/internal/service/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
+  <p>The transaction rules the DB doesn't enforce: the notebook and category must be the user's, a transaction's type must match its category's type, and paging (fetching one extra row to know whether there is a next page).
+    Sits between <code>TransactionHandler</code> and three repositories: transaction, notebook and category.</p>
+
+  <nav class="toc" id="top">
+    <strong>Contents</strong>
+    <ul>
+      <li><a href="#ErrInvalidCategory"><code>var ErrInvalidCategory, ErrCategoryTypeMismatch</code></a>
+        <span class="desc">Category errors of a transaction; the handler answers 400 for both</span></li>
+      <li><a href="#TransactionService"><code>NewTransactionService(repo, notebooks, categories) *TransactionService</code></a>
+        <span class="desc">The struct holding three repositories, and its constructor</span></li>
+      <li><a href="#checkCategory"><code>checkCategory(ctx, userID uuid.UUID, in model.TransactionInput) error</code></a>
+        <span class="desc">If there is a category: it must be the user's, not deleted, and of the same type</span></li>
+      <li><a href="#Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error)</code></a>
+        <span class="desc">One page + the cursor of the next page (<code>nil</code> = last page)</span></li>
+      <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
+        <span class="desc">One transaction</span></li>
+      <li><a href="#Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
+        <span class="desc">Checks notebook and category, then inserts as <code>SourceManual</code></span></li>
+      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
+        <span class="desc">Checks the category, then replaces every field</span></li>
+      <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
+        <span class="desc">Soft delete</span></li>
+      <li><a href="#examples">Usage examples</a>
+        <span class="desc">The handler calling <code>Search</code>, and how it is built in <code>main.go</code></span></li>
+    </ul>
+  </nav>
+
+  <h2 id="ErrInvalidCategory"><a id="ErrCategoryTypeMismatch"></a><code>var ErrInvalidCategory, ErrCategoryTypeMismatch</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <div class="legend">
+    <span class="t-kw">keyword</span><span class="t-ty">type</span><span class="t-fn">function</span><span class="t-pkg">package</span>
+    <span class="t-par">parameter</span><span class="t-str">"string"</span><span class="t-op">operator := ! &amp; *</span><span class="t-pun">( ) { } [ ]</span>
+  </div>
+  <p>Errors returned by <code>checkCategory</code>. The handler turns them into 400 (not 404), because what's wrong is a field in the body, not the resource in the URL.</p>
+  <pre><code class="go">var (
+	<span class="c">// ErrInvalidCategory: category_id is not one of the user's active categories.</span>
+	ErrInvalidCategory = errors.New("invalid category")
+	<span class="c">// ErrCategoryTypeMismatch: the transaction's type differs from its category's type.</span>
+	ErrCategoryTypeMismatch = errors.New("category type does not match transaction type")
+)</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>When</th><th>Handler answers</th></tr>
+    <tr><td><code>ErrInvalidCategory</code></td><td><code>category_id</code> doesn't exist, is someone else's, or is deleted</td><td><span class="err">400</span> <code>category not found</code></td></tr>
+    <tr><td><code>ErrCategoryTypeMismatch</code></td><td>e.g. an income transaction under an expense category</td><td><span class="err">400</span> <code>category type does not match transaction type</code></td></tr>
+  </table></div>
+
+  <h2 id="TransactionService"><a id="NewTransactionService"></a><code>NewTransactionService(repo, notebooks, categories) *TransactionService</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Holds three repositories, because it checks notebooks and categories too, not just transactions. The <code>NotebookRepository</code> and <code>CategoryRepository</code> are the same instances the notebook and category services use (built once in <code>main.go</code>).</p>
+  <pre><code class="go">type TransactionService struct {
+	repo       *repository.TransactionRepository
+	notebooks  *repository.NotebookRepository
+	categories *repository.CategoryRepository
+}
+
+func NewTransactionService(repo *repository.TransactionRepository, notebooks *repository.NotebookRepository, categories *repository.CategoryRepository) *TransactionService {
+	return &amp;TransactionService{repo: repo, notebooks: notebooks, categories: categories}
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>repo</code></td><td>The <code>transactions</code> repository</td></tr>
+    <tr><td><code>notebooks</code></td><td>Its <code>GetByID</code> checks that a notebook is the user's</td></tr>
+    <tr><td><code>categories</code></td><td>Its <code>GetByID</code> checks the category</td></tr>
+  </table></div>
+
+  <h2 id="checkCategory"><code>checkCategory(ctx, userID uuid.UUID, in model.TransactionInput) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The DB foreign key only checks that the category exists, not who owns it. This function checks the rest. Used on both create and update.</p>
+  <div class="code">
+<div><span class="c">// checkCategory makes sure the category (if set) is the user's and has the same type.</span></div>
+<div><span class="c">// The DB foreign key only checks that the category exists, not who owns it.</span></div>
+<div>func (s *TransactionService) checkCategory(ctx context.Context, userID uuid.UUID, in model.TransactionInput) error {</div>
+<div class="s1">	if in.CategoryID == nil {</div>
+<div class="s1">		return nil</div>
+<div class="s1">	}</div>
+<div class="s2">	c, err := s.categories.GetByID(ctx, userID, *in.CategoryID)</div>
+<div class="s2">	if errors.Is(err, repository.ErrCategoryNotFound) {</div>
+<div class="s2">		return ErrInvalidCategory</div>
+<div class="s2">	}</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return err</div>
+<div class="s2">	}</div>
+<div class="s3">	if c.Type != in.Type {</div>
+<div class="s3">		return ErrCategoryTypeMismatch</div>
+<div class="s3">	}</div>
+<div class="s4">	return nil</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>No category → fine (the category is optional)</span></li>
+    <li class="s2"><span class="badge">2</span><span>Look up the user's category that isn't deleted → not found: <code>ErrInvalidCategory</code> (<span class="err">400</span>)</span></li>
+    <li class="s3"><span class="badge">3</span><span>Type differs → <code>ErrCategoryTypeMismatch</code> (<span class="err">400</span>)</span></li>
+    <li class="s4"><span class="badge">4</span><span>OK</span></li>
+  </ol>
+  <div class="note">It checks before writing, so there is a small gap: if the category is deleted right between the check and the insert, the transaction points at a deleted category. Acceptable for a single-user app.</div>
+
+  <h2 id="Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Returns one page, plus the cursor of its last row if there is a next page (<code>nil</code> on the last page). Selecting a notebook that isn't the user's is an error right away; it is not silently dropped.</p>
+  <div class="code">
+<div><span class="c">// Search returns one page of transactions and the cursor of the next page (nil on the</span></div>
+<div><span class="c">// last page). It returns ErrNotebookNotFound if any selected notebook isn't the user's,</span></div>
+<div><span class="c">// rather than silently leaving it out.</span></div>
+<div>func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error) {</div>
+<div class="s1">	for _, id := range f.NotebookIDs {</div>
+<div class="s1">		if _, err := s.notebooks.GetByID(ctx, userID, id); err != nil {</div>
+<div class="s1">			return nil, nil, err</div>
+<div class="s1">		}</div>
+<div class="s1">	}</div>
+<div class="s2">	<span class="c">// fetch one extra row: if it comes back, there is a next page</span></div>
+<div class="s2">	limit := f.Limit</div>
+<div class="s2">	f.Limit = limit + 1</div>
+<div class="s2">	items, err := s.repo.Search(ctx, userID, f)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return nil, nil, err</div>
+<div class="s2">	}</div>
+<div class="s3">	if len(items) &lt;= limit {</div>
+<div class="s3">		return items, nil, nil</div>
+<div class="s3">	}</div>
+<div class="s4">	items = items[:limit]</div>
+<div class="s4">	last := items[limit-1]</div>
+<div class="s4">	return items, &amp;model.TransactionCursor{OccurredAt: last.OccurredAt, ID: last.ID}, nil</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Every selected notebook must be the user's → otherwise <code>repository.ErrNotebookNotFound</code> (<span class="err">404</span>)</span></li>
+    <li class="s2"><span class="badge">2</span><span>Ask the repository for <code>limit + 1</code> rows</span></li>
+    <li class="s3"><span class="badge">3</span><span>Got <code>limit</code> or fewer → this is the last page, cursor is <code>nil</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>Got more → drop the extra row and return <code>(OccurredAt, ID)</code> of the last remaining row as the cursor</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>limit</code></td><td>What the user asked for (from <code>?limit=</code>, or 50)</td></tr>
+    <tr><td><code>items</code></td><td>Rows from the repository</td></tr>
+    <tr><td><code>last</code></td><td>The last row of this page; the next page starts after it</td></tr>
+  </table></div>
+  <div class="note">Why one extra row: fetching exactly <code>limit</code> and getting a full page can't tell whether there is more, so the client would make another call and get an empty page. One extra row avoids that without a slower <code>COUNT(*)</code>.</div>
+
+  <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Passes through to the repository; the ownership check is in its query.</p>
+  <pre><code class="go">func (s *TransactionService) GetByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (model.Transaction, error) {
+	return s.repo.GetByID(ctx, userID, id)
+}</code></pre>
+
+  <h2 id="Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Does all the checks before calling <code>repo.Create</code>, because the repository doesn't check ownership.</p>
+  <div class="code">
+<div>func (s *TransactionService) Create(ctx context.Context, userID uuid.UUID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error) {</div>
+<div class="s1">	if _, err := s.notebooks.GetByID(ctx, userID, notebookID); err != nil {</div>
+<div class="s1">		return model.Transaction{}, err</div>
+<div class="s1">	}</div>
+<div class="s2">	if err := s.checkCategory(ctx, userID, in); err != nil {</div>
+<div class="s2">		return model.Transaction{}, err</div>
+<div class="s2">	}</div>
+<div class="s3">	return s.repo.Create(ctx, notebookID, model.SourceManual, in)</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>The notebook must be the user's → otherwise <span class="err">404</span> <code>notebook not found</code></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>checkCategory</code> → <span class="err">400</span></span></li>
+    <li class="s3"><span class="badge">3</span><span>Insert, always with source <code>model.SourceManual</code></span></li>
+  </ol>
+
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Checks the category, then replaces every field. Ownership of the transaction is checked in <code>repo.Update</code>'s query; not found gives <code>ErrTransactionNotFound</code>.</p>
+  <pre><code class="go">func (s *TransactionService) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error) {
+	if err := s.checkCategory(ctx, userID, in); err != nil {
+		return model.Transaction{}, err
+	}
+	return s.repo.Update(ctx, userID, id, in)
+}</code></pre>
+
+  <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Soft delete, passed through to the repository.</p>
+  <pre><code class="go">func (s *TransactionService) Delete(ctx context.Context, userID uuid.UUID, id uuid.UUID) error {
+	return s.repo.Delete(ctx, userID, id)
+}</code></pre>
+
+  <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
+  <h3>The handler calls <code>Search</code> and turns the cursor into <code>next_cursor</code> (<code>handler/transaction.go</code>)</h3>
+  <pre><code class="go"><span class="c">// List is GET /transactions: one page of the user's transactions across the selected</span>
+<span class="c">// notebooks (all of them if none is given), newest first. Send next_cursor back as</span>
+<span class="c">// ?cursor= with the same filters to get the following page.</span>
+func (h *TransactionHandler) List(c *echo.Context) error {
+	f, err := bindTransactionFilter(c)
+	if err != nil {
+		return err
+	}
+	items, next, err := h.svc.Search(c.Request().Context(), middleware.UserID(c), f)
+	if err != nil {
+		return transactionErr(err)
+	}
+	page := transactionPage{Items: items}
+	if next != nil {
+		s := encodeCursor(*next)
+		page.NextCursor = &amp;s
+	}
+	return c.JSON(http.StatusOK, page)
+}</code></pre>
+  <h3>Built in <code>cmd/api/main.go</code> (sharing <code>nbRepo</code>, <code>catRepo</code> with the other services)</h3>
+  <pre><code class="go">	nbRepo := repository.NewNotebookRepository(pool)
+	catRepo := repository.NewCategoryRepository(pool)
+	nbH := handler.NewNotebookHandler(service.NewNotebookService(nbRepo))
+	catH := handler.NewCategoryHandler(service.NewCategoryService(catRepo))
+	txH := handler.NewTransactionHandler(service.NewTransactionService(repository.NewTransactionRepository(pool), nbRepo, catRepo))
+	e := router.NewServer(h, authH, nbH, catH, txH, cfg.JWTSecret)</code></pre>
+</main>
+<script>
+// Tiny Go highlighter: wraps tokens of every Go snippet in t-* spans.
+// Comments are already wrapped in span.c by hand and are left alone.
+(() => {
+  // ---- fill these per page ----
+  // names documented on this page; their uses in snippets link to the section (h2 id)
+  const DOCUMENTED = new Set(['ErrInvalidCategory','ErrCategoryTypeMismatch','TransactionService','NewTransactionService','checkCategory']);
+  // package names used in the snippets
+  const PKGS = new Set(['context','errors','uuid','model','repository','service','handler','middleware','http']);
+  // tooltip on those links, in the page language (build.js sets it from cfg.lang)
+  const LINK_TITLE = 'Go to ';
+  // -----------------------------
+
+  const KEYWORDS = new Set(['func', 'return', 'if', 'else', 'var', 'const', 'for', 'range', 'package', 'import',
+    'type', 'struct', 'nil', 'true', 'false', 'switch', 'case', 'default', 'defer', 'go', 'map', 'chan']);
+  const TYPES = new Set(['string', 'error', 'any', 'bool', 'int', 'int64', 'byte', 'rune']);
+  // 1 comment | 2 string | 3 number | 4 identifier | 5 operator | 6 bracket
+  const TOKEN = /(\/\/.*)|("(?:[^"\\\n]|\\.)*"|`[^`]*`)|(\b\d+\b)|([A-Za-z_]\w*)|(:=|==|!=|\|\||&&|[!&*=<>+\-.,;:])|([()[\]{}])/g;
+
+  // parameter names come from `func` lines: an identifier right after ( or , and followed by a type
+  function paramsOf(text) {
+    const params = new Set();
+    for (const line of text.split('\n')) {
+      if (!/\bfunc\b/.test(line)) continue;
+      for (const m of line.matchAll(/[(,]\s*([a-z_]\w*)\s+[*\[\w]/g)) params.add(m[1]);
+    }
+    return params;
+  }
+
+  function classOf(m, text, params) {
+    if (m[1]) return 'c';
+    if (m[2]) return 't-str';
+    if (m[3]) return 't-num';
+    if (m[5]) return 't-op';
+    if (m[6]) return 't-pun';
+    const word = m[0];
+    const before = text.slice(0, m.index);
+    const after = text.slice(m.index + word.length);
+    const afterDot = before.endsWith('.');
+    if (KEYWORDS.has(word)) return 't-kw';
+    if (TYPES.has(word)) return 't-ty';
+    if (!afterDot && params.has(word)) return 't-par';
+    if (after.startsWith('(')) return 't-fn';
+    if (!afterDot && PKGS.has(word) && after.startsWith('.')) return 't-pkg';
+    const qualifier = before.match(/(\w+)\.$/);
+    if (qualifier && PKGS.has(qualifier[1]) && /^[A-Z]/.test(word)) return 't-ty'; // echo.Context, jwt.RegisteredClaims
+    return null;
+  }
+
+  function highlight(text, params) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of text.matchAll(TOKEN)) {
+      const cls = classOf(m, text, params);
+      // link uses, but not the declaration itself (`func JWT`, `const userIDKey`, `type Category`)
+      const isLink = m[4] && DOCUMENTED.has(m[0]) && !/\b(func|const|type|var)\s+$/.test(text.slice(0, m.index));
+      if (!cls && !isLink) continue;
+      if (m.index > last) frag.append(text.slice(last, m.index));
+      const span = document.createElement(isLink ? 'a' : 'span');
+      if (isLink) {
+        span.href = '#' + m[0];
+        span.title = LINK_TITLE + m[0];
+      }
+      if (cls) span.className = cls;
+      span.textContent = m[0];
+      frag.append(span);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    return frag;
+  }
+
+  for (const block of document.querySelectorAll('.code, pre code.go')) {
+    const params = paramsOf(block.textContent);
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      if (!walker.currentNode.parentElement.closest('.c')) nodes.push(walker.currentNode);
+    }
+    for (const node of nodes) node.replaceWith(highlight(node.textContent, params));
+  }
+})();
+</script>
+</body>
+</html>

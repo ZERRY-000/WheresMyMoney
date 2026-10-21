@@ -7,16 +7,34 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
 
-// makeToken signs an HS256 token for user 42 that expires at expiresAt.
+// testUserID is the subject of every token makeToken signs.
+var testUserID = uuid.MustParse("0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7d")
+
+// makeToken signs an HS256 token for testUserID that expires at expiresAt.
 func makeToken(t *testing.T, secret string, expiresAt time.Time) string {
 	t.Helper()
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Subject:   "42",
+	return signToken(t, secret, jwt.RegisteredClaims{
+		Subject:   testUserID.String(),
 		ExpiresAt: jwt.NewNumericDate(expiresAt),
 	})
+}
+
+// makeTokenWithSubject signs a valid, unexpired token with the given subject.
+func makeTokenWithSubject(t *testing.T, secret, subject string) string {
+	t.Helper()
+	return signToken(t, secret, jwt.RegisteredClaims{
+		Subject:   subject,
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+	})
+}
+
+func signToken(t *testing.T, secret string, claims jwt.RegisteredClaims) string {
+	t.Helper()
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signedToken, err := token.SignedString([]byte(secret))
 	if err != nil {
 		t.Fatal(err)
@@ -36,6 +54,7 @@ func TestJWT(t *testing.T) {
 		{"no header", "", false},
 		{"missing Bearer prefix", makeToken(t, secret, time.Now().Add(time.Hour)), false},
 		{"expired", "Bearer " + makeToken(t, secret, time.Now().Add(-time.Hour)), false},
+		{"non-UUID subject", "Bearer " + makeTokenWithSubject(t, secret, "42"), false},
 		{"wrong secret", "Bearer " + makeToken(t, "other", time.Now().Add(time.Hour)), false},
 	}
 
@@ -47,7 +66,7 @@ func TestJWT(t *testing.T) {
 			echoContext := echoServer.NewContext(request, httptest.NewRecorder())
 
 			handlerCalled := false
-			gotUserID := 0
+			var gotUserID uuid.UUID
 			authMiddleware := JWT(secret)
 
 			// stands in for a real handler like h.GetMe; records that it ran
@@ -63,8 +82,8 @@ func TestJWT(t *testing.T) {
 			if handlerCalled != testCase.wantPass {
 				t.Fatalf("handler called = %v, want %v (err: %v)", handlerCalled, testCase.wantPass, err)
 			}
-			if testCase.wantPass && gotUserID != 42 {
-				t.Errorf("UserID = %d, want 42", gotUserID)
+			if testCase.wantPass && gotUserID != testUserID {
+				t.Errorf("UserID = %s, want %s", gotUserID, testUserID)
 			}
 		})
 	}

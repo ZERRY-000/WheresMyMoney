@@ -1,0 +1,42 @@
+info:
+  name: createTransactionMaxLength
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{txNotebookId}}/transactions"
+  body:
+    type: json
+    data: |-
+      {
+        "type": "expense",
+        "topic": "{{longTopic}}",
+        "detail": "{{longDetail}}",
+        "amount": 1
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("longTopic", "t".repeat(100));
+        bru.setVar("longDetail", "d".repeat(1000));
+    - type: tests
+      code: |-
+        test("100-char topic, 1000-char detail and amount 1 return 201", function () {
+          expect(res.status).to.equal(201);
+          expect(res.body.topic).to.have.lengthOf(100);
+          expect(res.body.detail).to.have.lengthOf(1000);
+          expect(res.body.amount).to.equal(1);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

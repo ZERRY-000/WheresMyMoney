@@ -1,0 +1,59 @@
+<!--config {"lang": "th", "title": "model/category.go", "documented": ["TypeIncome", "TypeExpense", "Category"], "pkgs": ["uuid", "time", "model", "echo", "http"]} -->
+  <h1><code>model/category.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/model/category.go</code> · <a href="category.en.html">English</a></p>
+  <p>struct <code>Category</code> หนึ่งแถวของตาราง <code>categories</code> และค่าคงที่ของ type (<code>income</code> / <code>expense</code>) ที่ใช้ร่วมกันทั้ง category และ transaction
+    ใช้ใน repository (อ่าน/เขียน DB), handler (ตรวจ type และตอบกลับเป็น JSON)</p>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#TypeIncome"><code>const TypeIncome, TypeExpense</code></a>
+        <span class="desc">ค่าที่ใช้ได้ของ column <code>type</code> มีแค่ <code>"income"</code> กับ <code>"expense"</code></span></li>
+      <li><a href="#Category"><code>type Category struct</code></a>
+        <span class="desc">หนึ่ง category ของ user ตรงกับหนึ่งแถวในตาราง <code>categories</code></span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">ตรวจ type ใน handler, scan แถวจาก DB และ JSON ที่ API ตอบกลับ</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="TypeIncome"><a id="TypeExpense"></a><code>const TypeIncome, TypeExpense</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  {{legend}}
+  <p>ค่าของ column <code>type</code> ที่ DB ยอมรับ (<code>CHECK (type IN ('income', 'expense'))</code>) ใช้ร่วมกันทั้งตาราง <code>categories</code> และ <code>transactions</code> จึงวางไว้ในไฟล์นี้ที่เดียว</p>
+  {{pre:backend/internal/model/category.go:9-13}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>ค่า</th><th>คืออะไร</th></tr>
+    <tr><td><code>TypeIncome</code></td><td><code>"income"</code></td><td>รายรับ</td></tr>
+    <tr><td><code>TypeExpense</code></td><td><code>"expense"</code></td><td>รายจ่าย</td></tr>
+  </table></div>
+  <div class="note">ถ้าจะเพิ่ม type ใหม่ ต้องแก้ทั้งค่าคงที่ที่นี่, <code>validType</code> ใน handler และ <code>CHECK</code> ใน migration (ทำเป็น migration ใหม่)</div>
+
+  <h2 id="Category"><code>type Category struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>หนึ่ง category ของ user เช่น "Food" แบบ expense ทุก field ตรงกับ column ในตาราง <code>categories</code> และ tag <code>json</code> คือชื่อ field ใน JSON ที่ API ตอบกลับ</p>
+  {{pre:backend/internal/model/category.go:15-22}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON / column</th><th>คืออะไร</th></tr>
+    <tr><td><code>ID</code></td><td><code>id</code></td><td>UUID v7 สร้างใน Go ตอน create (<code>uuid.NewV7()</code>) ไม่ใช่ DB สร้าง</td></tr>
+    <tr><td><code>UserID</code></td><td><code>user_id</code></td><td>เจ้าของ category มาจาก JWT เสมอ ไม่รับจาก body</td></tr>
+    <tr><td><code>Name</code></td><td><code>name</code></td><td>ชื่อ category ห้ามซ้ำกับ category อื่นของ user เดียวกันที่ type เดียวกัน</td></tr>
+    <tr><td><code>Type</code></td><td><code>type</code></td><td><code>TypeIncome</code> หรือ <code>TypeExpense</code> ตั้งตอน create แล้วเปลี่ยนไม่ได้</td></tr>
+    <tr><td><code>IsDelete</code></td><td><code>is_delete</code></td><td>soft delete ถ้า <code>true</code> ถือว่าถูกลบ ทุก query กรองออก</td></tr>
+    <tr><td><code>CreatedAt</code></td><td><code>created_at</code></td><td>เวลาที่สร้าง DB ใส่ให้ (<code>DEFAULT now()</code>)</td></tr>
+  </table></div>
+  <div class="note">ไม่มี <code>UpdatedAt</code> เพราะตาราง <code>categories</code> ไม่มี column นี้ (ต่างจาก notebook และ transaction)</div>
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>ตรวจ type ใน handler (<code>handler/category.go</code>)</h3>
+  {{pre:backend/internal/handler/category.go:33-35}}
+  <h3>scan แถวจาก DB เป็น <code>Category</code> (<code>repository/category.go</code>)</h3>
+  {{pre:backend/internal/repository/category.go:30-41}}
+  <h3>JSON ที่ API ตอบกลับ (<code>GET /categories</code>)</h3>
+<pre><code>[
+  {
+    "id": "0192b3c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
+    "user_id": "0192b3c4-0000-7000-8000-000000000001",
+    "name": "Food",
+    "type": "expense",
+    "is_delete": false,
+    "created_at": "2026-10-21T12:30:00+07:00"
+  }
+]</code></pre>

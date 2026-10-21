@@ -1,0 +1,107 @@
+<!--config {"lang": "th", "title": "service/transaction.go", "documented": ["ErrInvalidCategory", "ErrCategoryTypeMismatch", "TransactionService", "NewTransactionService", "checkCategory"], "pkgs": ["context", "errors", "uuid", "model", "repository", "service", "handler", "middleware", "http"]} -->
+  <h1><code>service/transaction.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/service/transaction.go</code> · <a href="transaction.en.html">English</a></p>
+  <p>กฎของ transaction ที่ DB ไม่ได้บังคับให้: สมุดและ category ต้องเป็นของ user, type ของรายการต้องตรงกับ type ของ category และการแบ่งหน้า (ดึงเกิน 1 แถวเพื่อรู้ว่ามีหน้าถัดไปไหม)
+    อยู่ระหว่าง <code>TransactionHandler</code> กับ repository สามตัว คือ transaction, notebook และ category</p>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#ErrInvalidCategory"><code>var ErrInvalidCategory, ErrCategoryTypeMismatch</code></a>
+        <span class="desc">error เรื่อง category ของ transaction handler ตอบ 400 ทั้งคู่</span></li>
+      <li><a href="#TransactionService"><code>NewTransactionService(repo, notebooks, categories) *TransactionService</code></a>
+        <span class="desc">struct ที่ถือ repository สามตัว และตัวสร้าง</span></li>
+      <li><a href="#checkCategory"><code>checkCategory(ctx, userID uuid.UUID, in model.TransactionInput) error</code></a>
+        <span class="desc">ถ้ามี category: ต้องเป็นของ user ยังไม่ถูกลบ และ type ตรงกัน</span></li>
+      <li><a href="#Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error)</code></a>
+        <span class="desc">หนึ่งหน้า + cursor ของหน้าถัดไป (<code>nil</code> = หน้าสุดท้าย)</span></li>
+      <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
+        <span class="desc">transaction เดียว</span></li>
+      <li><a href="#Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
+        <span class="desc">เช็คสมุดและ category แล้ว insert เป็น <code>SourceManual</code></span></li>
+      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
+        <span class="desc">เช็ค category แล้วแทนที่ทุก field</span></li>
+      <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
+        <span class="desc">soft delete</span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">handler ที่เรียก <code>Search</code> และการสร้างใน <code>main.go</code></span></li>
+    </ul>
+  </nav>
+
+  <h2 id="ErrInvalidCategory"><a id="ErrCategoryTypeMismatch"></a><code>var ErrInvalidCategory, ErrCategoryTypeMismatch</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  {{legend}}
+  <p>error ที่ <code>checkCategory</code> คืน handler แปลงเป็น 400 (ไม่ใช่ 404) เพราะสิ่งที่ผิดคือ field ใน body ไม่ใช่ resource ใน URL</p>
+  {{pre:backend/internal/service/transaction.go:13-18}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>เกิดเมื่อ</th><th>handler ตอบ</th></tr>
+    <tr><td><code>ErrInvalidCategory</code></td><td><code>category_id</code> ไม่มี, เป็นของคนอื่น หรือถูกลบแล้ว</td><td><span class="err">400</span> <code>category not found</code></td></tr>
+    <tr><td><code>ErrCategoryTypeMismatch</code></td><td>เช่น transaction เป็น income แต่ category เป็น expense</td><td><span class="err">400</span> <code>category type does not match transaction type</code></td></tr>
+  </table></div>
+
+  <h2 id="TransactionService"><a id="NewTransactionService"></a><code>NewTransactionService(repo, notebooks, categories) *TransactionService</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ถือ repository สามตัว เพราะต้องเช็คสมุดและ category ด้วย ไม่ใช่แค่ transaction <code>NotebookRepository</code> กับ <code>CategoryRepository</code> เป็นตัวเดียวกับที่ notebook และ category service ใช้ (สร้างครั้งเดียวใน <code>main.go</code>)</p>
+  {{pre:backend/internal/service/transaction.go:20-28}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>repo</code></td><td>repository ของ <code>transactions</code></td></tr>
+    <tr><td><code>notebooks</code></td><td>ใช้ <code>GetByID</code> เช็คว่าสมุดเป็นของ user</td></tr>
+    <tr><td><code>categories</code></td><td>ใช้ <code>GetByID</code> เช็ค category</td></tr>
+  </table></div>
+
+  <h2 id="checkCategory"><code>checkCategory(ctx, userID uuid.UUID, in model.TransactionInput) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>foreign key ใน DB เช็คแค่ว่า category มีอยู่จริง ไม่ได้เช็คว่าเป็นของใคร ฟังก์ชันนี้เช็คส่วนที่เหลือ ใช้ทั้งตอน create และ update</p>
+  {{code:backend/internal/service/transaction.go:30-47:s1=33-35,s2=36-42,s3=43-45,s4=46-46}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>ไม่มี category → ผ่าน (category ไม่บังคับ)</span></li>
+    <li class="s2"><span class="badge">2</span><span>หา category ของ user ที่ยังไม่ถูกลบ → ไม่เจอ <code>ErrInvalidCategory</code> (<span class="err">400</span>)</span></li>
+    <li class="s3"><span class="badge">3</span><span>type ไม่ตรง → <code>ErrCategoryTypeMismatch</code> (<span class="err">400</span>)</span></li>
+    <li class="s4"><span class="badge">4</span><span>ผ่าน</span></li>
+  </ol>
+  <div class="note">เช็คก่อนเขียน DB จึงมีช่องว่างเล็กๆ ถ้า category ถูกลบพอดีระหว่างเช็คกับ insert รายการจะชี้ไป category ที่ถูกลบ ยอมรับได้สำหรับแอปที่ user ใช้คนเดียว</div>
+
+  <h2 id="Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืนหนึ่งหน้า และ cursor ของแถวสุดท้ายถ้ายังมีหน้าถัดไป (หน้าสุดท้ายได้ <code>nil</code>) ถ้าเลือกสมุดที่ไม่ใช่ของ user จะได้ error ทันที ไม่ได้แค่ตัดสมุดนั้นทิ้งเงียบๆ</p>
+  {{code:backend/internal/service/transaction.go:49-71:s1=53-57,s2=58-64,s3=65-67,s4=68-70}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>ทุกสมุดที่เลือกต้องเป็นของ user → ไม่ใช่ <code>repository.ErrNotebookNotFound</code> (<span class="err">404</span>)</span></li>
+    <li class="s2"><span class="badge">2</span><span>ขอจาก repository <code>limit + 1</code> แถว</span></li>
+    <li class="s3"><span class="badge">3</span><span>ได้ไม่เกิน <code>limit</code> → นี่คือหน้าสุดท้าย cursor เป็น <code>nil</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>ได้เกิน → ตัดแถวที่เกินทิ้ง แล้วคืน <code>(OccurredAt, ID)</code> ของแถวสุดท้ายที่เหลือเป็น cursor</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>limit</code></td><td>จำนวนที่ user ขอ (จาก <code>?limit=</code> หรือ 50)</td></tr>
+    <tr><td><code>items</code></td><td>แถวที่ได้จาก repository</td></tr>
+    <tr><td><code>last</code></td><td>แถวสุดท้ายของหน้านี้ หน้าถัดไปเริ่มต่อจากมัน</td></tr>
+  </table></div>
+  <div class="note">ทำไมต้องดึงเกิน 1 แถว: ถ้าดึงแค่ <code>limit</code> แล้วได้ครบพอดี จะไม่รู้ว่ามีหน้าถัดไปหรือเปล่า client ต้องยิงไปอีกรอบแล้วได้หน้าว่าง การดึงเกินมา 1 แถวไม่ต้องใช้ <code>COUNT(*)</code> ซึ่งช้ากว่า</div>
+
+  <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ส่งต่อให้ repository การเช็คเจ้าของอยู่ใน query แล้ว</p>
+  {{pre:backend/internal/service/transaction.go:72-74}}
+
+  <h2 id="Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>เช็คให้ครบก่อนเรียก <code>repo.Create</code> เพราะ repository ไม่ได้เช็คเจ้าของ</p>
+  {{code:backend/internal/service/transaction.go:75-83:s1=76-78,s2=79-81,s3=82-82}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>สมุดต้องเป็นของ user → ไม่ใช่ <span class="err">404</span> <code>notebook not found</code></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>checkCategory</code> → <span class="err">400</span></span></li>
+    <li class="s3"><span class="badge">3</span><span>insert โดยตั้ง source เป็น <code>model.SourceManual</code> เสมอ</span></li>
+  </ol>
+
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>เช็ค category แล้วแทนที่ทุก field ส่วนเจ้าของ transaction เช็คใน query ของ <code>repo.Update</code> แล้ว ถ้าไม่เจอได้ <code>ErrTransactionNotFound</code></p>
+  {{pre:backend/internal/service/transaction.go:84-89}}
+
+  <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>soft delete ส่งต่อให้ repository</p>
+  {{pre:backend/internal/service/transaction.go:90-92}}
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>handler เรียก <code>Search</code> แล้วแปลง cursor เป็น <code>next_cursor</code> (<code>handler/transaction.go</code>)</h3>
+  {{pre:backend/internal/handler/transaction.go:201-219}}
+  <h3>สร้างใน <code>cmd/api/main.go</code> (ใช้ <code>nbRepo</code>, <code>catRepo</code> ร่วมกับ service อื่น)</h3>
+  {{pre:backend/cmd/api/main.go:41-46}}

@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>middleware/auth.go</title>
+<style>
+  :root {
+    --bg: #fafaf9; --fg: #1c1917; --muted: #57534e; --border: #e7e5e4;
+    --card: #ffffff; --code-bg: #f5f5f4; --accent: #0f766e; --err: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --muted: #a8a29e; --border: #44403c;
+      --card: #292524; --code-bg: #0c0a09; --accent: #2dd4bf; --err: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+  }
+  main { max-width: 820px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.2rem; margin: 40px 0 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+  h3 { font-size: 1rem; margin: 24px 0 8px; color: var(--muted); }
+  p { margin: 8px 0; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  code { font: 0.9em ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  h1 code, h2 code { background: none; padding: 0; color: var(--accent); }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td:first-child { white-space: nowrap; }
+  ol { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .err { color: var(--err); font-weight: 600; }
+  /* snippets are always dark, whatever the page theme */
+  pre, .code { --snip-bg: #0d1117; --snip-fg: #e6edf3; --snip-muted: #8b949e; --snip-border: #30363d; }
+  pre { background: var(--snip-bg); color: var(--snip-fg); border: 1px solid var(--snip-border); border-radius: 8px; padding: 12px 14px; overflow-x: auto; margin: 12px 0; }
+  pre code { background: none; color: inherit; padding: 0; font-size: 0.85rem; line-height: 1.55; }
+  pre .c { color: var(--snip-muted); font-style: italic; }
+  /* Go syntax colors, filled in by the script at the bottom */
+  .t-kw  { color: #ff7b72; }                     /* func, return, if, var, const, nil */
+  .t-ty  { color: #7ee787; }                     /* string, error, any, pkg.Type */
+  .t-fn  { color: #d2a8ff; }                     /* function and method names */
+  .t-pkg { color: #79c0ff; }                     /* package names: echo, jwt, strings */
+  .t-par { color: #ffa657; font-style: italic; } /* parameters: secret, next, c */
+  .t-str { color: #a5d6ff; }                     /* "strings" */
+  .t-num { color: #79c0ff; }
+  .t-op  { color: #56d4dd; }                     /* := == ! || & * . , */
+  .t-pun { color: #e3b341; }                     /* ( ) [ ] { } */
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; background: #0d1117; border: 1px solid #30363d; border-radius: 8px;
+    padding: 8px 14px; margin: 12px 0; font: 0.8rem ui-monospace, "Cascadia Code", Consolas, monospace; color: #e6edf3; }
+  /* code block where each line is its own div, so a step can be colored across full lines */
+  .code { background: var(--snip-bg); color: var(--snip-fg); border: 1px solid var(--snip-border); border-radius: 8px; padding: 12px 0; overflow-x: auto; margin: 12px 0;
+    font: 0.85rem/1.55 ui-monospace, "Cascadia Code", Consolas, monospace; tab-size: 4; }
+  .code > div { white-space: pre; padding: 0 14px; min-height: 1.55em; border-left: 3px solid transparent; }
+  .code .c { color: var(--snip-muted); font-style: italic; }
+  .s1 { --step: #2563eb; } .s2 { --step: #9333ea; } .s3 { --step: #d97706; } .s4 { --step: #16a34a; }
+  /* lighter shades of the same step colors, readable on the dark snippet background */
+  .code .s1 { --step: #60a5fa; } .code .s2 { --step: #c084fc; } .code .s3 { --step: #fbbf24; } .code .s4 { --step: #4ade80; }
+  .code > div.s1, .code > div.s2, .code > div.s3, .code > div.s4 {
+    border-left-color: var(--step); background: color-mix(in srgb, var(--step) 16%, transparent); }
+  .steps { list-style: none; padding: 0; }
+  .steps li { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-left: 3px solid var(--step); border-radius: 4px;
+    background: color-mix(in srgb, var(--step) 10%, transparent); }
+  .badge { flex: none; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%;
+    background: var(--step); color: #fff; font-size: 0.8rem; font-weight: 700; }
+  html { scroll-behavior: smooth; }
+  h2 { scroll-margin-top: 16px; }
+  h2:target { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 25%, transparent); } to { background: transparent; } }
+  .toc { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; margin: 16px 0; }
+  .toc strong { font-size: 0.85rem; color: var(--muted); }
+  .toc ul { margin: 4px 0 0; padding-left: 20px; }
+  .toc a, h2 .top { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc li { margin: 8px 0; }
+  .toc .desc { display: block; color: var(--muted); font-size: 0.9rem; }
+  h2 .top { float: right; font-size: 0.8rem; font-weight: 400; }
+  /* names in snippets that jump to their section */
+  .code a, pre a { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .code a:hover, pre a:hover { text-decoration-style: solid; }
+  .note { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1><code>middleware/auth.go</code></h1>
+  <p class="sub">File: <code>backend/internal/middleware/auth.go</code> · <a href="auth.html">ภาษาไทย</a></p>
+  <p>Checks the JWT before a request reaches a route that needs login, and keeps the user id from the token for the handler to use.
+    Used on the <code>/users/me</code>, <code>/notebooks</code>, <code>/categories</code> and <code>/transactions</code> groups in <code>router/router.go</code>.</p>
+
+  <nav class="toc" id="top">
+    <strong>Contents</strong>
+    <ul>
+      <li><a href="#userIDKey"><code>const userIDKey = "userID"</code></a>
+        <span class="desc">The key that holds the user id in the context, passed from <code>JWT</code> to <code>UserID</code></span></li>
+      <li><a href="#JWT"><code>JWT(secret string) echo.MiddlewareFunc</code></a>
+        <span class="desc">Middleware that checks the Bearer token: stores the user id in the context if it passes, answers 401 if not</span></li>
+      <li><a href="#UserID"><code>UserID(c *echo.Context) uuid.UUID</code></a>
+        <span class="desc">Reads the user id stored by <code>JWT</code>; used in handlers of routes behind <code>JWT</code></span></li>
+      <li><a href="#examples">Usage examples</a>
+        <span class="desc">Attaching it to a route group, reading the user id in a handler, and calling with curl</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="userIDKey">Constants <a class="top" href="#top">↑ Contents</a></h2>
+<div class="legend">
+    <span class="t-kw">keyword</span><span class="t-ty">type</span><span class="t-fn">function</span><span class="t-pkg">package</span>
+    <span class="t-par">parameter</span><span class="t-str">"string"</span><span class="t-op">operator := ! &amp; *</span><span class="t-pun">( ) { } [ ]</span>
+  </div>
+<pre><code class="go">const userIDKey = "userID"</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>userIDKey</code></td><td>The key name (<code>"userID"</code>) under which the user id is stored in <code>echo.Context</code>. It links <code>JWT</code> (writes it) and <code>UserID</code> (reads it)</td></tr>
+  </table></div>
+
+  <h2 id="JWT"><code>JWT(secret string) echo.MiddlewareFunc</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Builds a middleware that checks the <code>Authorization: Bearer &lt;token&gt;</code> header.
+    If the token passes, it stores the user id in the context and moves on to the handler; if not, it answers <code>401</code> right away.</p>
+<div class="code">
+<div><span class="c">// JWT verifies the Bearer token and stores the user id in the context.</span></div>
+<div>func JWT(secret string) echo.MiddlewareFunc {</div>
+<div>	key := []byte(secret)</div>
+<div>	return func(next echo.HandlerFunc) echo.HandlerFunc {</div>
+<div>		return func(c *echo.Context) error {</div>
+<div class="s1">			tokenStr, ok := strings.CutPrefix(c.Request().Header.Get("Authorization"), "Bearer ")</div>
+<div class="s1">			if !ok || tokenStr == "" {</div>
+<div class="s1">				return echo.NewHTTPError(http.StatusUnauthorized, "missing or malformed token")</div>
+<div class="s1">			}</div>
+<div></div>
+<div class="s2">			var claims jwt.RegisteredClaims</div>
+<div class="s2">			_, err := jwt.ParseWithClaims(tokenStr, &amp;claims,</div>
+<div class="s2">				func(*jwt.Token) (any, error) { return key, nil },</div>
+<div class="s2">				<span class="c">// only accept HS256, so a token can't pick another alg (e.g. "none")</span></div>
+<div class="s2">				jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),</div>
+<div class="s2">				jwt.WithExpirationRequired(),</div>
+<div class="s2">			)</div>
+<div class="s2">			if err != nil {</div>
+<div class="s2">				return echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired token")</div>
+<div class="s2">			}</div>
+<div></div>
+<div class="s3">			id, err := uuid.Parse(claims.Subject)</div>
+<div class="s3">			if err != nil {</div>
+<div class="s3">				return echo.NewHTTPError(http.StatusUnauthorized, "invalid token subject")</div>
+<div class="s3">			}</div>
+<div class="s4">			c.Set(userIDKey, id)</div>
+<div class="s4">			return next(c)</div>
+<div>		}</div>
+<div>	}</div>
+<div>}</div>
+</div>
+  <p>There are 3 nested functions: the outer one takes <code>secret</code> once when the routes are set up, the middle one takes <code>next</code> when Echo builds the middleware chain, and the innermost one is the code that runs on every request.</p>
+
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Strip <code>"Bearer "</code> from the header to get the token. No prefix or an empty token → <span class="err">401</span> <code>missing or malformed token</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>Verify the signature with the secret. Only HS256 is accepted, and the token must have an expiry (<code>exp</code>) that hasn't passed → otherwise <span class="err">401</span> <code>invalid or expired token</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Parse the token's <code>sub</code> (subject) as a UUID → if it can't be parsed, <span class="err">401</span> <code>invalid token subject</code></span></li>
+    <li class="s4"><span class="badge">4</span><span><code>c.Set(userIDKey, id)</code>, then call <code>next(c)</code></span></li>
+  </ol>
+
+  <h3>Variables inside</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>secret</code></td><td>The JWT secret from config (<code>cfg.JWTSecret</code>), the same one used to sign tokens at login</td></tr>
+    <tr><td><code>key</code></td><td><code>secret</code> as <code>[]byte</code>, converted once when the middleware is built instead of on every request</td></tr>
+    <tr><td><code>next</code></td><td>The next handler in the chain, called only when the token passes</td></tr>
+    <tr><td><code>c</code></td><td>The context of the current request</td></tr>
+    <tr><td><code>tokenStr</code></td><td>The token with <code>"Bearer "</code> stripped off</td></tr>
+    <tr><td><code>ok</code></td><td><code>true</code> if the header starts with <code>"Bearer "</code></td></tr>
+    <tr><td><code>claims</code></td><td>The data in the token (<code>sub</code>, <code>exp</code>, etc.) that <code>ParseWithClaims</code> reads out</td></tr>
+    <tr><td><code>id</code></td><td>The user id (UUID) taken from <code>claims.Subject</code></td></tr>
+  </table></div>
+
+  <h3>Options passed to <code>jwt.ParseWithClaims</code></h3>
+  <div class="table-wrap"><table>
+    <tr><th>Option</th><th>What it does</th></tr>
+    <tr><td><code>func(*jwt.Token) (any, error) { return key, nil }</code></td><td>Tells the library to verify the signature with <code>key</code></td></tr>
+    <tr><td><code>jwt.WithValidMethods([...HS256])</code></td><td>Accepts HS256 only, so a token can't switch to another alg (e.g. <code>none</code>)</td></tr>
+    <tr><td><code>jwt.WithExpirationRequired()</code></td><td>Rejects tokens with no <code>exp</code>, so no token is valid forever</td></tr>
+  </table></div>
+
+  <h2 id="UserID"><code>UserID(c *echo.Context) uuid.UUID</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Reads the user id that <code>JWT</code> stored in the context. Used in handlers, e.g. <code>middleware.UserID(c)</code></p>
+<pre><code class="go"><span class="c">// UserID returns the id stored by JWT. Only valid on routes behind JWT.</span>
+func UserID(c *echo.Context) uuid.UUID {
+	id, _ := c.Get(userIDKey).(uuid.UUID)
+	return id
+}</code></pre>
+  <div class="note">If there is no value (the route isn't behind <code>JWT</code>), it returns <code>uuid.Nil</code> instead of panicking, so only use it on routes behind <code>JWT</code>.</div>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>c</code></td><td>The context of the current request</td></tr>
+    <tr><td><code>id</code></td><td>The value from <code>c.Get(userIDKey)</code> as a <code>uuid.UUID</code>; <code>uuid.Nil</code> if the conversion fails</td></tr>
+  </table></div>
+
+  <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
+  <h3>Attach to a route group (<code>router/router.go</code>)</h3>
+<pre><code class="go">notebooks := e.Group("/notebooks", appmw.JWT(jwtSecret))
+notebooks.GET("", nb.List)</code></pre>
+  <h3>Read the user id in a handler (<code>handler/notebook.go</code>)</h3>
+<pre><code class="go">func (h *NotebookHandler) List(c *echo.Context) error {
+	notebooks, err := h.svc.List(c.Request().Context(), middleware.UserID(c))
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, notebooks)
+}</code></pre>
+  <h3>Call from a client</h3>
+<pre><code>curl localhost:1323/notebooks -H "Authorization: Bearer $TOKEN"</code></pre>
+</main>
+<script>
+// Tiny Go highlighter: wraps tokens of every Go snippet in t-* spans.
+// Comments are already wrapped in span.c by hand and are left alone.
+(() => {
+  const KEYWORDS = new Set(['func', 'return', 'if', 'else', 'var', 'const', 'for', 'range', 'package', 'import',
+    'type', 'struct', 'nil', 'true', 'false', 'switch', 'case', 'default', 'defer', 'go', 'map', 'chan']);
+  const TYPES = new Set(['string', 'error', 'any', 'bool', 'int', 'int64', 'byte', 'rune']);
+  const PKGS = new Set(['echo', 'jwt', 'uuid', 'strings', 'http', 'middleware', 'appmw']);
+  // names documented on this page; their uses in snippets link to the section (h2 id)
+  const DOCUMENTED = new Set(['JWT', 'UserID', 'userIDKey']);
+  // 1 comment | 2 string | 3 number | 4 identifier | 5 operator | 6 bracket
+  const TOKEN = /(\/\/.*)|("(?:[^"\\\n]|\\.)*")|(\b\d+\b)|([A-Za-z_]\w*)|(:=|==|!=|\|\||&&|[!&*=<>+\-.,;:])|([()[\]{}])/g;
+
+  // parameter names come from `func` lines: an identifier right after ( or , and followed by a type
+  function paramsOf(text) {
+    const params = new Set();
+    for (const line of text.split('\n')) {
+      if (!/\bfunc\b/.test(line)) continue;
+      for (const m of line.matchAll(/[(,]\s*([a-z_]\w*)\s+[*\[\w]/g)) params.add(m[1]);
+    }
+    return params;
+  }
+
+  function classOf(m, text, params) {
+    if (m[1]) return 'c';
+    if (m[2]) return 't-str';
+    if (m[3]) return 't-num';
+    if (m[5]) return 't-op';
+    if (m[6]) return 't-pun';
+    const word = m[0];
+    const before = text.slice(0, m.index);
+    const after = text.slice(m.index + word.length);
+    const afterDot = before.endsWith('.');
+    if (KEYWORDS.has(word)) return 't-kw';
+    if (TYPES.has(word)) return 't-ty';
+    if (!afterDot && params.has(word)) return 't-par';
+    if (after.startsWith('(')) return 't-fn';
+    if (!afterDot && PKGS.has(word) && after.startsWith('.')) return 't-pkg';
+    const qualifier = before.match(/(\w+)\.$/);
+    if (qualifier && PKGS.has(qualifier[1]) && /^[A-Z]/.test(word)) return 't-ty'; // echo.Context, jwt.RegisteredClaims
+    return null;
+  }
+
+  function highlight(text, params) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of text.matchAll(TOKEN)) {
+      const cls = classOf(m, text, params);
+      // link uses, but not the declaration itself (`func JWT`, `const userIDKey`)
+      const isLink = m[4] && DOCUMENTED.has(m[0]) && !/\b(func|const)\s+$/.test(text.slice(0, m.index));
+      if (!cls && !isLink) continue;
+      if (m.index > last) frag.append(text.slice(last, m.index));
+      const span = document.createElement(isLink ? 'a' : 'span');
+      if (isLink) {
+        span.href = '#' + m[0];
+        span.title = 'Go to ' + m[0];
+      }
+      if (cls) span.className = cls;
+      span.textContent = m[0];
+      frag.append(span);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    return frag;
+  }
+
+  for (const block of document.querySelectorAll('.code, pre code.go')) {
+    const params = paramsOf(block.textContent);
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      if (!walker.currentNode.parentElement.closest('.c')) nodes.push(walker.currentNode);
+    }
+    for (const node of nodes) node.replaceWith(highlight(node.textContent, params));
+  }
+})();
+</script>
+</body>
+</html>

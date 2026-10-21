@@ -1,0 +1,26 @@
+info:
+  name: deleteCategory
+  type: http
+  seq: 21
+
+http:
+  method: DELETE
+  url: "{{URL}}/categories/{{incomeCategoryId}}"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 204 No Content", function () {
+          expect(res.status).to.equal(204);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

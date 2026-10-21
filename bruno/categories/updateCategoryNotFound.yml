@@ -1,0 +1,32 @@
+info:
+  name: updateCategoryNotFound
+  type: http
+  seq: 20
+
+http:
+  method: PUT
+  url: "{{URL}}/categories/00000000-0000-7000-8000-000000000000"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Food"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("unknown category returns 404", function () {
+          expect(res.status).to.equal(404);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

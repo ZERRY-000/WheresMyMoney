@@ -1,0 +1,71 @@
+<!--config {"lang": "th", "title": "service/category.go", "documented": ["CategoryService", "NewCategoryService"], "pkgs": ["context", "uuid", "model", "repository", "service", "handler", "middleware"]} -->
+  <h1><code>service/category.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/service/category.go</code> · <a href="category.en.html">English</a></p>
+  <p>ชั้น business logic ของ category อยู่ระหว่าง <code>CategoryHandler</code> กับ <code>CategoryRepository</code>
+    ตอนนี้ยังไม่มี logic เพิ่ม ทุก method ส่งต่อให้ repository ตรงๆ แต่ handler ไม่ต้องรู้จัก repository และถ้าวันหลังมีกฎเพิ่ม (เช่นจำกัดจำนวน category) ก็ใส่ที่นี่</p>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#CategoryService"><code>NewCategoryService(repo *repository.CategoryRepository) *CategoryService</code></a>
+        <span class="desc">struct ที่ถือ repository และตัวสร้าง</span></li>
+      <li><a href="#List"><code>List(ctx, userID uuid.UUID, typ string) ([]model.Category, error)</code></a>
+        <span class="desc">category ของ user กรองด้วย type ได้</span></li>
+      <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Category, error)</code></a>
+        <span class="desc">category เดียวตาม id</span></li>
+      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code></a>
+        <span class="desc">สร้าง category ใหม่</span></li>
+      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code></a>
+        <span class="desc">เปลี่ยนชื่อ category</span></li>
+      <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
+        <span class="desc">soft delete category</span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">handler ที่เรียก service และการสร้างใน <code>main.go</code></span></li>
+    </ul>
+  </nav>
+
+  <h2 id="CategoryService"><a id="NewCategoryService"></a><code>NewCategoryService(repo *repository.CategoryRepository) *CategoryService</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  {{legend}}
+  <p>struct ที่ถือ <code>CategoryRepository</code> สร้างครั้งเดียวใน <code>main.go</code> แล้วส่งให้ <code>NewCategoryHandler</code></p>
+  {{pre:backend/internal/service/category.go:12-18}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>repo</code></td><td>repository ของตาราง <code>categories</code></td></tr>
+  </table></div>
+
+  <h2 id="List"><code>List(ctx, userID uuid.UUID, typ string) ([]model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืน category ที่ยังไม่ถูกลบของ user ถ้า <code>typ</code> ไม่ว่างจะกรองเฉพาะ type นั้น ส่งต่อให้ <code>repo.List</code></p>
+  {{pre:backend/internal/service/category.go:20-22}}
+
+  <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืน category ตาม <code>id</code> ถ้าเป็นของ user ไม่งั้นได้ <code>repository.ErrCategoryNotFound</code></p>
+  {{pre:backend/internal/service/category.go:23-25}}
+
+  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>สร้าง category ใหม่ ชื่อและ type ซ้ำได้ <code>repository.ErrCategoryNameTaken</code></p>
+  {{pre:backend/internal/service/category.go:26-28}}
+
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>เปลี่ยนชื่ออย่างเดียว (ไม่มีพารามิเตอร์ type เพราะ type เปลี่ยนไม่ได้)</p>
+  {{pre:backend/internal/service/category.go:29-31}}
+
+  <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>soft delete category ไม่เจอได้ <code>repository.ErrCategoryNotFound</code></p>
+  {{pre:backend/internal/service/category.go:32-34}}
+
+  <h3>พารามิเตอร์ที่ทุก method ใช้</h3>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>ctx</code></td><td>context ของ request ส่งต่อไปถึง query</td></tr>
+    <tr><td><code>userID</code></td><td>เจ้าของ มาจาก JWT (<code>middleware.UserID(c)</code>) ไม่ใช่จาก URL หรือ body</td></tr>
+    <tr><td><code>id</code></td><td>id ของ category จาก URL <code>/categories/:id</code></td></tr>
+    <tr><td><code>name</code></td><td>ชื่อที่ handler trim และตรวจความยาวแล้ว</td></tr>
+    <tr><td><code>typ</code></td><td><code>"income"</code> หรือ <code>"expense"</code> (ใน <code>List</code> ว่างได้ แปลว่าไม่กรอง)</td></tr>
+  </table></div>
+  <div class="note">error ที่คืนมาเป็นของ repository ตรงๆ handler แปลงเป็น HTTP status ใน <code>categoryErr</code></div>
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>handler เรียก service (<code>handler/category.go</code>)</h3>
+  {{pre:backend/internal/handler/category.go:96-109}}
+  <h3>สร้างใน <code>cmd/api/main.go</code></h3>
+  {{pre:backend/cmd/api/main.go:42-44}}

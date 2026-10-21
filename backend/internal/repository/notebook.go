@@ -35,7 +35,7 @@ func scanNotebook(row pgx.Row) (model.Notebook, error) {
 // All queries filter by user_id, so a user only ever sees their own notebooks;
 // someone else's notebook looks the same as a missing one.
 
-func (r *NotebookRepository) List(ctx context.Context, userID int) ([]model.Notebook, error) {
+func (r *NotebookRepository) List(ctx context.Context, userID uuid.UUID) ([]model.Notebook, error) {
 	rows, err := r.db.Query(ctx,
 		`SELECT `+notebookColumns+` FROM notebooks WHERE user_id = $1 AND is_delete = FALSE ORDER BY id`, userID,
 	)
@@ -55,13 +55,13 @@ func (r *NotebookRepository) List(ctx context.Context, userID int) ([]model.Note
 	return notebooks, rows.Err()
 }
 
-func (r *NotebookRepository) GetByID(ctx context.Context, userID int, id uuid.UUID) (model.Notebook, error) {
+func (r *NotebookRepository) GetByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (model.Notebook, error) {
 	return scanNotebook(r.db.QueryRow(ctx,
 		`SELECT `+notebookColumns+` FROM notebooks WHERE id = $1 AND user_id = $2 AND is_delete = FALSE`, id, userID,
 	))
 }
 
-func (r *NotebookRepository) Create(ctx context.Context, userID int, name string) (model.Notebook, error) {
+func (r *NotebookRepository) Create(ctx context.Context, userID uuid.UUID, name string) (model.Notebook, error) {
 	// v7 is time-ordered, so ORDER BY id still lists notebooks in creation order
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -72,7 +72,7 @@ func (r *NotebookRepository) Create(ctx context.Context, userID int, name string
 	))
 }
 
-func (r *NotebookRepository) Update(ctx context.Context, userID int, id uuid.UUID, name string) (model.Notebook, error) {
+func (r *NotebookRepository) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, name string) (model.Notebook, error) {
 	return scanNotebook(r.db.QueryRow(ctx,
 		`UPDATE notebooks SET name = $1, updated_at = now() WHERE id = $2 AND user_id = $3 AND is_delete = FALSE RETURNING `+notebookColumns,
 		name, id, userID,
@@ -80,7 +80,7 @@ func (r *NotebookRepository) Update(ctx context.Context, userID int, id uuid.UUI
 }
 
 // Delete soft-deletes a notebook by setting is_delete = TRUE.
-func (r *NotebookRepository) Delete(ctx context.Context, userID int, id uuid.UUID) error {
+func (r *NotebookRepository) Delete(ctx context.Context, userID uuid.UUID, id uuid.UUID) error {
 	tag, err := r.db.Exec(ctx,
 		`UPDATE notebooks SET is_delete = TRUE, updated_at = now() WHERE id = $1 AND user_id = $2 AND is_delete = FALSE`, id, userID,
 	)

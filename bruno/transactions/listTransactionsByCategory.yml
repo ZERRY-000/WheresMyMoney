@@ -1,0 +1,28 @@
+info:
+  name: listTransactionsByCategory
+  type: http
+  seq: 19
+
+http:
+  method: GET
+  url: "{{URL}}/transactions?notebook_id={{txNotebookId}}&category_id={{categoryId}}"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("only the category, including the created transaction", function () {
+          expect(res.status).to.equal(200);
+          res.body.items.forEach((t) => expect(t.category_id).to.equal(bru.getVar("categoryId")));
+          expect(res.body.items.map((t) => t.id)).to.include(bru.getVar("transactionId"));
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,44 @@
+info:
+  name: updateCategory
+  type: http
+  seq: 16
+
+http:
+  method: PUT
+  url: "{{URL}}/categories/{{categoryId}}"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "{{categoryName}}",
+        "type": "income"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("categoryName", "Food & Drink " + Date.now());
+    - type: tests
+      code: |-
+        test("returns 200 OK", function () {
+          expect(res.status).to.equal(200);
+        });
+
+        test("name is updated", function () {
+          expect(res.body.name).to.equal(bru.getVar("categoryName"));
+        });
+
+        test("type in the body is ignored", function () {
+          expect(res.body.type).to.equal("expense");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

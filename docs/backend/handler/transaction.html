@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>handler/transaction.go</title>
+<style>
+  :root {
+    --bg: #fafaf9; --fg: #1c1917; --muted: #57534e; --border: #e7e5e4;
+    --card: #ffffff; --code-bg: #f5f5f4; --accent: #0f766e; --err: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --muted: #a8a29e; --border: #44403c;
+      --card: #292524; --code-bg: #0c0a09; --accent: #2dd4bf; --err: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+  }
+  main { max-width: 820px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.2rem; margin: 40px 0 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+  h3 { font-size: 1rem; margin: 24px 0 8px; color: var(--muted); }
+  p { margin: 8px 0; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  code { font: 0.9em ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  h1 code, h2 code { background: none; padding: 0; color: var(--accent); }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td:first-child { white-space: nowrap; }
+  ol { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .err { color: var(--err); font-weight: 600; }
+  /* snippets are always dark, whatever the page theme */
+  pre, .code { --snip-bg: #0d1117; --snip-fg: #e6edf3; --snip-muted: #8b949e; --snip-border: #30363d; }
+  pre { background: var(--snip-bg); color: var(--snip-fg); border: 1px solid var(--snip-border); border-radius: 8px; padding: 12px 14px; overflow-x: auto; margin: 12px 0; }
+  pre code { background: none; color: inherit; padding: 0; font-size: 0.85rem; line-height: 1.55; }
+  pre .c { color: var(--snip-muted); font-style: italic; }
+  /* Go syntax colors, filled in by the script at the bottom */
+  .t-kw  { color: #ff7b72; }                     /* func, return, if, var, const, nil */
+  .t-ty  { color: #7ee787; }                     /* string, error, any, pkg.Type */
+  .t-fn  { color: #d2a8ff; }                     /* function and method names */
+  .t-pkg { color: #79c0ff; }                     /* package names: echo, jwt, strings */
+  .t-par { color: #ffa657; font-style: italic; } /* parameters: secret, next, c */
+  .t-str { color: #a5d6ff; }                     /* "strings" */
+  .t-num { color: #79c0ff; }
+  .t-op  { color: #56d4dd; }                     /* := == ! || & * . , */
+  .t-pun { color: #e3b341; }                     /* ( ) [ ] { } */
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; background: #0d1117; border: 1px solid #30363d; border-radius: 8px;
+    padding: 8px 14px; margin: 12px 0; font: 0.8rem ui-monospace, "Cascadia Code", Consolas, monospace; color: #e6edf3; }
+  /* code block where each line is its own div, so a step can be colored across full lines */
+  .code { background: var(--snip-bg); color: var(--snip-fg); border: 1px solid var(--snip-border); border-radius: 8px; padding: 12px 0; overflow-x: auto; margin: 12px 0;
+    font: 0.85rem/1.55 ui-monospace, "Cascadia Code", Consolas, monospace; tab-size: 4; }
+  .code > div { white-space: pre; padding: 0 14px; min-height: 1.55em; border-left: 3px solid transparent; }
+  .code .c { color: var(--snip-muted); font-style: italic; }
+  .s1 { --step: #2563eb; } .s2 { --step: #9333ea; } .s3 { --step: #d97706; } .s4 { --step: #16a34a; }
+  /* lighter shades of the same step colors, readable on the dark snippet background */
+  .code .s1 { --step: #60a5fa; } .code .s2 { --step: #c084fc; } .code .s3 { --step: #fbbf24; } .code .s4 { --step: #4ade80; }
+  .code > div.s1, .code > div.s2, .code > div.s3, .code > div.s4 {
+    border-left-color: var(--step); background: color-mix(in srgb, var(--step) 16%, transparent); }
+  .steps { list-style: none; padding: 0; }
+  .steps li { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-left: 3px solid var(--step); border-radius: 4px;
+    background: color-mix(in srgb, var(--step) 10%, transparent); }
+  .badge { flex: none; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%;
+    background: var(--step); color: #fff; font-size: 0.8rem; font-weight: 700; }
+  html { scroll-behavior: smooth; }
+  h2 { scroll-margin-top: 16px; }
+  h2:target { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 25%, transparent); } to { background: transparent; } }
+  .toc { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; margin: 16px 0; }
+  .toc strong { font-size: 0.85rem; color: var(--muted); }
+  .toc ul { margin: 4px 0 0; padding-left: 20px; }
+  .toc a, h2 .top { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc li { margin: 8px 0; }
+  .toc .desc { display: block; color: var(--muted); font-size: 0.9rem; }
+  h2 .top { float: right; font-size: 0.8rem; font-weight: 400; }
+  /* names in snippets that jump to their section */
+  .code a, pre a { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .code a:hover, pre a:hover { text-decoration-style: solid; }
+  .note { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1><code>handler/transaction.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/handler/transaction.go</code> · <a href="transaction.en.html">English</a></p>
+  <p>HTTP handler ของ transaction: อ่านและตรวจ body/query string, เรียก <code>TransactionService</code> แล้วแปลงผลเป็น JSON หรือ HTTP error รวมถึงเข้ารหัส/ถอดรหัส cursor ของการแบ่งหน้า
+    ทุก route อยู่หลัง <code>appmw.JWT</code> user id มาจาก token (<code>middleware.UserID(c)</code>)</p>
+
+  <div class="table-wrap"><table>
+    <tr><th>Method / path</th><th>Handler</th><th>สำเร็จ</th><th>error</th></tr>
+    <tr><td><code>GET /transactions?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor=</code></td><td><a href="#List"><code>List</code></a></td><td>200 <code>{items, next_cursor}</code></td><td>400, 404</td></tr>
+    <tr><td><code>POST /notebooks/:id/transactions</code></td><td><a href="#Create"><code>Create</code></a></td><td>201 transaction</td><td>400, 404</td></tr>
+    <tr><td><code>GET /transactions/:id</code></td><td><a href="#Get"><code>Get</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
+    <tr><td><code>PUT /transactions/:id</code></td><td><a href="#Update"><code>Update</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
+    <tr><td><code>DELETE /transactions/:id</code></td><td><a href="#Delete"><code>Delete</code></a></td><td>204</td><td>400, 404</td></tr>
+  </table></div>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#maxTopicLen"><code>const maxTopicLen, maxDetailLen, defaultPageSize, maxPageSize</code></a>
+        <span class="desc">ความยาวสูงสุดของ topic/detail และขนาดหน้า (50 / สูงสุด 200)</span></li>
+      <li><a href="#TransactionHandler"><code>NewTransactionHandler(svc *service.TransactionService) *TransactionHandler</code></a>
+        <span class="desc">struct ที่ถือ service และตัวสร้าง</span></li>
+      <li><a href="#transactionRequest"><code>type transactionRequest struct</code></a>
+        <span class="desc">JSON body ของ POST และ PUT</span></li>
+      <li><a href="#bindTransaction"><code>bindTransaction(c *echo.Context) (model.TransactionInput, error)</code></a>
+        <span class="desc">อ่านและตรวจ body ได้ <code>TransactionInput</code> หรือ 400</span></li>
+      <li><a href="#transactionID"><code>transactionID(c *echo.Context) (uuid.UUID, error)</code></a>
+        <span class="desc">แปลง <code>:id</code> เป็น UUID ไม่ได้ตอบ 400</span></li>
+      <li><a href="#transactionErr"><code>transactionErr(err error) error</code></a>
+        <span class="desc">แปลง error ของ service/repository เป็น 404 / 400</span></li>
+      <li><a href="#transactionPage"><code>type transactionPage struct</code></a>
+        <span class="desc">รูปแบบ response ของ list: <code>items</code> + <code>next_cursor</code></span></li>
+      <li><a href="#encodeCursor"><code>encodeCursor(cur model.TransactionCursor) string</code></a>
+        <span class="desc">cursor → ข้อความ base64 ที่ส่งให้ client</span></li>
+      <li><a href="#decodeCursor"><code>decodeCursor(s string) (model.TransactionCursor, error)</code></a>
+        <span class="desc">ข้อความจาก <code>?cursor=</code> → cursor</span></li>
+      <li><a href="#bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code></a>
+        <span class="desc">อ่านและตรวจ query string ของ <code>GET /transactions</code></span></li>
+      <li><a href="#List"><code>(h *TransactionHandler) List(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /transactions</code> หนึ่งหน้า รวมหลายสมุด เรียงใหม่สุดก่อน</span></li>
+      <li><a href="#Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code></a>
+        <span class="desc"><code>POST /notebooks/:id/transactions</code></span></li>
+      <li><a href="#Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /transactions/:id</code></span></li>
+      <li><a href="#Update"><code>(h *TransactionHandler) Update(c *echo.Context) error</code></a>
+        <span class="desc"><code>PUT /transactions/:id</code> แทนที่ทุก field</span></li>
+      <li><a href="#Delete"><code>(h *TransactionHandler) Delete(c *echo.Context) error</code></a>
+        <span class="desc"><code>DELETE /transactions/:id</code> soft delete</span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">ผูก route ใน <code>router.go</code> และเรียกจาก curl รวมถึงการเลื่อนหน้า</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="maxTopicLen"><a id="maxDetailLen"></a><a id="defaultPageSize"></a><a id="maxPageSize"></a><code>const maxTopicLen, maxDetailLen, defaultPageSize, maxPageSize</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <div class="legend">
+    <span class="t-kw">keyword</span><span class="t-ty">type</span><span class="t-fn">function</span><span class="t-pkg">package</span>
+    <span class="t-par">parameter</span><span class="t-str">"string"</span><span class="t-op">operator := ! &amp; *</span><span class="t-pun">( ) { } [ ]</span>
+  </div>
+  <p>ความยาวนับเป็นตัวอักษร (<code>utf8.RuneCountInString</code>) ไม่ใช่ byte ภาษาไทยจึงได้ครบ 100 / 1000 ตัว</p>
+  <pre><code class="go">const (
+	maxTopicLen     = 100
+	maxDetailLen    = 1000
+	defaultPageSize = 50
+	maxPageSize     = 200
+)</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>ค่า</th><th>ใช้ที่</th></tr>
+    <tr><td><code>maxTopicLen</code></td><td>100</td><td><code>bindTransaction</code></td></tr>
+    <tr><td><code>maxDetailLen</code></td><td>1000</td><td><code>bindTransaction</code></td></tr>
+    <tr><td><code>defaultPageSize</code></td><td>50</td><td><code>bindTransactionFilter</code> ตอนไม่ส่ง <code>limit</code></td></tr>
+    <tr><td><code>maxPageSize</code></td><td>200</td><td><code>bindTransactionFilter</code> เกินได้ 400</td></tr>
+  </table></div>
+
+  <h2 id="TransactionHandler"><a id="NewTransactionHandler"></a><code>NewTransactionHandler(svc *service.TransactionService) *TransactionHandler</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>struct ที่ถือ <code>TransactionService</code> method ของมันคือ handler ที่ผูกกับ route</p>
+  <pre><code class="go">type TransactionHandler struct {
+	svc *service.TransactionService
+}
+
+func NewTransactionHandler(svc *service.TransactionService) *TransactionHandler {
+	return &amp;TransactionHandler{svc: svc}
+}</code></pre>
+
+  <h2 id="transactionRequest"><code>type transactionRequest struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>JSON body ของ <code>POST /notebooks/:id/transactions</code> และ <code>PUT /transactions/:id</code> field ที่เป็น pointer ไม่ส่งมาได้ (ได้ <code>nil</code>)</p>
+  <pre><code class="go">type transactionRequest struct {
+	CategoryID *uuid.UUID `json:"category_id"`
+	Type       string     `json:"type"`
+	Topic      string     `json:"topic"`
+	Detail     *string    `json:"detail"`
+	Amount     int64      `json:"amount"`      <span class="c">// satang</span>
+	OccurredAt *time.Time `json:"occurred_at"` <span class="c">// RFC 3339; now if omitted</span>
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>บังคับ</th><th>คืออะไร</th></tr>
+    <tr><td><code>category_id</code></td><td>ไม่</td><td>category ของ user ที่ type ตรงกัน</td></tr>
+    <tr><td><code>type</code></td><td>ใช่</td><td><code>"income"</code> / <code>"expense"</code></td></tr>
+    <tr><td><code>topic</code></td><td>ใช่</td><td>1–100 ตัวอักษร (หลัง trim)</td></tr>
+    <tr><td><code>detail</code></td><td>ไม่</td><td>ไม่เกิน 1000 ตัวอักษร ว่างเก็บเป็น <code>null</code></td></tr>
+    <tr><td><code>amount</code></td><td>ใช่</td><td>สตางค์ มากกว่า 0</td></tr>
+    <tr><td><code>occurred_at</code></td><td>ไม่</td><td>RFC 3339 ไม่ส่งได้เวลาปัจจุบัน</td></tr>
+  </table></div>
+
+  <h2 id="bindTransaction"><code>bindTransaction(c *echo.Context) (model.TransactionInput, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>อ่าน body แล้วคืน input ที่ตรวจแล้ว error เป็น <code>echo.HTTPError</code> 400 ส่งกลับ client ได้เลย <code>PUT</code> ก็ใช้ตัวนี้ update จึงแทนที่ทุก field</p>
+  <div class="code">
+<div><span class="c">// bindTransaction reads the request body and returns the validated input.</span></div>
+<div><span class="c">// PUT uses it too, so an update replaces every field.</span></div>
+<div>func bindTransaction(c *echo.Context) (model.TransactionInput, error) {</div>
+<div class="s1">	var req transactionRequest</div>
+<div class="s1">	if err := c.Bind(&amp;req); err != nil {</div>
+<div class="s1">		return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "invalid request body")</div>
+<div class="s1">	}</div>
+<div class="s1">	if !validType(req.Type) {</div>
+<div class="s1">		return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "type must be income or expense")</div>
+<div class="s1">	}</div>
+<div class="s2">	topic := strings.TrimSpace(req.Topic)</div>
+<div class="s2">	if topic == "" {</div>
+<div class="s2">		return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "topic is required")</div>
+<div class="s2">	}</div>
+<div class="s2">	if utf8.RuneCountInString(topic) &gt; maxTopicLen {</div>
+<div class="s2">		return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "topic must be at most 100 characters")</div>
+<div class="s2">	}</div>
+<div class="s3">	var detail *string</div>
+<div class="s3">	if req.Detail != nil {</div>
+<div class="s3">		d := strings.TrimSpace(*req.Detail)</div>
+<div class="s3">		if utf8.RuneCountInString(d) &gt; maxDetailLen {</div>
+<div class="s3">			return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "detail must be at most 1000 characters")</div>
+<div class="s3">		}</div>
+<div class="s3">		if d != "" { <span class="c">// blank detail is stored as NULL</span></div>
+<div class="s3">			detail = &amp;d</div>
+<div class="s3">		}</div>
+<div class="s3">	}</div>
+<div class="s4">	if req.Amount &lt;= 0 {</div>
+<div class="s4">		return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "amount must be a positive number of satang")</div>
+<div class="s4">	}</div>
+<div class="s4">	occurredAt := time.Now()</div>
+<div class="s4">	if req.OccurredAt != nil {</div>
+<div class="s4">		occurredAt = *req.OccurredAt</div>
+<div class="s4">	}</div>
+<div class="s4">	return model.TransactionInput{</div>
+<div class="s4">		CategoryID: req.CategoryID,</div>
+<div class="s4">		Type:       req.Type,</div>
+<div class="s4">		Topic:      topic,</div>
+<div class="s4">		Detail:     detail,</div>
+<div class="s4">		Amount:     req.Amount,</div>
+<div class="s4">		OccurredAt: occurredAt,</div>
+<div class="s4">	}, nil</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>bind JSON → อ่านไม่ได้ <span class="err">400</span> <code>invalid request body</code> แล้วเช็ค type → <span class="err">400</span> <code>type must be income or expense</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>trim topic ว่าง → <span class="err">400</span> <code>topic is required</code> เกิน 100 → <span class="err">400</span></span></li>
+    <li class="s3"><span class="badge">3</span><span>detail (ถ้าส่งมา): trim แล้วเกิน 1000 → <span class="err">400</span> ถ้าว่างหลัง trim เก็บเป็น <code>nil</code> (<code>NULL</code>)</span></li>
+    <li class="s4"><span class="badge">4</span><span>amount ≤ 0 → <span class="err">400</span> ไม่ส่ง occurred_at ใช้ <code>time.Now()</code> แล้วสร้าง <code>TransactionInput</code></span></li>
+  </ol>
+  <div class="note">ไม่ได้เช็ค category ที่นี่ เพราะต้องถาม DB ซึ่งเป็นงานของ service (<code>checkCategory</code>)</div>
+
+  <h2 id="transactionID"><code>transactionID(c *echo.Context) (uuid.UUID, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แปลง <code>:id</code> ใน URL เป็น UUID ไม่ได้ → <span class="err">400</span> <code>invalid transaction id</code> (ไม่ต้องยิง DB)</p>
+  <pre><code class="go">func transactionID(c *echo.Context) (uuid.UUID, error) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return uuid.Nil, echo.NewHTTPError(http.StatusBadRequest, "invalid transaction id")
+	}
+	return id, nil
+}</code></pre>
+
+  <h2 id="transactionErr"><code>transactionErr(err error) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แปลง error ที่รู้จักเป็น HTTP error error อื่นคืนตามเดิม Echo ตอบ 500</p>
+  <pre><code class="go">func transactionErr(err error) error {
+	switch {
+	case errors.Is(err, repository.ErrTransactionNotFound):
+		return echo.NewHTTPError(http.StatusNotFound, "transaction not found")
+	case errors.Is(err, repository.ErrNotebookNotFound):
+		return echo.NewHTTPError(http.StatusNotFound, "notebook not found")
+	case errors.Is(err, service.ErrInvalidCategory):
+		return echo.NewHTTPError(http.StatusBadRequest, "category not found")
+	case errors.Is(err, service.ErrCategoryTypeMismatch):
+		return echo.NewHTTPError(http.StatusBadRequest, "category type does not match transaction type")
+	}
+	return err
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>error</th><th>ตอบ</th></tr>
+    <tr><td><code>repository.ErrTransactionNotFound</code></td><td><span class="err">404</span> <code>transaction not found</code></td></tr>
+    <tr><td><code>repository.ErrNotebookNotFound</code></td><td><span class="err">404</span> <code>notebook not found</code></td></tr>
+    <tr><td><code>service.ErrInvalidCategory</code></td><td><span class="err">400</span> <code>category not found</code></td></tr>
+    <tr><td><code>service.ErrCategoryTypeMismatch</code></td><td><span class="err">400</span> <code>category type does not match transaction type</code></td></tr>
+    <tr><td>อื่นๆ</td><td><span class="err">500</span></td></tr>
+  </table></div>
+
+  <h2 id="transactionPage"><code>type transactionPage struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>response ของ <code>GET /transactions</code> <code>next_cursor</code> เป็น <code>null</code> ในหน้าสุดท้าย</p>
+  <pre><code class="go">type transactionPage struct {
+	Items      []model.Transaction `json:"items"`
+	NextCursor *string             `json:"next_cursor"` <span class="c">// null on the last page</span>
+}</code></pre>
+
+  <h2 id="encodeCursor"><code>encodeCursor(cur model.TransactionCursor) string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แปลง cursor เป็นข้อความที่ client ส่งกลับมาได้: base64 (แบบ URL-safe ไม่มี <code>=</code>) ของ <code>"&lt;occurred_at&gt;|&lt;id&gt;"</code> ใช้ <code>RFC3339Nano</code> เพื่อเก็บหลักไมโครวินาทีของ Postgres ไว้ครบ ไม่งั้นแถวที่เวลาต่างกันระดับไมโครวินาทีอาจถูกข้าม</p>
+  <pre><code class="go"><span class="c">// encodeCursor makes the opaque next_cursor string: base64 of "&lt;occurred_at&gt;|&lt;id&gt;".</span>
+<span class="c">// RFC3339Nano keeps Postgres' microseconds, so the next page starts exactly after the row.</span>
+func encodeCursor(cur model.TransactionCursor) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(cur.OccurredAt.Format(time.RFC3339Nano) + "|" + cur.ID.String()))
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>ตัวเลือก</th><th>ทำไม</th></tr>
+    <tr><td><code>base64.RawURLEncoding</code></td><td>ใช้ <code>-</code> <code>_</code> แทน <code>+</code> <code>/</code> และไม่มี <code>=</code> ใส่ใน query string ได้โดยไม่ต้อง encode</td></tr>
+    <tr><td><code>time.RFC3339Nano</code></td><td>เก็บเศษวินาทีครบทุกหลัก</td></tr>
+  </table></div>
+  <div class="note">cursor แค่บอกตำแหน่ง ไม่ได้เข้ารหัสลับและไม่ได้มีลายเซ็น client แก้เองได้ แต่ไม่มีผลเสีย เพราะ query ยังกรองด้วยเจ้าของเสมอ แก้แล้วได้แค่ตำแหน่งเริ่มอื่น</div>
+
+  <h2 id="decodeCursor"><code>decodeCursor(s string) (model.TransactionCursor, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ทำกลับกับ <code>encodeCursor</code>: ถอด base64, แยกด้วย <code>|</code>, แปลงเวลาและ UUID ขั้นไหนพังก็คืน error ซึ่ง <code>bindTransactionFilter</code> แปลงเป็น <span class="err">400</span> <code>invalid cursor</code></p>
+  <pre><code class="go">func decodeCursor(s string) (model.TransactionCursor, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return model.TransactionCursor{}, err
+	}
+	at, id, ok := strings.Cut(string(raw), "|")
+	if !ok {
+		return model.TransactionCursor{}, errors.New("missing separator")
+	}
+	t, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return model.TransactionCursor{}, err
+	}
+	u, err := uuid.Parse(id)
+	if err != nil {
+		return model.TransactionCursor{}, err
+	}
+	return model.TransactionCursor{OccurredAt: t, ID: u}, nil
+}</code></pre>
+
+  <h2 id="bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>อ่าน query string ของ <code>GET /transactions</code> ทุก param ไม่บังคับ ค่าที่ผิดได้ <span class="err">400</span> พร้อมข้อความบอกว่าผิดตรงไหน</p>
+  <div class="code">
+<div><span class="c">// bindTransactionFilter reads the query string of GET /transactions:</span></div>
+<div><span class="c">// notebook_id (repeatable), type, category_id, from, to (RFC 3339), limit, cursor.</span></div>
+<div>func bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error) {</div>
+<div class="s1">	q := c.QueryParams()</div>
+<div class="s1">	f := model.TransactionFilter{Limit: defaultPageSize}</div>
+<div class="s1"></div>
+<div class="s1">	seen := map[uuid.UUID]bool{}</div>
+<div class="s1">	for _, s := range q["notebook_id"] {</div>
+<div class="s1">		id, err := uuid.Parse(s)</div>
+<div class="s1">		if err != nil {</div>
+<div class="s1">			return f, echo.NewHTTPError(http.StatusBadRequest, "invalid notebook id")</div>
+<div class="s1">		}</div>
+<div class="s1">		if !seen[id] { <span class="c">// ?notebook_id=A&amp;notebook_id=A counts once</span></div>
+<div class="s1">			seen[id] = true</div>
+<div class="s1">			f.NotebookIDs = append(f.NotebookIDs, id)</div>
+<div class="s1">		}</div>
+<div class="s1">	}</div>
+<div class="s2">	if typ := q.Get("type"); typ != "" {</div>
+<div class="s2">		if !validType(typ) {</div>
+<div class="s2">			return f, echo.NewHTTPError(http.StatusBadRequest, "type must be income or expense")</div>
+<div class="s2">		}</div>
+<div class="s2">		f.Type = typ</div>
+<div class="s2">	}</div>
+<div class="s2">	if s := q.Get("category_id"); s != "" {</div>
+<div class="s2">		id, err := uuid.Parse(s)</div>
+<div class="s2">		if err != nil {</div>
+<div class="s2">			return f, echo.NewHTTPError(http.StatusBadRequest, "invalid category id")</div>
+<div class="s2">		}</div>
+<div class="s2">		f.CategoryID = &amp;id</div>
+<div class="s2">	}</div>
+<div class="s3">	for name, dst := range map[string]**time.Time{"from": &amp;f.From, "to": &amp;f.To} {</div>
+<div class="s3">		if s := q.Get(name); s != "" {</div>
+<div class="s3">			t, err := time.Parse(time.RFC3339, s)</div>
+<div class="s3">			if err != nil {</div>
+<div class="s3">				return f, echo.NewHTTPError(http.StatusBadRequest, name+" must be an RFC 3339 time, e.g. 2026-01-01T00:00:00+07:00")</div>
+<div class="s3">			}</div>
+<div class="s3">			*dst = &amp;t</div>
+<div class="s3">		}</div>
+<div class="s3">	}</div>
+<div class="s3">	if f.From != nil &amp;&amp; f.To != nil &amp;&amp; !f.From.Before(*f.To) {</div>
+<div class="s3">		return f, echo.NewHTTPError(http.StatusBadRequest, "from must be before to")</div>
+<div class="s3">	}</div>
+<div class="s4">	if s := q.Get("limit"); s != "" {</div>
+<div class="s4">		n, err := strconv.Atoi(s)</div>
+<div class="s4">		if err != nil || n &lt; 1 || n &gt; maxPageSize {</div>
+<div class="s4">			return f, echo.NewHTTPError(http.StatusBadRequest, "limit must be between 1 and 200")</div>
+<div class="s4">		}</div>
+<div class="s4">		f.Limit = n</div>
+<div class="s4">	}</div>
+<div class="s4">	if s := q.Get("cursor"); s != "" {</div>
+<div class="s4">		cur, err := decodeCursor(s)</div>
+<div class="s4">		if err != nil {</div>
+<div class="s4">			return f, echo.NewHTTPError(http.StatusBadRequest, "invalid cursor")</div>
+<div class="s4">		}</div>
+<div class="s4">		f.After = &amp;cur</div>
+<div class="s4">	}</div>
+<div class="s4">	return f, nil</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span><code>notebook_id</code> ใส่ซ้ำได้ อ่านด้วย <code>q["notebook_id"]</code> (ได้ทุกค่า) ไม่ใช่ UUID → <span class="err">400</span> <code>invalid notebook id</code> ส่ง id เดิมซ้ำนับครั้งเดียว</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>type</code> ไม่ใช่ income/expense → <span class="err">400</span> และ <code>category_id</code> ไม่ใช่ UUID → <span class="err">400</span></span></li>
+    <li class="s3"><span class="badge">3</span><span><code>from</code> / <code>to</code> ต้องเป็น RFC 3339 มีเวลาและ timezone เช่น <code>2026-01-01T00:00:00+07:00</code> → ผิด <span class="err">400</span> ถ้าส่งทั้งคู่ <code>from</code> ต้องก่อน <code>to</code> → ไม่งั้น <span class="err">400</span> <code>from must be before to</code></span></li>
+    <li class="s4"><span class="badge">4</span><span><code>limit</code> 1–200 → นอกช่วง <span class="err">400</span> และ <code>cursor</code> ถอดไม่ได้ → <span class="err">400</span> <code>invalid cursor</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>q</code></td><td>query string ทั้งหมด (<code>url.Values</code>)</td></tr>
+    <tr><td><code>f</code></td><td>filter ที่กำลังสร้าง เริ่มด้วย <code>Limit: defaultPageSize</code></td></tr>
+    <tr><td><code>seen</code></td><td>สมุดที่ใส่ไปแล้ว กันซ้ำ</td></tr>
+    <tr><td><code>dst</code></td><td>pointer ไปที่ <code>f.From</code> หรือ <code>f.To</code> ให้ loop เดียวใช้ได้ทั้งสองตัว</td></tr>
+  </table></div>
+  <div class="note">ใน URL เครื่องหมาย <code>+</code> ของ timezone (<code>+07:00</code>) จะถูกอ่านเป็นช่องว่าง ต้องส่งเป็น <code>%2B07:00</code> หรือใช้ <code>Z</code> (UTC) แทน</div>
+
+  <h2 id="List"><code>(h *TransactionHandler) List(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>GET /transactions</code> คืนหนึ่งหน้าจากสมุดที่เลือก (ไม่เลือก = ทุกสมุด) เรียงใหม่สุดก่อน หน้าถัดไปให้ส่ง <code>next_cursor</code> กลับมาเป็น <code>?cursor=</code> <b>พร้อม filter ชุดเดิม</b></p>
+  <div class="code">
+<div><span class="c">// List is GET /transactions: one page of the user's transactions across the selected</span></div>
+<div><span class="c">// notebooks (all of them if none is given), newest first. Send next_cursor back as</span></div>
+<div><span class="c">// ?cursor= with the same filters to get the following page.</span></div>
+<div>func (h *TransactionHandler) List(c *echo.Context) error {</div>
+<div class="s1">	f, err := bindTransactionFilter(c)</div>
+<div class="s1">	if err != nil {</div>
+<div class="s1">		return err</div>
+<div class="s1">	}</div>
+<div class="s2">	items, next, err := h.svc.Search(c.Request().Context(), middleware.UserID(c), f)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return transactionErr(err)</div>
+<div class="s2">	}</div>
+<div class="s3">	page := transactionPage{Items: items}</div>
+<div class="s3">	if next != nil {</div>
+<div class="s3">		s := encodeCursor(*next)</div>
+<div class="s3">		page.NextCursor = &amp;s</div>
+<div class="s3">	}</div>
+<div class="s4">	return c.JSON(http.StatusOK, page)</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>อ่าน filter → <span class="err">400</span></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>svc.Search</code> → สมุดที่เลือกไม่ใช่ของ user <span class="err">404</span> <code>notebook not found</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>มีหน้าถัดไป → แปลง cursor เป็นข้อความด้วย <code>encodeCursor</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>ตอบ <code>200</code> <code>{"items": [...], "next_cursor": ...}</code></span></li>
+  </ol>
+  <div class="note">ถ้าเปลี่ยน filter ระหว่างเลื่อนหน้า cursor ยังใช้ได้ แต่จะได้ "หน้าถัดไปของ filter ใหม่" นับจากตำแหน่งเดิม เวลาเปลี่ยน filter ให้เริ่มใหม่โดยไม่ส่ง cursor</div>
+
+  <h2 id="Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>POST /notebooks/:id/transactions</code> <code>:id</code> คือ id ของสมุด</p>
+  <div class="code">
+<div><span class="c">// Create is under /notebooks/:id/transactions, so :id is the notebook id.</span></div>
+<div></div>
+<div>func (h *TransactionHandler) Create(c *echo.Context) error {</div>
+<div class="s1">	nbID, err := notebookID(c)</div>
+<div class="s1">	if err != nil {</div>
+<div class="s1">		return err</div>
+<div class="s1">	}</div>
+<div class="s2">	in, err := bindTransaction(c)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return err</div>
+<div class="s2">	}</div>
+<div class="s3">	t, err := h.svc.Create(c.Request().Context(), middleware.UserID(c), nbID, in)</div>
+<div class="s3">	if err != nil {</div>
+<div class="s3">		return transactionErr(err)</div>
+<div class="s3">	}</div>
+<div class="s4">	return c.JSON(http.StatusCreated, t)</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>แปลง id สมุดด้วย <code>notebookID</code> (จาก <code>handler/notebook.go</code>) → <span class="err">400</span></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>bindTransaction</code> → <span class="err">400</span></span></li>
+    <li class="s3"><span class="badge">3</span><span><code>svc.Create</code> → สมุดไม่ใช่ของ user <span class="err">404</span>, category ผิด <span class="err">400</span></span></li>
+    <li class="s4"><span class="badge">4</span><span>ตอบ <code>201 Created</code></span></li>
+  </ol>
+
+  <h2 id="Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>GET /transactions/:id</code> id ผิด <span class="err">400</span> ไม่เจอหรือของคนอื่น <span class="err">404</span></p>
+  <pre><code class="go">func (h *TransactionHandler) Get(c *echo.Context) error {
+	id, err := transactionID(c)
+	if err != nil {
+		return err
+	}
+	t, err := h.svc.GetByID(c.Request().Context(), middleware.UserID(c), id)
+	if err != nil {
+		return transactionErr(err)
+	}
+	return c.JSON(http.StatusOK, t)
+}</code></pre>
+
+  <h2 id="Update"><code>(h *TransactionHandler) Update(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>PUT /transactions/:id</code> แทนที่ทุก field ต้องส่งมาครบ (field ที่ไม่ส่ง เช่น <code>detail</code> จะกลายเป็น <code>null</code>) ย้ายไปสมุดอื่นไม่ได้</p>
+  <pre><code class="go">func (h *TransactionHandler) Update(c *echo.Context) error {
+	id, err := transactionID(c)
+	if err != nil {
+		return err
+	}
+	in, err := bindTransaction(c)
+	if err != nil {
+		return err
+	}
+	t, err := h.svc.Update(c.Request().Context(), middleware.UserID(c), id, in)
+	if err != nil {
+		return transactionErr(err)
+	}
+	return c.JSON(http.StatusOK, t)
+}</code></pre>
+
+  <h2 id="Delete"><code>(h *TransactionHandler) Delete(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>DELETE /transactions/:id</code> soft delete ตอบ <code>204 No Content</code> ลบซ้ำได้ <span class="err">404</span></p>
+  <pre><code class="go">func (h *TransactionHandler) Delete(c *echo.Context) error {
+	id, err := transactionID(c)
+	if err != nil {
+		return err
+	}
+	if err := h.svc.Delete(c.Request().Context(), middleware.UserID(c), id); err != nil {
+		return transactionErr(err)
+	}
+	return c.NoContent(http.StatusNoContent)
+}</code></pre>
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>ผูก route (<code>router/router.go</code>)</h3>
+  <pre><code class="go">	notebooks.POST("/:id/transactions", tx.Create)</code></pre>
+  <pre><code class="go">	transactions := e.Group("/transactions", appmw.JWT(jwtSecret))
+	transactions.GET("", tx.List) <span class="c">// ?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor=</span>
+	transactions.GET("/:id", tx.Get)
+	transactions.PUT("/:id", tx.Update)
+	transactions.DELETE("/:id", tx.Delete)</code></pre>
+  <h3>เรียกจาก client: เลือกสองสมุด กรองรายจ่ายเดือนมกราคม แล้วเลื่อนหน้า</h3>
+<pre><code>curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00&amp;limit=20" \
+  -H "Authorization: Bearer $TOKEN"
+# → {"items": [...20 items...], "next_cursor": "MjAyNi0wMS0yOF..."}
+
+# next page: same filters + cursor
+curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00&amp;limit=20&amp;cursor=MjAyNi0wMS0yOF..." \
+  -H "Authorization: Bearer $TOKEN"
+# → ... until "next_cursor": null</code></pre>
+</main>
+<script>
+// Tiny Go highlighter: wraps tokens of every Go snippet in t-* spans.
+// Comments are already wrapped in span.c by hand and are left alone.
+(() => {
+  // ---- fill these per page ----
+  // names documented on this page; their uses in snippets link to the section (h2 id)
+  const DOCUMENTED = new Set(['maxTopicLen','maxDetailLen','defaultPageSize','maxPageSize','TransactionHandler','NewTransactionHandler','transactionRequest','bindTransaction','transactionID','transactionErr','transactionPage','encodeCursor','decodeCursor','bindTransactionFilter']);
+  // package names used in the snippets
+  const PKGS = new Set(['base64','errors','http','strconv','strings','time','utf8','uuid','echo','middleware','model','repository','service','handler','appmw']);
+  // tooltip on those links, in the page language (build.js sets it from cfg.lang)
+  const LINK_TITLE = 'ไปที่ ';
+  // -----------------------------
+
+  const KEYWORDS = new Set(['func', 'return', 'if', 'else', 'var', 'const', 'for', 'range', 'package', 'import',
+    'type', 'struct', 'nil', 'true', 'false', 'switch', 'case', 'default', 'defer', 'go', 'map', 'chan']);
+  const TYPES = new Set(['string', 'error', 'any', 'bool', 'int', 'int64', 'byte', 'rune']);
+  // 1 comment | 2 string | 3 number | 4 identifier | 5 operator | 6 bracket
+  const TOKEN = /(\/\/.*)|("(?:[^"\\\n]|\\.)*"|`[^`]*`)|(\b\d+\b)|([A-Za-z_]\w*)|(:=|==|!=|\|\||&&|[!&*=<>+\-.,;:])|([()[\]{}])/g;
+
+  // parameter names come from `func` lines: an identifier right after ( or , and followed by a type
+  function paramsOf(text) {
+    const params = new Set();
+    for (const line of text.split('\n')) {
+      if (!/\bfunc\b/.test(line)) continue;
+      for (const m of line.matchAll(/[(,]\s*([a-z_]\w*)\s+[*\[\w]/g)) params.add(m[1]);
+    }
+    return params;
+  }
+
+  function classOf(m, text, params) {
+    if (m[1]) return 'c';
+    if (m[2]) return 't-str';
+    if (m[3]) return 't-num';
+    if (m[5]) return 't-op';
+    if (m[6]) return 't-pun';
+    const word = m[0];
+    const before = text.slice(0, m.index);
+    const after = text.slice(m.index + word.length);
+    const afterDot = before.endsWith('.');
+    if (KEYWORDS.has(word)) return 't-kw';
+    if (TYPES.has(word)) return 't-ty';
+    if (!afterDot && params.has(word)) return 't-par';
+    if (after.startsWith('(')) return 't-fn';
+    if (!afterDot && PKGS.has(word) && after.startsWith('.')) return 't-pkg';
+    const qualifier = before.match(/(\w+)\.$/);
+    if (qualifier && PKGS.has(qualifier[1]) && /^[A-Z]/.test(word)) return 't-ty'; // echo.Context, jwt.RegisteredClaims
+    return null;
+  }
+
+  function highlight(text, params) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of text.matchAll(TOKEN)) {
+      const cls = classOf(m, text, params);
+      // link uses, but not the declaration itself (`func JWT`, `const userIDKey`, `type Category`)
+      const isLink = m[4] && DOCUMENTED.has(m[0]) && !/\b(func|const|type|var)\s+$/.test(text.slice(0, m.index));
+      if (!cls && !isLink) continue;
+      if (m.index > last) frag.append(text.slice(last, m.index));
+      const span = document.createElement(isLink ? 'a' : 'span');
+      if (isLink) {
+        span.href = '#' + m[0];
+        span.title = LINK_TITLE + m[0];
+      }
+      if (cls) span.className = cls;
+      span.textContent = m[0];
+      frag.append(span);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    return frag;
+  }
+
+  for (const block of document.querySelectorAll('.code, pre code.go')) {
+    const params = paramsOf(block.textContent);
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      if (!walker.currentNode.parentElement.closest('.c')) nodes.push(walker.currentNode);
+    }
+    for (const node of nodes) node.replaceWith(highlight(node.textContent, params));
+  }
+})();
+</script>
+</body>
+</html>

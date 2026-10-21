@@ -1,0 +1,26 @@
+info:
+  name: deleteTransactionAgain
+  type: http
+  seq: 34
+
+http:
+  method: DELETE
+  url: "{{URL}}/transactions/{{transactionId}}"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("deleting an already deleted transaction returns 404", function () {
+          expect(res.status).to.equal(404);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

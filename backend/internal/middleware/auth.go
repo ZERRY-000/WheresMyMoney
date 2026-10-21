@@ -2,10 +2,10 @@ package middleware
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
 
@@ -32,7 +32,7 @@ func JWT(secret string) echo.MiddlewareFunc {
 				return echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired token")
 			}
 
-			id, err := strconv.Atoi(claims.Subject)
+			id, err := uuid.Parse(claims.Subject)
 			if err != nil {
 				return echo.NewHTTPError(http.StatusUnauthorized, "invalid token subject")
 			}
@@ -43,7 +43,7 @@ func JWT(secret string) echo.MiddlewareFunc {
 }
 
 // UserID returns the id stored by JWT. Only valid on routes behind JWT.
-func UserID(c *echo.Context) int {
-	id, _ := c.Get(userIDKey).(int)
+func UserID(c *echo.Context) uuid.UUID {
+	id, _ := c.Get(userIDKey).(uuid.UUID)
 	return id
 }

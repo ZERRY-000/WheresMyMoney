@@ -38,8 +38,12 @@ func main() {
 	h := handler.NewUserHandler(svc)
 	authSvc := service.NewAuthService(svc, cfg.JWTSecret)
 	authH := handler.NewAuthHandler(authSvc)
-	nbH := handler.NewNotebookHandler(service.NewNotebookService(repository.NewNotebookRepository(pool)))
-	e := router.NewServer(h, authH, nbH, cfg.JWTSecret)
+	nbRepo := repository.NewNotebookRepository(pool)
+	catRepo := repository.NewCategoryRepository(pool)
+	nbH := handler.NewNotebookHandler(service.NewNotebookService(nbRepo))
+	catH := handler.NewCategoryHandler(service.NewCategoryService(catRepo))
+	txH := handler.NewTransactionHandler(service.NewTransactionService(repository.NewTransactionRepository(pool), nbRepo, catRepo))
+	e := router.NewServer(h, authH, nbH, catH, txH, cfg.JWTSecret)
 
 	// Start server
 	sc := echo.StartConfig{Address: ":" + cfg.Port}

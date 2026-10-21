@@ -1,0 +1,44 @@
+info:
+  name: listTransactions
+  type: http
+  seq: 15
+
+http:
+  method: GET
+  url: "{{URL}}/transactions?notebook_id={{txNotebookId}}"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 OK", function () {
+          expect(res.status).to.equal(200);
+        });
+
+        test("only the selected notebook", function () {
+          res.body.items.forEach((t) => expect(t.notebook_id).to.equal(bru.getVar("txNotebookId")));
+        });
+
+        test("contains the created transaction", function () {
+          const ids = res.body.items.map((t) => t.id);
+          expect(ids).to.include(bru.getVar("transactionId"));
+        });
+
+        test("newest first", function () {
+          const times = res.body.items.map((t) => new Date(t.occurred_at).getTime());
+          for (let i = 1; i < times.length; i++) expect(times[i - 1]).to.be.at.least(times[i]);
+        });
+
+        test("everything fits on one page, so next_cursor is null", function () {
+          expect(res.body.next_cursor).to.equal(null);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

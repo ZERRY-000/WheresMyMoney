@@ -1,0 +1,35 @@
+info:
+  name: listNotebooks
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{URL}}/notebooks"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 OK", function () {
+          expect(res.status).to.equal(200);
+        });
+
+        test("body is an array", function () {
+          expect(res.body).to.be.an("array");
+        });
+
+        test("contains the created notebook", function () {
+          const ids = res.body.map((n) => n.id);
+          expect(ids).to.include(bru.getVar("notebookId"));
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
