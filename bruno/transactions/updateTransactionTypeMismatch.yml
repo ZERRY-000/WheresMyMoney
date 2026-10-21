@@ -1,0 +1,35 @@
+info:
+  name: updateTransactionTypeMismatch
+  type: http
+  seq: 21
+
+http:
+  method: PUT
+  url: "{{URL}}/transactions/{{transactionId}}"
+  body:
+    type: json
+    data: |-
+      {
+        "type": "income",
+        "topic": "Lunch",
+        "amount": 15000,
+        "category_id": "{{categoryId}}"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("income under an expense category returns 400", function () {
+          expect(res.status).to.equal(400);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

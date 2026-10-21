@@ -1,0 +1,30 @@
+info:
+  name: createTransactionNotJson
+  type: http
+  seq: 13
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{txNotebookId}}/transactions"
+  body:
+    type: json
+    data: |-
+      {"type": "expense", "topic":
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("broken JSON body returns 400", function () {
+          expect(res.status).to.equal(400);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

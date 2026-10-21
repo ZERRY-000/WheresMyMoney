@@ -1,0 +1,33 @@
+info:
+  name: createCategoryEmptyName
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{URL}}/categories"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "   ",
+        "type": "expense"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("blank name returns 400", function () {
+          expect(res.status).to.equal(400);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

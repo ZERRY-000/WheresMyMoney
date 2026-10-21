@@ -1,0 +1,24 @@
+info:
+  name: updateUser
+  type: http
+  seq: 4
+
+http:
+  method: PUT
+  url: "{{URL}}/users/me"
+  body:
+    type: json
+    data: |-
+      {
+        "username":"updated-test-002"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

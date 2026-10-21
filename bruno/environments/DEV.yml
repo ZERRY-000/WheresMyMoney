@@ -1,0 +1,4 @@
+name: DEV
+variables:
+  - name: URL
+    value: http://localhost:1323

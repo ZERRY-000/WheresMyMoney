@@ -1,0 +1,40 @@
+info:
+  name: updateNotebook
+  type: http
+  seq: 4
+
+http:
+  method: PUT
+  url: "{{URL}}/notebooks/{{notebookId}}"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Travel"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 OK", function () {
+          expect(res.status).to.equal(200);
+        });
+
+        test("name is updated", function () {
+          expect(res.body.name).to.equal("Travel");
+        });
+
+        test("updated_at moves forward", function () {
+          expect(new Date(res.body.updated_at)).to.be.above(new Date(res.body.created_at));
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

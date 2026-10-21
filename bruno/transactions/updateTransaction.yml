@@ -1,0 +1,48 @@
+info:
+  name: updateTransaction
+  type: http
+  seq: 20
+
+http:
+  method: PUT
+  url: "{{URL}}/transactions/{{transactionId}}"
+  body:
+    type: json
+    data: |-
+      {
+        "type": "expense",
+        "topic": "Lunch",
+        "amount": 15000,
+        "category_id": "{{categoryId}}",
+        "occurred_at": "2026-10-21T12:30:00+07:00"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 OK", function () {
+          expect(res.status).to.equal(200);
+        });
+
+        test("amount is updated", function () {
+          expect(res.body.amount).to.equal(15000);
+        });
+
+        test("PUT replaces every field: omitted detail becomes null", function () {
+          expect(res.body.detail).to.equal(null);
+        });
+
+        test("updated_at moves forward", function () {
+          expect(new Date(res.body.updated_at)).to.be.above(new Date(res.body.created_at));
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
