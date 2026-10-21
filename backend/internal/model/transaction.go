@@ -27,6 +27,24 @@ type Transaction struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
+// TransactionFilter selects transactions for a list page. Zero values mean "no filter".
+type TransactionFilter struct {
+	NotebookIDs []uuid.UUID // empty: all of the user's notebooks
+	Type        string
+	CategoryID  *uuid.UUID
+	From        *time.Time // inclusive
+	To          *time.Time // exclusive
+	After       *TransactionCursor
+	Limit       int
+}
+
+// TransactionCursor is the position of the last row of a page. Lists are ordered by
+// occurred_at DESC, id DESC, so the next page starts right after (OccurredAt, ID).
+type TransactionCursor struct {
+	OccurredAt time.Time
+	ID         uuid.UUID
+}
+
 // TransactionInput is the part of a transaction the user sets on create and update.
 type TransactionInput struct {
 	CategoryID *uuid.UUID

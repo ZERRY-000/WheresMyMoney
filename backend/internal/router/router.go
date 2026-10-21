@@ -28,7 +28,6 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	notebooks.GET("/:id", nb.Get)
 	notebooks.PUT("/:id", nb.Update)
 	notebooks.DELETE("/:id", nb.Delete)
-	notebooks.GET("/:id/transactions", tx.List)
 	notebooks.POST("/:id/transactions", tx.Create)
 
 	categories := e.Group("/categories", appmw.JWT(jwtSecret))
@@ -39,6 +38,7 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	categories.DELETE("/:id", cat.Delete)
 
 	transactions := e.Group("/transactions", appmw.JWT(jwtSecret))
+	transactions.GET("", tx.List) // ?notebook_id=&type=&category_id=&from=&to=&limit=&cursor=
 	transactions.GET("/:id", tx.Get)
 	transactions.PUT("/:id", tx.Update)
 	transactions.DELETE("/:id", tx.Delete)

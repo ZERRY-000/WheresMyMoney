@@ -1,7 +1,7 @@
 info:
   name: getTransaction
   type: http
-  seq: 18
+  seq: 27
 
 http:
   method: GET

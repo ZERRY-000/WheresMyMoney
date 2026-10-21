@@ -46,12 +46,28 @@ func (s *TransactionService) checkCategory(ctx context.Context, userID uuid.UUID
 	return nil
 }
 
-// List returns ErrNotebookNotFound if the notebook isn't the user's, rather than an empty list.
-func (s *TransactionService) List(ctx context.Context, userID uuid.UUID, notebookID uuid.UUID) ([]model.Transaction, error) {
-	if _, err := s.notebooks.GetByID(ctx, userID, notebookID); err != nil {
-		return nil, err
+// Search returns one page of transactions and the cursor of the next page (nil on the
+// last page). It returns ErrNotebookNotFound if any selected notebook isn't the user's,
+// rather than silently leaving it out.
+func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error) {
+	for _, id := range f.NotebookIDs {
+		if _, err := s.notebooks.GetByID(ctx, userID, id); err != nil {
+			return nil, nil, err
+		}
 	}
-	return s.repo.List(ctx, userID, notebookID)
+	// fetch one extra row: if it comes back, there is a next page
+	limit := f.Limit
+	f.Limit = limit + 1
+	items, err := s.repo.Search(ctx, userID, f)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(items) <= limit {
+		return items, nil, nil
+	}
+	items = items[:limit]
+	last := items[limit-1]
+	return items, &model.TransactionCursor{OccurredAt: last.OccurredAt, ID: last.ID}, nil
 }
 func (s *TransactionService) GetByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (model.Transaction, error) {
 	return s.repo.GetByID(ctx, userID, id)

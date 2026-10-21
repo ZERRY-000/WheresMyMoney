@@ -1,7 +1,7 @@
 info:
   name: getTransactionInvalidId
   type: http
-  seq: 19
+  seq: 28
 
 http:
   method: GET

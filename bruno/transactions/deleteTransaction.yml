@@ -1,7 +1,7 @@
 info:
   name: deleteTransaction
   type: http
-  seq: 24
+  seq: 33
 
 http:
   method: DELETE

@@ -3,6 +3,9 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -38,12 +41,47 @@ func scanTransaction(row pgx.Row) (model.Transaction, error) {
 // filters by its user_id, so a transaction in someone else's (or a deleted)
 // notebook looks the same as a missing one.
 
-func (r *TransactionRepository) List(ctx context.Context, userID uuid.UUID, notebookID uuid.UUID) ([]model.Transaction, error) {
+// Search returns up to f.Limit of the user's transactions matching f, newest first
+// (occurred_at DESC, id DESC, so rows with the same time keep a fixed order and
+// keyset paging with f.After never skips or repeats one).
+func (r *TransactionRepository) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error) {
+	where := []string{"n.user_id = $1", "n.is_delete = FALSE", "t.is_delete = FALSE"}
+	args := []any{userID}
+	// add appends a condition whose %d placeholders get the next argument numbers
+	add := func(cond string, values ...any) {
+		nums := make([]any, len(values))
+		for i, v := range values {
+			args = append(args, v)
+			nums[i] = len(args)
+		}
+		where = append(where, fmt.Sprintf(cond, nums...))
+	}
+	if len(f.NotebookIDs) > 0 {
+		add("t.notebook_id = ANY($%d)", f.NotebookIDs)
+	}
+	if f.Type != "" {
+		add("t.type = $%d", f.Type)
+	}
+	if f.CategoryID != nil {
+		add("t.category_id = $%d", *f.CategoryID)
+	}
+	if f.From != nil {
+		add("t.occurred_at >= $%d", *f.From)
+	}
+	if f.To != nil {
+		add("t.occurred_at < $%d", *f.To)
+	}
+	if f.After != nil {
+		add("(t.occurred_at, t.id) < ($%d, $%d)", f.After.OccurredAt, f.After.ID)
+	}
+	args = append(args, f.Limit)
+
 	rows, err := r.db.Query(ctx,
 		`SELECT `+transactionColumns+` FROM transactions t JOIN notebooks n ON n.id = t.notebook_id
-		WHERE t.notebook_id = $1 AND n.user_id = $2 AND n.is_delete = FALSE AND t.is_delete = FALSE
-		ORDER BY t.occurred_at DESC, t.id DESC`,
-		notebookID, userID,
+		WHERE `+strings.Join(where, " AND ")+`
+		ORDER BY t.occurred_at DESC, t.id DESC
+		LIMIT $`+strconv.Itoa(len(args)),
+		args...,
 	)
 	if err != nil {
 		return nil, err
