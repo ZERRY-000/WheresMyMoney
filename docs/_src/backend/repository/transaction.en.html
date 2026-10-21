@@ -1,0 +1,109 @@
+<!--config {"lang": "en", "title": "repository/transaction.go", "documented": ["ErrTransactionNotFound", "transactionColumns", "TransactionRepository", "NewTransactionRepository", "scanTransaction", "Search", "Create", "Update", "Delete"], "pkgs": ["context", "errors", "fmt", "strconv", "strings", "uuid", "pgx", "pgxpool", "model", "repository", "service"]} -->
+  <h1><code>repository/transaction.go</code></h1>
+  <p class="sub">File: <code>backend/internal/repository/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
+  <p>The layer that talks to Postgres for the <code>transactions</code> table: filtered paged list, get, create, update and soft delete.
+    Called by <code>TransactionService</code> (and <code>cmd/seed</code>).</p>
+  <div class="note">The <code>transactions</code> table has no <code>user_id</code>, so every query does <code>JOIN notebooks</code> and filters on <code>n.user_id</code> and <code>n.is_delete = FALSE</code>. A transaction in someone else's or a deleted notebook looks the same as a missing one (<code>ErrTransactionNotFound</code>). The exception is <code>Create</code>, where the service has to check the notebook first.</div>
+
+  <nav class="toc" id="top">
+    <strong>Contents</strong>
+    <ul>
+      <li><a href="#ErrTransactionNotFound"><code>var ErrTransactionNotFound</code></a>
+        <span class="desc">Transaction not found (missing, someone else's, deleted); the handler answers 404</span></li>
+      <li><a href="#transactionColumns"><code>const transactionColumns</code></a>
+        <span class="desc">The column list with the <code>t.</code> alias, in the order <code>scanTransaction</code> reads</span></li>
+      <li><a href="#TransactionRepository"><code>NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository</code></a>
+        <span class="desc">The struct holding the connection pool, and its constructor</span></li>
+      <li><a href="#scanTransaction"><code>scanTransaction(row pgx.Row) (model.Transaction, error)</code></a>
+        <span class="desc">Reads one row into a <code>model.Transaction</code></span></li>
+      <li><a href="#Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code></a>
+        <span class="desc">Builds the <code>WHERE</code> from the filter, newest first, keyset paging</span></li>
+      <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
+        <span class="desc">One transaction, if it is in one of the user's notebooks</span></li>
+      <li><a href="#Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code></a>
+        <span class="desc">Inserts with a UUID v7 (no ownership check; the caller must do it)</span></li>
+      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
+        <span class="desc">Replaces every user-set field</span></li>
+      <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
+        <span class="desc">Soft delete (<code>is_delete = TRUE</code>)</span></li>
+      <li><a href="#examples">Usage examples</a>
+        <span class="desc">The service calling <code>Search</code>, the seed calling <code>Create</code>, and how it is built in <code>main.go</code></span></li>
+    </ul>
+  </nav>
+
+  <h2 id="ErrTransactionNotFound"><code>var ErrTransactionNotFound</code> <a class="top" href="#top">↑ Contents</a></h2>
+  {{legend}}
+  <p>The error the upper layers check with <code>errors.Is</code>; the handler turns it into <span class="err">404</span> <code>transaction not found</code>.</p>
+  {{pre:backend/internal/repository/transaction.go:17-17}}
+
+  <h2 id="transactionColumns"><code>const transactionColumns</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The column list reused by every query. It has the <code>t.</code> alias because almost every query joins <code>notebooks n</code>, which has columns with the same names (<code>id</code>, <code>is_delete</code>, <code>created_at</code>). Its order must match <code>row.Scan</code> in <code>scanTransaction</code>.</p>
+  {{pre:backend/internal/repository/transaction.go:19-20}}
+
+  <h2 id="TransactionRepository"><a id="NewTransactionRepository"></a><code>NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The struct holding the pgx connection pool. Built once in <code>main.go</code>.</p>
+  {{pre:backend/internal/repository/transaction.go:22-28}}
+
+  <h2 id="scanTransaction"><code>scanTransaction(row pgx.Row) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Reads one row in <code>transactionColumns</code> order; no row gives <code>ErrTransactionNotFound</code>. Works for both <code>QueryRow</code> and <code>rows</code> in a loop. Nullable columns (<code>category_id</code>, <code>detail</code>) scan into pointers, so they come out as <code>nil</code>.</p>
+  {{pre:backend/internal/repository/transaction.go:30-38}}
+
+  <h2 id="Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Returns up to <code>f.Limit</code> of the user's transactions matching <code>f</code>, ordered <code>occurred_at DESC, id DESC</code>. Conditions not set in the filter don't appear in the SQL at all. Every value is sent as a parameter (<code>$1</code>, <code>$2</code>…), never pasted into the text, so there is no SQL injection.</p>
+  {{code:backend/internal/repository/transaction.go:44-100:s1=48-49,s2=50-58,s3=59-77,s4=79-99}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Conditions that are always there: the notebook is the user's (<code>$1</code>), and neither notebook nor transaction is deleted</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>add</code>: appends the values to <code>args</code> and puts their parameter numbers into the <code>%d</code>s, so no <code>$n</code> is counted by hand and the numbers stay consecutive whichever conditions are present</span></li>
+    <li class="s3"><span class="badge">3</span><span>Add only the conditions that are set: notebooks (<code>= ANY($n)</code> takes an array), type, category, time range, and the cursor <code>(t.occurred_at, t.id) &lt; ($n, $m)</code> (a row comparison, pair by pair). <code>Limit</code> goes last</span></li>
+    <li class="s4"><span class="badge">4</span><span>Run the query (<code>LIMIT</code> uses the last parameter number) and scan each row; the slice starts non-nil so the JSON is <code>[]</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>f</code></td><td>The filter, already checked by the handler; the service has already added 1 to <code>f.Limit</code></td></tr>
+    <tr><td><code>where</code></td><td>All conditions, joined with <code>" AND "</code></td></tr>
+    <tr><td><code>args</code></td><td>Parameter values in order <code>$1</code>, <code>$2</code>…</td></tr>
+    <tr><td><code>add</code></td><td>Closure that adds a condition with its values</td></tr>
+    <tr><td><code>nums</code></td><td>Parameter numbers of the values just added, used for <code>%d</code></td></tr>
+  </table></div>
+  <div class="note">The index <code>(notebook_id, occurred_at DESC, id DESC) WHERE is_delete = FALSE</code> (migration 000008) matches this query's <code>ORDER BY</code> and cursor condition.</div>
+
+  <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Returns one transaction by <code>id</code> if it is in one of <code>userID</code>'s notebooks and neither is deleted; otherwise <code>ErrTransactionNotFound</code>.</p>
+  {{pre:backend/internal/repository/transaction.go:102-108}}
+
+  <h2 id="Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Inserts and returns the saved row. It does <b>not check ownership</b> (there is no <code>userID</code>): the caller must check that the notebook and category belong to the user first, which <code>TransactionService.Create</code> does.</p>
+  {{code:backend/internal/repository/transaction.go:110-122:s1=113-116,s2=117-121}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Make the id with <code>uuid.NewV7()</code></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>INSERT INTO transactions AS t ... RETURNING</code>; the <code>t</code> alias lets it use <code>transactionColumns</code>, which has the <code>t.</code> prefix</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>source</code></td><td><code>model.SourceManual</code> (from the API) or <code>model.SourceImport</code></td></tr>
+    <tr><td><code>in</code></td><td>The fields, already checked by the handler</td></tr>
+  </table></div>
+
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Replaces every user-set field and sets <code>updated_at = now()</code>. <code>UPDATE ... FROM notebooks n</code> checks ownership in the same query. Not found gives <code>ErrTransactionNotFound</code>. Checking the category is the caller's job, and a transaction can't move to another notebook.</p>
+  {{pre:backend/internal/repository/transaction.go:124-134}}
+
+  <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Soft delete: sets <code>is_delete = TRUE</code> instead of removing the row.</p>
+  {{code:backend/internal/repository/transaction.go:136-151:s1=138-146,s2=147-149,s3=150-150}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span><code>UPDATE ... FROM notebooks</code>, only on the user's transaction that isn't deleted yet</span></li>
+    <li class="s2"><span class="badge">2</span><span>No row changed (missing, someone else's, or already deleted) → <code>ErrTransactionNotFound</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Success: return <code>nil</code></span></li>
+  </ol>
+
+  <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
+  <h3>The service calls <code>Search</code>, fetching one extra row (<code>service/transaction.go</code>)</h3>
+  {{pre:backend/internal/service/transaction.go:52-71}}
+  <h3>The seed calls <code>Create</code> directly (<code>cmd/seed/main.go</code>)</h3>
+  {{pre:backend/cmd/seed/main.go:194-196}}
+  <h3>Built in <code>cmd/api/main.go</code></h3>
+  {{pre:backend/cmd/api/main.go:45-45}}

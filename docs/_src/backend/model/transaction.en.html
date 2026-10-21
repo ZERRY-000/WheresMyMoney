@@ -1,0 +1,107 @@
+<!--config {"lang": "en", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionInput"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
+  <h1><code>model/transaction.go</code></h1>
+  <p class="sub">File: <code>backend/internal/model/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
+  <p>The transaction structs: one row of the <code>transactions</code> table (<code>Transaction</code>), what the user sends on create/update (<code>TransactionInput</code>), and the conditions and position of a paged list (<code>TransactionFilter</code>, <code>TransactionCursor</code>).
+    Shared by the handler, service and repository.</p>
+
+  <nav class="toc" id="top">
+    <strong>Contents</strong>
+    <ul>
+      <li><a href="#SourceManual"><code>const SourceManual, SourceImport</code></a>
+        <span class="desc">Values of the <code>source</code> column: entered by hand, or imported</span></li>
+      <li><a href="#Transaction"><code>type Transaction struct</code></a>
+        <span class="desc">One income/expense entry, one row of <code>transactions</code>, and the JSON the API returns</span></li>
+      <li><a href="#TransactionFilter"><code>type TransactionFilter struct</code></a>
+        <span class="desc">Conditions of <code>GET /transactions</code>: selected notebooks, type, category, time range, page</span></li>
+      <li><a href="#TransactionCursor"><code>type TransactionCursor struct</code></a>
+        <span class="desc">Position of a page's last row; the next page starts right after it</span></li>
+      <li><a href="#TransactionInput"><code>type TransactionInput struct</code></a>
+        <span class="desc">The fields the user sets on create and update</span></li>
+      <li><a href="#examples">Usage examples</a>
+        <span class="desc">The handler building a filter, the repository using an input, and the JSON the API returns</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="SourceManual"><a id="SourceImport"></a><code>const SourceManual, SourceImport</code> <a class="top" href="#top">↑ Contents</a></h2>
+  {{legend}}
+  <p>The values the DB accepts in the <code>source</code> column (<code>CHECK (source IN ('manual', 'import'))</code>). The API only creates <code>SourceManual</code> for now; <code>SourceImport</code> is reserved for a future import-from-file feature.</p>
+  {{pre:backend/internal/model/transaction.go:9-13}}
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>Value</th><th>What it is</th></tr>
+    <tr><td><code>SourceManual</code></td><td><code>"manual"</code></td><td>Entered through the API (<code>TransactionService.Create</code> always sets this)</td></tr>
+    <tr><td><code>SourceImport</code></td><td><code>"import"</code></td><td>Imported from a file (no code uses it yet)</td></tr>
+  </table></div>
+
+  <h2 id="Transaction"><code>type Transaction struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>One income or expense entry. Every field matches a column of the <code>transactions</code> table, and the <code>json</code> tag is the field name in the JSON the API returns. Pointer fields can come out as <code>null</code>.</p>
+  {{pre:backend/internal/model/transaction.go:15-28}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON / column</th><th>What it is</th></tr>
+    <tr><td><code>ID</code></td><td><code>id</code></td><td>UUID v7 made in Go on create</td></tr>
+    <tr><td><code>NotebookID</code></td><td><code>notebook_id</code></td><td>The notebook it belongs to; the owner is that notebook's owner (the table has no <code>user_id</code>)</td></tr>
+    <tr><td><code>CategoryID</code></td><td><code>category_id</code></td><td>Optional (<code>null</code>); if set, one of the user's categories with the same type</td></tr>
+    <tr><td><code>Type</code></td><td><code>type</code></td><td><code>"income"</code> or <code>"expense"</code> (constants in <code>model/category.go</code>)</td></tr>
+    <tr><td><code>Topic</code></td><td><code>topic</code></td><td>Title, e.g. "Lunch"; at most 100 characters</td></tr>
+    <tr><td><code>Detail</code></td><td><code>detail</code></td><td>Optional extra text, at most 1000 characters; blank is stored as <code>null</code></td></tr>
+    <tr><td><code>Amount</code></td><td><code>amount</code></td><td>Amount in <b>satang</b> (<code>12050</code> = 120.50 baht), always above 0, never a float</td></tr>
+    <tr><td><code>OccurredAt</code></td><td><code>occurred_at</code></td><td>When it actually happened; lists sort by this (not <code>created_at</code>)</td></tr>
+    <tr><td><code>Source</code></td><td><code>source</code></td><td><code>SourceManual</code> or <code>SourceImport</code></td></tr>
+    <tr><td><code>IsDelete</code></td><td><code>is_delete</code></td><td>Soft delete; every query filters it out</td></tr>
+    <tr><td><code>CreatedAt</code>, <code>UpdatedAt</code></td><td><code>created_at</code>, <code>updated_at</code></td><td>When it was saved / last changed; set by the DB</td></tr>
+  </table></div>
+
+  <h2 id="TransactionFilter"><code>type TransactionFilter struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The conditions of a paged list. The handler builds it from the query string of <code>GET /transactions</code> and passes it to the service and repository. Empty fields (<code>nil</code>, <code>""</code>) mean "no filter".</p>
+  {{pre:backend/internal/model/transaction.go:30-39}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>Query param</th><th>What it is</th></tr>
+    <tr><td><code>NotebookIDs</code></td><td><code>notebook_id</code> (repeatable)</td><td>Selected notebooks; empty = all of the user's notebooks</td></tr>
+    <tr><td><code>Type</code></td><td><code>type</code></td><td><code>"income"</code> / <code>"expense"</code></td></tr>
+    <tr><td><code>CategoryID</code></td><td><code>category_id</code></td><td>One category</td></tr>
+    <tr><td><code>From</code></td><td><code>from</code></td><td>From this time, <b>inclusive</b>: <code>occurred_at &gt;= From</code></td></tr>
+    <tr><td><code>To</code></td><td><code>to</code></td><td>Before this time, <b>exclusive</b>: <code>occurred_at &lt; To</code>; send the start of the next month, no need to work out the last day</td></tr>
+    <tr><td><code>After</code></td><td><code>cursor</code></td><td>Continue after this position; <code>nil</code> = first page</td></tr>
+    <tr><td><code>Limit</code></td><td><code>limit</code></td><td>Items per page (default 50, max 200)</td></tr>
+  </table></div>
+  <div class="note">The service passes the repository a <code>Limit</code> one higher than the user asked for, to find out whether there is a next page; see <code>TransactionService.Search</code>.</div>
+
+  <h2 id="TransactionCursor"><code>type TransactionCursor struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The position of a page's last row. Lists are ordered by <code>occurred_at DESC, id DESC</code>, so the next page fetches rows where <code>(occurred_at, id) &lt; (OccurredAt, ID)</code>. This is called keyset paging.</p>
+  {{pre:backend/internal/model/transaction.go:41-46}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>What it is</th></tr>
+    <tr><td><code>OccurredAt</code></td><td>Time of the last row</td></tr>
+    <tr><td><code>ID</code></td><td>Id of the last row; breaks ties when several rows have the same time, otherwise same-time rows at a page boundary could be skipped or repeated</td></tr>
+  </table></div>
+  <div class="note">Clients never see this struct directly: the handler turns it into a base64 string (<code>next_cursor</code>) with <code>encodeCursor</code>. Keyset vs offset (<code>?page=3</code>): new entries added while paging don't cause duplicates or gaps, and the DB doesn't have to skip over many rows.</div>
+
+  <h2 id="TransactionInput"><code>type TransactionInput struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The fields the user can set. The handler checks the body and builds this struct (<code>bindTransaction</code>), for both create and update. It has no <code>ID</code>, <code>NotebookID</code>, <code>Source</code> or timestamps, because the server sets those.</p>
+  {{pre:backend/internal/model/transaction.go:48-56}}
+  <div class="note">Update uses the whole struct, so <code>PUT /transactions/:id</code> replaces every field: if <code>detail</code> isn't sent, the old detail becomes <code>null</code>.</div>
+
+  <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
+  <h3>The handler builds a filter from the query string (<code>handler/transaction.go</code>)</h3>
+  {{pre:backend/internal/handler/transaction.go:144-158}}
+  <h3>The repository uses an input on insert (<code>repository/transaction.go</code>)</h3>
+  {{pre:backend/internal/repository/transaction.go:112-122}}
+  <h3>JSON returned by <code>GET /transactions?limit=1</code></h3>
+<pre><code>{
+  "items": [
+    {
+      "id": "019a0c3e-8f2a-7b10-9c41-3d5e6f7a8b9c",
+      "notebook_id": "01a15e50-84c6-7c6c-9da6-522bd6d34d69",
+      "category_id": "019a0c3e-1111-7000-8000-000000000001",
+      "type": "expense",
+      "topic": "Lunch",
+      "detail": null,
+      "amount": 12000,
+      "occurred_at": "2026-10-21T12:30:00+07:00",
+      "source": "manual",
+      "is_delete": false,
+      "created_at": "2026-10-21T12:31:05.123456+07:00",
+      "updated_at": "2026-10-21T12:31:05.123456+07:00"
+    }
+  ],
+  "next_cursor": "MjAyNi0xMC0yMVQxMjozMDowMCswNzowMHwwMTlhMGMzZS04ZjJhLTdiMTAtOWM0MS0zZDVlNmY3YThiOWM"
+}</code></pre>

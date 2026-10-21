@@ -1,0 +1,107 @@
+<!--config {"lang": "th", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionInput"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
+  <h1><code>model/transaction.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/model/transaction.go</code> · <a href="transaction.en.html">English</a></p>
+  <p>struct ของ transaction: หนึ่งแถวในตาราง <code>transactions</code> (<code>Transaction</code>), ข้อมูลที่ user ส่งมาตอนสร้าง/แก้ (<code>TransactionInput</code>) และเงื่อนไขกับตำแหน่งของ list แบบแบ่งหน้า (<code>TransactionFilter</code>, <code>TransactionCursor</code>)
+    ใช้ร่วมกันทั้ง handler, service และ repository</p>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#SourceManual"><code>const SourceManual, SourceImport</code></a>
+        <span class="desc">ค่าของ column <code>source</code>: รายการมาจากการกรอกเอง หรือมาจากการ import</span></li>
+      <li><a href="#Transaction"><code>type Transaction struct</code></a>
+        <span class="desc">หนึ่งรายการรับ/จ่าย ตรงกับหนึ่งแถวในตาราง <code>transactions</code> และเป็น JSON ที่ API ตอบกลับ</span></li>
+      <li><a href="#TransactionFilter"><code>type TransactionFilter struct</code></a>
+        <span class="desc">เงื่อนไขของ <code>GET /transactions</code>: สมุดที่เลือก, type, category, ช่วงเวลา, หน้า</span></li>
+      <li><a href="#TransactionCursor"><code>type TransactionCursor struct</code></a>
+        <span class="desc">ตำแหน่งของแถวสุดท้ายในหน้า หน้าถัดไปเริ่มต่อจากตรงนี้</span></li>
+      <li><a href="#TransactionInput"><code>type TransactionInput struct</code></a>
+        <span class="desc">field ที่ user ตั้งเองได้ตอน create และ update</span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">handler สร้าง filter, repository ใช้ input และ JSON ที่ API ตอบกลับ</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="SourceManual"><a id="SourceImport"></a><code>const SourceManual, SourceImport</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  {{legend}}
+  <p>ค่าที่ DB ยอมรับใน column <code>source</code> (<code>CHECK (source IN ('manual', 'import'))</code>) ตอนนี้ API สร้างแต่ <code>SourceManual</code> ส่วน <code>SourceImport</code> เตรียมไว้สำหรับฟีเจอร์ import จากไฟล์ในอนาคต</p>
+  {{pre:backend/internal/model/transaction.go:9-13}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>ค่า</th><th>คืออะไร</th></tr>
+    <tr><td><code>SourceManual</code></td><td><code>"manual"</code></td><td>กรอกเองผ่าน API (<code>TransactionService.Create</code> ใส่ค่านี้เสมอ)</td></tr>
+    <tr><td><code>SourceImport</code></td><td><code>"import"</code></td><td>มาจากการ import ไฟล์ (ยังไม่มีโค้ดที่ใช้)</td></tr>
+  </table></div>
+
+  <h2 id="Transaction"><code>type Transaction struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>หนึ่งรายการรับหรือจ่าย ทุก field ตรงกับ column ในตาราง <code>transactions</code> และ tag <code>json</code> คือชื่อ field ใน JSON ที่ API ตอบกลับ field ที่เป็น pointer ออกมาเป็น <code>null</code> ได้</p>
+  {{pre:backend/internal/model/transaction.go:15-28}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON / column</th><th>คืออะไร</th></tr>
+    <tr><td><code>ID</code></td><td><code>id</code></td><td>UUID v7 สร้างใน Go ตอน create</td></tr>
+    <tr><td><code>NotebookID</code></td><td><code>notebook_id</code></td><td>สมุดที่รายการนี้อยู่ เจ้าของ transaction ดูจากเจ้าของสมุดนี้ (ตาราง transactions ไม่มี <code>user_id</code>)</td></tr>
+    <tr><td><code>CategoryID</code></td><td><code>category_id</code></td><td>ไม่บังคับ (<code>null</code> ได้) ถ้ามีต้องเป็น category ของ user และ type เดียวกัน</td></tr>
+    <tr><td><code>Type</code></td><td><code>type</code></td><td><code>"income"</code> หรือ <code>"expense"</code> (ค่าคงที่อยู่ใน <code>model/category.go</code>)</td></tr>
+    <tr><td><code>Topic</code></td><td><code>topic</code></td><td>หัวข้อ เช่น "ข้าวกลางวัน" ไม่เกิน 100 ตัวอักษร</td></tr>
+    <tr><td><code>Detail</code></td><td><code>detail</code></td><td>รายละเอียดเพิ่ม ไม่บังคับ ไม่เกิน 1000 ตัวอักษร ค่าว่างเก็บเป็น <code>null</code></td></tr>
+    <tr><td><code>Amount</code></td><td><code>amount</code></td><td>จำนวนเงินเป็น<b>สตางค์</b> (<code>12050</code> = 120.50 บาท) มากกว่า 0 เสมอ ไม่ใช้ float</td></tr>
+    <tr><td><code>OccurredAt</code></td><td><code>occurred_at</code></td><td>เวลาที่เกิดรายการจริง ใช้เรียง list (ไม่ใช่ <code>created_at</code>)</td></tr>
+    <tr><td><code>Source</code></td><td><code>source</code></td><td><code>SourceManual</code> หรือ <code>SourceImport</code></td></tr>
+    <tr><td><code>IsDelete</code></td><td><code>is_delete</code></td><td>soft delete ทุก query กรองออก</td></tr>
+    <tr><td><code>CreatedAt</code>, <code>UpdatedAt</code></td><td><code>created_at</code>, <code>updated_at</code></td><td>เวลาที่บันทึก / แก้ล่าสุด DB ใส่ให้</td></tr>
+  </table></div>
+
+  <h2 id="TransactionFilter"><code>type TransactionFilter struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>เงื่อนไขของ list แบบแบ่งหน้า handler สร้างจาก query string ของ <code>GET /transactions</code> แล้วส่งต่อให้ service และ repository field ที่เป็นค่าว่าง (<code>nil</code>, <code>""</code>) แปลว่าไม่กรอง</p>
+  {{pre:backend/internal/model/transaction.go:30-39}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>query param</th><th>คืออะไร</th></tr>
+    <tr><td><code>NotebookIDs</code></td><td><code>notebook_id</code> (ใส่ซ้ำได้)</td><td>สมุดที่เลือก ว่าง = ทุกสมุดของ user</td></tr>
+    <tr><td><code>Type</code></td><td><code>type</code></td><td><code>"income"</code> / <code>"expense"</code></td></tr>
+    <tr><td><code>CategoryID</code></td><td><code>category_id</code></td><td>category เดียว</td></tr>
+    <tr><td><code>From</code></td><td><code>from</code></td><td>ตั้งแต่เวลานี้ (<b>รวม</b>) <code>occurred_at &gt;= From</code></td></tr>
+    <tr><td><code>To</code></td><td><code>to</code></td><td>ก่อนเวลานี้ (<b>ไม่รวม</b>) <code>occurred_at &lt; To</code> ส่งต้นเดือนถัดไปได้เลยไม่ต้องคิดวันสุดท้าย</td></tr>
+    <tr><td><code>After</code></td><td><code>cursor</code></td><td>เริ่มต่อจากตำแหน่งนี้ <code>nil</code> = หน้าแรก</td></tr>
+    <tr><td><code>Limit</code></td><td><code>limit</code></td><td>จำนวนต่อหน้า (ค่าเริ่มต้น 50 สูงสุด 200)</td></tr>
+  </table></div>
+  <div class="note">service ส่ง <code>Limit</code> ให้ repository มากกว่าที่ user ขอ 1 แถว เพื่อดูว่ามีหน้าถัดไปไหม ดู <code>TransactionService.Search</code></div>
+
+  <h2 id="TransactionCursor"><code>type TransactionCursor struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ตำแหน่งของแถวสุดท้ายในหน้า list เรียงด้วย <code>occurred_at DESC, id DESC</code> หน้าถัดไปจึงดึงแถวที่ <code>(occurred_at, id) &lt; (OccurredAt, ID)</code> แบบนี้เรียกว่า keyset paging</p>
+  {{pre:backend/internal/model/transaction.go:41-46}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>คืออะไร</th></tr>
+    <tr><td><code>OccurredAt</code></td><td>เวลาของแถวสุดท้าย</td></tr>
+    <tr><td><code>ID</code></td><td>id ของแถวสุดท้าย ใช้ตัดสินตอนหลายแถวมีเวลาเท่ากัน ไม่งั้นแถวที่เวลาเท่ากันตรงรอยต่อหน้าอาจหายหรือซ้ำ</td></tr>
+  </table></div>
+  <div class="note">client ไม่เห็น struct นี้ตรงๆ handler แปลงเป็นข้อความ base64 (<code>next_cursor</code>) ด้วย <code>encodeCursor</code> ข้อดีของ keyset เทียบกับ offset (<code>?page=3</code>): ถ้ามีรายการใหม่เพิ่มเข้ามาระหว่างเลื่อนหน้า ก็ไม่ทำให้รายการซ้ำหรือหาย และไม่ต้องข้ามแถวทีละมากๆ ใน DB</div>
+
+  <h2 id="TransactionInput"><code>type TransactionInput struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>field ที่ user ตั้งได้ handler ตรวจแล้วสร้าง struct นี้ (<code>bindTransaction</code>) ใช้ทั้งตอน create และ update ไม่มี <code>ID</code>, <code>NotebookID</code>, <code>Source</code> และเวลา เพราะ server เป็นคนกำหนดเอง</p>
+  {{pre:backend/internal/model/transaction.go:48-56}}
+  <div class="note">update ใช้ struct เดียวกันทั้งก้อน <code>PUT /transactions/:id</code> จึงแทนที่ทุก field ถ้าไม่ส่ง <code>detail</code> มา detail เดิมจะกลายเป็น <code>null</code></div>
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>handler สร้าง filter จาก query string (<code>handler/transaction.go</code>)</h3>
+  {{pre:backend/internal/handler/transaction.go:144-158}}
+  <h3>repository ใช้ input ตอน insert (<code>repository/transaction.go</code>)</h3>
+  {{pre:backend/internal/repository/transaction.go:112-122}}
+  <h3>JSON ที่ <code>GET /transactions?limit=1</code> ตอบกลับ</h3>
+<pre><code>{
+  "items": [
+    {
+      "id": "019a0c3e-8f2a-7b10-9c41-3d5e6f7a8b9c",
+      "notebook_id": "01a15e50-84c6-7c6c-9da6-522bd6d34d69",
+      "category_id": "019a0c3e-1111-7000-8000-000000000001",
+      "type": "expense",
+      "topic": "ข้าวกลางวัน",
+      "detail": null,
+      "amount": 12000,
+      "occurred_at": "2026-10-21T12:30:00+07:00",
+      "source": "manual",
+      "is_delete": false,
+      "created_at": "2026-10-21T12:31:05.123456+07:00",
+      "updated_at": "2026-10-21T12:31:05.123456+07:00"
+    }
+  ],
+  "next_cursor": "MjAyNi0xMC0yMVQxMjozMDowMCswNzowMHwwMTlhMGMzZS04ZjJhLTdiMTAtOWM0MS0zZDVlNmY3YThiOWM"
+}</code></pre>

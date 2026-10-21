@@ -1,0 +1,109 @@
+<!--config {"lang": "th", "title": "repository/transaction.go", "documented": ["ErrTransactionNotFound", "transactionColumns", "TransactionRepository", "NewTransactionRepository", "scanTransaction", "Search", "Create", "Update", "Delete"], "pkgs": ["context", "errors", "fmt", "strconv", "strings", "uuid", "pgx", "pgxpool", "model", "repository", "service"]} -->
+  <h1><code>repository/transaction.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/repository/transaction.go</code> · <a href="transaction.en.html">English</a></p>
+  <p>ชั้นที่คุยกับ Postgres ของตาราง <code>transactions</code>: list แบบกรองและแบ่งหน้า, get, create, update และ soft delete
+    ถูกเรียกจาก <code>TransactionService</code> (และ <code>cmd/seed</code>)</p>
+  <div class="note">ตาราง <code>transactions</code> ไม่มี <code>user_id</code> ทุก query จึง <code>JOIN notebooks</code> แล้วกรองด้วย <code>n.user_id</code> กับ <code>n.is_delete = FALSE</code> transaction ในสมุดของคนอื่นหรือสมุดที่ถูกลบจึงดูเหมือนไม่มีอยู่ (ได้ <code>ErrTransactionNotFound</code>) ยกเว้น <code>Create</code> ที่ service ต้องเช็คสมุดก่อนเรียก</div>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#ErrTransactionNotFound"><code>var ErrTransactionNotFound</code></a>
+        <span class="desc">ไม่เจอ transaction (ไม่มี, ของคนอื่น, ถูกลบ) handler ตอบ 404</span></li>
+      <li><a href="#transactionColumns"><code>const transactionColumns</code></a>
+        <span class="desc">รายชื่อ column แบบมี alias <code>t.</code> ลำดับตรงกับ <code>scanTransaction</code></span></li>
+      <li><a href="#TransactionRepository"><code>NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository</code></a>
+        <span class="desc">struct ที่ถือ connection pool และตัวสร้าง</span></li>
+      <li><a href="#scanTransaction"><code>scanTransaction(row pgx.Row) (model.Transaction, error)</code></a>
+        <span class="desc">อ่านหนึ่งแถวเป็น <code>model.Transaction</code></span></li>
+      <li><a href="#Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code></a>
+        <span class="desc">ประกอบ <code>WHERE</code> ตาม filter เรียงใหม่สุดก่อน แบ่งหน้าแบบ keyset</span></li>
+      <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
+        <span class="desc">transaction เดียว ถ้าอยู่ในสมุดของ user</span></li>
+      <li><a href="#Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code></a>
+        <span class="desc">insert ด้วย UUID v7 (ไม่เช็คเจ้าของ caller ต้องเช็คเอง)</span></li>
+      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
+        <span class="desc">แทนที่ field ที่ user ตั้งได้ทั้งหมด</span></li>
+      <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
+        <span class="desc">soft delete (<code>is_delete = TRUE</code>)</span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">service ที่เรียก <code>Search</code>, seed ที่เรียก <code>Create</code> และการสร้างใน <code>main.go</code></span></li>
+    </ul>
+  </nav>
+
+  <h2 id="ErrTransactionNotFound"><code>var ErrTransactionNotFound</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  {{legend}}
+  <p>error ที่ชั้นบนเช็คด้วย <code>errors.Is</code> handler แปลงเป็น <span class="err">404</span> <code>transaction not found</code></p>
+  {{pre:backend/internal/repository/transaction.go:17-17}}
+
+  <h2 id="transactionColumns"><code>const transactionColumns</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>รายชื่อ column ที่ใช้ซ้ำทุก query มี alias <code>t.</code> นำหน้า เพราะเกือบทุก query join กับ <code>notebooks n</code> ที่มี column ชื่อซ้ำกัน (<code>id</code>, <code>is_delete</code>, <code>created_at</code>) ลำดับต้องตรงกับ <code>row.Scan</code> ใน <code>scanTransaction</code></p>
+  {{pre:backend/internal/repository/transaction.go:19-20}}
+
+  <h2 id="TransactionRepository"><a id="NewTransactionRepository"></a><code>NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>struct ที่ถือ connection pool ของ pgx สร้างครั้งเดียวใน <code>main.go</code></p>
+  {{pre:backend/internal/repository/transaction.go:22-28}}
+
+  <h2 id="scanTransaction"><code>scanTransaction(row pgx.Row) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>อ่านหนึ่งแถวตามลำดับ <code>transactionColumns</code> ไม่มีแถวได้ <code>ErrTransactionNotFound</code> ใช้ได้ทั้งกับ <code>QueryRow</code> และ <code>rows</code> ใน loop column ที่ <code>NULL</code> ได้ (<code>category_id</code>, <code>detail</code>) scan ลง pointer จึงได้ <code>nil</code></p>
+  {{pre:backend/internal/repository/transaction.go:30-38}}
+
+  <h2 id="Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืน transaction ของ user ที่ตรงกับ <code>f</code> ไม่เกิน <code>f.Limit</code> แถว เรียง <code>occurred_at DESC, id DESC</code> เงื่อนไขที่ไม่ได้ตั้งไว้ใน filter จะไม่อยู่ใน SQL เลย ค่าทุกตัวส่งเป็น parameter (<code>$1</code>, <code>$2</code>…) ไม่ต่อเป็นข้อความ จึงไม่มี SQL injection</p>
+  {{code:backend/internal/repository/transaction.go:44-100:s1=48-49,s2=50-58,s3=59-77,s4=79-99}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>เงื่อนไขที่มีเสมอ: สมุดเป็นของ user (<code>$1</code>), สมุดและรายการยังไม่ถูกลบ</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>add</code>: เพิ่มค่าเข้า <code>args</code> แล้วแทนเลข parameter ลงใน <code>%d</code> ทำให้ไม่ต้องนับเลข <code>$n</code> เอง ถึงเงื่อนไขจะมีหรือไม่มีก็ได้เลขต่อเนื่องเสมอ</span></li>
+    <li class="s3"><span class="badge">3</span><span>เพิ่มเงื่อนไขเฉพาะที่ตั้งไว้: สมุด (<code>= ANY($n)</code> รับเป็น array), type, category, ช่วงเวลา และ cursor <code>(t.occurred_at, t.id) &lt; ($n, $m)</code> (เทียบทีละคู่แบบ row comparison) สุดท้ายต่อ <code>Limit</code> เป็นค่าสุดท้าย</span></li>
+    <li class="s4"><span class="badge">4</span><span>รัน query (<code>LIMIT</code> ใช้เลข parameter สุดท้าย) แล้ว scan ทีละแถว slice เริ่มแบบ non-nil ให้ JSON เป็น <code>[]</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>f</code></td><td>filter ที่ handler ตรวจแล้ว ส่วน <code>f.Limit</code> service บวกไปแล้ว 1</td></tr>
+    <tr><td><code>where</code></td><td>เงื่อนไขทั้งหมด เอามาต่อกันด้วย <code>" AND "</code></td></tr>
+    <tr><td><code>args</code></td><td>ค่าของ parameter ตามลำดับ <code>$1</code>, <code>$2</code>…</td></tr>
+    <tr><td><code>add</code></td><td>closure ที่เพิ่มเงื่อนไขพร้อมค่า</td></tr>
+    <tr><td><code>nums</code></td><td>เลข parameter ของค่าที่เพิ่งเพิ่ม ใช้แทน <code>%d</code></td></tr>
+  </table></div>
+  <div class="note">index <code>(notebook_id, occurred_at DESC, id DESC) WHERE is_delete = FALSE</code> (migration 000008) เรียงลำดับตรงกับ <code>ORDER BY</code> และเงื่อนไข cursor ของ query นี้</div>
+
+  <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืน transaction เดียวตาม <code>id</code> ถ้าอยู่ในสมุดของ <code>userID</code> และทั้งสมุดและรายการยังไม่ถูกลบ ไม่งั้นได้ <code>ErrTransactionNotFound</code></p>
+  {{pre:backend/internal/repository/transaction.go:102-108}}
+
+  <h2 id="Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>insert แล้วคืนแถวที่บันทึก <b>ไม่เช็คเจ้าของ</b> (ไม่มี <code>userID</code>): caller ต้องเช็คว่าสมุดและ category เป็นของ user ก่อน ซึ่ง <code>TransactionService.Create</code> ทำให้แล้ว</p>
+  {{code:backend/internal/repository/transaction.go:110-122:s1=113-116,s2=117-121}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>สร้าง id ด้วย <code>uuid.NewV7()</code></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>INSERT INTO transactions AS t ... RETURNING</code> ตั้ง alias <code>t</code> ให้ใช้ <code>transactionColumns</code> ที่มี <code>t.</code> นำหน้าได้</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>source</code></td><td><code>model.SourceManual</code> (จาก API) หรือ <code>model.SourceImport</code></td></tr>
+    <tr><td><code>in</code></td><td>field ที่ handler ตรวจแล้ว</td></tr>
+  </table></div>
+
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แทนที่ field ที่ user ตั้งได้ทั้งหมดและตั้ง <code>updated_at = now()</code> ใช้ <code>UPDATE ... FROM notebooks n</code> เพื่อเช็คเจ้าของใน query เดียว ไม่เจอได้ <code>ErrTransactionNotFound</code> ส่วนการเช็ค category เป็นหน้าที่ของ caller ย้ายรายการไปสมุดอื่นไม่ได้</p>
+  {{pre:backend/internal/repository/transaction.go:124-134}}
+
+  <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>soft delete: ตั้ง <code>is_delete = TRUE</code> ไม่ลบแถวจริง</p>
+  {{code:backend/internal/repository/transaction.go:136-151:s1=138-146,s2=147-149,s3=150-150}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span><code>UPDATE ... FROM notebooks</code> เฉพาะรายการของ user ที่ยังไม่ถูกลบ</span></li>
+    <li class="s2"><span class="badge">2</span><span>ไม่มีแถวถูกแก้ (ไม่มี, ของคนอื่น หรือลบไปแล้ว) → <code>ErrTransactionNotFound</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>สำเร็จ คืน <code>nil</code></span></li>
+  </ol>
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>service เรียก <code>Search</code> แบบดึงเกิน 1 แถว (<code>service/transaction.go</code>)</h3>
+  {{pre:backend/internal/service/transaction.go:52-71}}
+  <h3>seed เรียก <code>Create</code> ตรงๆ (<code>cmd/seed/main.go</code>)</h3>
+  {{pre:backend/cmd/seed/main.go:194-196}}
+  <h3>สร้างใน <code>cmd/api/main.go</code></h3>
+  {{pre:backend/cmd/api/main.go:45-45}}

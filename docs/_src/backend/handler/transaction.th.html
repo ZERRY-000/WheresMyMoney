@@ -1,0 +1,195 @@
+<!--config {"lang": "th", "title": "handler/transaction.go", "documented": ["maxTopicLen", "maxDetailLen", "defaultPageSize", "maxPageSize", "TransactionHandler", "NewTransactionHandler", "transactionRequest", "bindTransaction", "transactionID", "transactionErr", "transactionPage", "encodeCursor", "decodeCursor", "bindTransactionFilter"], "pkgs": ["base64", "errors", "http", "strconv", "strings", "time", "utf8", "uuid", "echo", "middleware", "model", "repository", "service", "handler", "appmw"]} -->
+  <h1><code>handler/transaction.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/handler/transaction.go</code> · <a href="transaction.en.html">English</a></p>
+  <p>HTTP handler ของ transaction: อ่านและตรวจ body/query string, เรียก <code>TransactionService</code> แล้วแปลงผลเป็น JSON หรือ HTTP error รวมถึงเข้ารหัส/ถอดรหัส cursor ของการแบ่งหน้า
+    ทุก route อยู่หลัง <code>appmw.JWT</code> user id มาจาก token (<code>middleware.UserID(c)</code>)</p>
+
+  <div class="table-wrap"><table>
+    <tr><th>Method / path</th><th>Handler</th><th>สำเร็จ</th><th>error</th></tr>
+    <tr><td><code>GET /transactions?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor=</code></td><td><a href="#List"><code>List</code></a></td><td>200 <code>{items, next_cursor}</code></td><td>400, 404</td></tr>
+    <tr><td><code>POST /notebooks/:id/transactions</code></td><td><a href="#Create"><code>Create</code></a></td><td>201 transaction</td><td>400, 404</td></tr>
+    <tr><td><code>GET /transactions/:id</code></td><td><a href="#Get"><code>Get</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
+    <tr><td><code>PUT /transactions/:id</code></td><td><a href="#Update"><code>Update</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
+    <tr><td><code>DELETE /transactions/:id</code></td><td><a href="#Delete"><code>Delete</code></a></td><td>204</td><td>400, 404</td></tr>
+  </table></div>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#maxTopicLen"><code>const maxTopicLen, maxDetailLen, defaultPageSize, maxPageSize</code></a>
+        <span class="desc">ความยาวสูงสุดของ topic/detail และขนาดหน้า (50 / สูงสุด 200)</span></li>
+      <li><a href="#TransactionHandler"><code>NewTransactionHandler(svc *service.TransactionService) *TransactionHandler</code></a>
+        <span class="desc">struct ที่ถือ service และตัวสร้าง</span></li>
+      <li><a href="#transactionRequest"><code>type transactionRequest struct</code></a>
+        <span class="desc">JSON body ของ POST และ PUT</span></li>
+      <li><a href="#bindTransaction"><code>bindTransaction(c *echo.Context) (model.TransactionInput, error)</code></a>
+        <span class="desc">อ่านและตรวจ body ได้ <code>TransactionInput</code> หรือ 400</span></li>
+      <li><a href="#transactionID"><code>transactionID(c *echo.Context) (uuid.UUID, error)</code></a>
+        <span class="desc">แปลง <code>:id</code> เป็น UUID ไม่ได้ตอบ 400</span></li>
+      <li><a href="#transactionErr"><code>transactionErr(err error) error</code></a>
+        <span class="desc">แปลง error ของ service/repository เป็น 404 / 400</span></li>
+      <li><a href="#transactionPage"><code>type transactionPage struct</code></a>
+        <span class="desc">รูปแบบ response ของ list: <code>items</code> + <code>next_cursor</code></span></li>
+      <li><a href="#encodeCursor"><code>encodeCursor(cur model.TransactionCursor) string</code></a>
+        <span class="desc">cursor → ข้อความ base64 ที่ส่งให้ client</span></li>
+      <li><a href="#decodeCursor"><code>decodeCursor(s string) (model.TransactionCursor, error)</code></a>
+        <span class="desc">ข้อความจาก <code>?cursor=</code> → cursor</span></li>
+      <li><a href="#bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code></a>
+        <span class="desc">อ่านและตรวจ query string ของ <code>GET /transactions</code></span></li>
+      <li><a href="#List"><code>(h *TransactionHandler) List(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /transactions</code> หนึ่งหน้า รวมหลายสมุด เรียงใหม่สุดก่อน</span></li>
+      <li><a href="#Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code></a>
+        <span class="desc"><code>POST /notebooks/:id/transactions</code></span></li>
+      <li><a href="#Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /transactions/:id</code></span></li>
+      <li><a href="#Update"><code>(h *TransactionHandler) Update(c *echo.Context) error</code></a>
+        <span class="desc"><code>PUT /transactions/:id</code> แทนที่ทุก field</span></li>
+      <li><a href="#Delete"><code>(h *TransactionHandler) Delete(c *echo.Context) error</code></a>
+        <span class="desc"><code>DELETE /transactions/:id</code> soft delete</span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">ผูก route ใน <code>router.go</code> และเรียกจาก curl รวมถึงการเลื่อนหน้า</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="maxTopicLen"><a id="maxDetailLen"></a><a id="defaultPageSize"></a><a id="maxPageSize"></a><code>const maxTopicLen, maxDetailLen, defaultPageSize, maxPageSize</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  {{legend}}
+  <p>ความยาวนับเป็นตัวอักษร (<code>utf8.RuneCountInString</code>) ไม่ใช่ byte ภาษาไทยจึงได้ครบ 100 / 1000 ตัว</p>
+  {{pre:backend/internal/handler/transaction.go:21-26}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>ค่า</th><th>ใช้ที่</th></tr>
+    <tr><td><code>maxTopicLen</code></td><td>100</td><td><code>bindTransaction</code></td></tr>
+    <tr><td><code>maxDetailLen</code></td><td>1000</td><td><code>bindTransaction</code></td></tr>
+    <tr><td><code>defaultPageSize</code></td><td>50</td><td><code>bindTransactionFilter</code> ตอนไม่ส่ง <code>limit</code></td></tr>
+    <tr><td><code>maxPageSize</code></td><td>200</td><td><code>bindTransactionFilter</code> เกินได้ 400</td></tr>
+  </table></div>
+
+  <h2 id="TransactionHandler"><a id="NewTransactionHandler"></a><code>NewTransactionHandler(svc *service.TransactionService) *TransactionHandler</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>struct ที่ถือ <code>TransactionService</code> method ของมันคือ handler ที่ผูกกับ route</p>
+  {{pre:backend/internal/handler/transaction.go:28-34}}
+
+  <h2 id="transactionRequest"><code>type transactionRequest struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>JSON body ของ <code>POST /notebooks/:id/transactions</code> และ <code>PUT /transactions/:id</code> field ที่เป็น pointer ไม่ส่งมาได้ (ได้ <code>nil</code>)</p>
+  {{pre:backend/internal/handler/transaction.go:36-43}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>บังคับ</th><th>คืออะไร</th></tr>
+    <tr><td><code>category_id</code></td><td>ไม่</td><td>category ของ user ที่ type ตรงกัน</td></tr>
+    <tr><td><code>type</code></td><td>ใช่</td><td><code>"income"</code> / <code>"expense"</code></td></tr>
+    <tr><td><code>topic</code></td><td>ใช่</td><td>1–100 ตัวอักษร (หลัง trim)</td></tr>
+    <tr><td><code>detail</code></td><td>ไม่</td><td>ไม่เกิน 1000 ตัวอักษร ว่างเก็บเป็น <code>null</code></td></tr>
+    <tr><td><code>amount</code></td><td>ใช่</td><td>สตางค์ มากกว่า 0</td></tr>
+    <tr><td><code>occurred_at</code></td><td>ไม่</td><td>RFC 3339 ไม่ส่งได้เวลาปัจจุบัน</td></tr>
+  </table></div>
+
+  <h2 id="bindTransaction"><code>bindTransaction(c *echo.Context) (model.TransactionInput, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>อ่าน body แล้วคืน input ที่ตรวจแล้ว error เป็น <code>echo.HTTPError</code> 400 ส่งกลับ client ได้เลย <code>PUT</code> ก็ใช้ตัวนี้ update จึงแทนที่ทุก field</p>
+  {{code:backend/internal/handler/transaction.go:45-87:s1=48-54,s2=55-61,s3=62-71,s4=72-86}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>bind JSON → อ่านไม่ได้ <span class="err">400</span> <code>invalid request body</code> แล้วเช็ค type → <span class="err">400</span> <code>type must be income or expense</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>trim topic ว่าง → <span class="err">400</span> <code>topic is required</code> เกิน 100 → <span class="err">400</span></span></li>
+    <li class="s3"><span class="badge">3</span><span>detail (ถ้าส่งมา): trim แล้วเกิน 1000 → <span class="err">400</span> ถ้าว่างหลัง trim เก็บเป็น <code>nil</code> (<code>NULL</code>)</span></li>
+    <li class="s4"><span class="badge">4</span><span>amount ≤ 0 → <span class="err">400</span> ไม่ส่ง occurred_at ใช้ <code>time.Now()</code> แล้วสร้าง <code>TransactionInput</code></span></li>
+  </ol>
+  <div class="note">ไม่ได้เช็ค category ที่นี่ เพราะต้องถาม DB ซึ่งเป็นงานของ service (<code>checkCategory</code>)</div>
+
+  <h2 id="transactionID"><code>transactionID(c *echo.Context) (uuid.UUID, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แปลง <code>:id</code> ใน URL เป็น UUID ไม่ได้ → <span class="err">400</span> <code>invalid transaction id</code> (ไม่ต้องยิง DB)</p>
+  {{pre:backend/internal/handler/transaction.go:89-95}}
+
+  <h2 id="transactionErr"><code>transactionErr(err error) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แปลง error ที่รู้จักเป็น HTTP error error อื่นคืนตามเดิม Echo ตอบ 500</p>
+  {{pre:backend/internal/handler/transaction.go:97-109}}
+  <div class="table-wrap"><table>
+    <tr><th>error</th><th>ตอบ</th></tr>
+    <tr><td><code>repository.ErrTransactionNotFound</code></td><td><span class="err">404</span> <code>transaction not found</code></td></tr>
+    <tr><td><code>repository.ErrNotebookNotFound</code></td><td><span class="err">404</span> <code>notebook not found</code></td></tr>
+    <tr><td><code>service.ErrInvalidCategory</code></td><td><span class="err">400</span> <code>category not found</code></td></tr>
+    <tr><td><code>service.ErrCategoryTypeMismatch</code></td><td><span class="err">400</span> <code>category type does not match transaction type</code></td></tr>
+    <tr><td>อื่นๆ</td><td><span class="err">500</span></td></tr>
+  </table></div>
+
+  <h2 id="transactionPage"><code>type transactionPage struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>response ของ <code>GET /transactions</code> <code>next_cursor</code> เป็น <code>null</code> ในหน้าสุดท้าย</p>
+  {{pre:backend/internal/handler/transaction.go:111-114}}
+
+  <h2 id="encodeCursor"><code>encodeCursor(cur model.TransactionCursor) string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แปลง cursor เป็นข้อความที่ client ส่งกลับมาได้: base64 (แบบ URL-safe ไม่มี <code>=</code>) ของ <code>"&lt;occurred_at&gt;|&lt;id&gt;"</code> ใช้ <code>RFC3339Nano</code> เพื่อเก็บหลักไมโครวินาทีของ Postgres ไว้ครบ ไม่งั้นแถวที่เวลาต่างกันระดับไมโครวินาทีอาจถูกข้าม</p>
+  {{pre:backend/internal/handler/transaction.go:116-120}}
+  <div class="table-wrap"><table>
+    <tr><th>ตัวเลือก</th><th>ทำไม</th></tr>
+    <tr><td><code>base64.RawURLEncoding</code></td><td>ใช้ <code>-</code> <code>_</code> แทน <code>+</code> <code>/</code> และไม่มี <code>=</code> ใส่ใน query string ได้โดยไม่ต้อง encode</td></tr>
+    <tr><td><code>time.RFC3339Nano</code></td><td>เก็บเศษวินาทีครบทุกหลัก</td></tr>
+  </table></div>
+  <div class="note">cursor แค่บอกตำแหน่ง ไม่ได้เข้ารหัสลับและไม่ได้มีลายเซ็น client แก้เองได้ แต่ไม่มีผลเสีย เพราะ query ยังกรองด้วยเจ้าของเสมอ แก้แล้วได้แค่ตำแหน่งเริ่มอื่น</div>
+
+  <h2 id="decodeCursor"><code>decodeCursor(s string) (model.TransactionCursor, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ทำกลับกับ <code>encodeCursor</code>: ถอด base64, แยกด้วย <code>|</code>, แปลงเวลาและ UUID ขั้นไหนพังก็คืน error ซึ่ง <code>bindTransactionFilter</code> แปลงเป็น <span class="err">400</span> <code>invalid cursor</code></p>
+  {{pre:backend/internal/handler/transaction.go:122-140}}
+
+  <h2 id="bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>อ่าน query string ของ <code>GET /transactions</code> ทุก param ไม่บังคับ ค่าที่ผิดได้ <span class="err">400</span> พร้อมข้อความบอกว่าผิดตรงไหน</p>
+  {{code:backend/internal/handler/transaction.go:142-199:s1=145-158,s2=159-171,s3=172-183,s4=184-198}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span><code>notebook_id</code> ใส่ซ้ำได้ อ่านด้วย <code>q["notebook_id"]</code> (ได้ทุกค่า) ไม่ใช่ UUID → <span class="err">400</span> <code>invalid notebook id</code> ส่ง id เดิมซ้ำนับครั้งเดียว</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>type</code> ไม่ใช่ income/expense → <span class="err">400</span> และ <code>category_id</code> ไม่ใช่ UUID → <span class="err">400</span></span></li>
+    <li class="s3"><span class="badge">3</span><span><code>from</code> / <code>to</code> ต้องเป็น RFC 3339 มีเวลาและ timezone เช่น <code>2026-01-01T00:00:00+07:00</code> → ผิด <span class="err">400</span> ถ้าส่งทั้งคู่ <code>from</code> ต้องก่อน <code>to</code> → ไม่งั้น <span class="err">400</span> <code>from must be before to</code></span></li>
+    <li class="s4"><span class="badge">4</span><span><code>limit</code> 1–200 → นอกช่วง <span class="err">400</span> และ <code>cursor</code> ถอดไม่ได้ → <span class="err">400</span> <code>invalid cursor</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>q</code></td><td>query string ทั้งหมด (<code>url.Values</code>)</td></tr>
+    <tr><td><code>f</code></td><td>filter ที่กำลังสร้าง เริ่มด้วย <code>Limit: defaultPageSize</code></td></tr>
+    <tr><td><code>seen</code></td><td>สมุดที่ใส่ไปแล้ว กันซ้ำ</td></tr>
+    <tr><td><code>dst</code></td><td>pointer ไปที่ <code>f.From</code> หรือ <code>f.To</code> ให้ loop เดียวใช้ได้ทั้งสองตัว</td></tr>
+  </table></div>
+  <div class="note">ใน URL เครื่องหมาย <code>+</code> ของ timezone (<code>+07:00</code>) จะถูกอ่านเป็นช่องว่าง ต้องส่งเป็น <code>%2B07:00</code> หรือใช้ <code>Z</code> (UTC) แทน</div>
+
+  <h2 id="List"><code>(h *TransactionHandler) List(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>GET /transactions</code> คืนหนึ่งหน้าจากสมุดที่เลือก (ไม่เลือก = ทุกสมุด) เรียงใหม่สุดก่อน หน้าถัดไปให้ส่ง <code>next_cursor</code> กลับมาเป็น <code>?cursor=</code> <b>พร้อม filter ชุดเดิม</b></p>
+  {{code:backend/internal/handler/transaction.go:201-219:s1=205-208,s2=209-212,s3=213-217,s4=218-218}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>อ่าน filter → <span class="err">400</span></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>svc.Search</code> → สมุดที่เลือกไม่ใช่ของ user <span class="err">404</span> <code>notebook not found</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>มีหน้าถัดไป → แปลง cursor เป็นข้อความด้วย <code>encodeCursor</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>ตอบ <code>200</code> <code>{"items": [...], "next_cursor": ...}</code></span></li>
+  </ol>
+  <div class="note">ถ้าเปลี่ยน filter ระหว่างเลื่อนหน้า cursor ยังใช้ได้ แต่จะได้ "หน้าถัดไปของ filter ใหม่" นับจากตำแหน่งเดิม เวลาเปลี่ยน filter ให้เริ่มใหม่โดยไม่ส่ง cursor</div>
+
+  <h2 id="Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>POST /notebooks/:id/transactions</code> <code>:id</code> คือ id ของสมุด</p>
+  {{code:backend/internal/handler/transaction.go:221-237:s1=224-227,s2=228-231,s3=232-235,s4=236-236}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>แปลง id สมุดด้วย <code>notebookID</code> (จาก <code>handler/notebook.go</code>) → <span class="err">400</span></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>bindTransaction</code> → <span class="err">400</span></span></li>
+    <li class="s3"><span class="badge">3</span><span><code>svc.Create</code> → สมุดไม่ใช่ของ user <span class="err">404</span>, category ผิด <span class="err">400</span></span></li>
+    <li class="s4"><span class="badge">4</span><span>ตอบ <code>201 Created</code></span></li>
+  </ol>
+
+  <h2 id="Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>GET /transactions/:id</code> id ผิด <span class="err">400</span> ไม่เจอหรือของคนอื่น <span class="err">404</span></p>
+  {{pre:backend/internal/handler/transaction.go:239-249}}
+
+  <h2 id="Update"><code>(h *TransactionHandler) Update(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>PUT /transactions/:id</code> แทนที่ทุก field ต้องส่งมาครบ (field ที่ไม่ส่ง เช่น <code>detail</code> จะกลายเป็น <code>null</code>) ย้ายไปสมุดอื่นไม่ได้</p>
+  {{pre:backend/internal/handler/transaction.go:251-265}}
+
+  <h2 id="Delete"><code>(h *TransactionHandler) Delete(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>DELETE /transactions/:id</code> soft delete ตอบ <code>204 No Content</code> ลบซ้ำได้ <span class="err">404</span></p>
+  {{pre:backend/internal/handler/transaction.go:267-276}}
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>ผูก route (<code>router/router.go</code>)</h3>
+  {{pre:backend/internal/router/router.go:31-31}}
+  {{pre:backend/internal/router/router.go:40-44}}
+  <h3>เรียกจาก client: เลือกสองสมุด กรองรายจ่ายเดือนมกราคม แล้วเลื่อนหน้า</h3>
+<pre><code>curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00&amp;limit=20" \
+  -H "Authorization: Bearer $TOKEN"
+# → {"items": [...20 items...], "next_cursor": "MjAyNi0wMS0yOF..."}
+
+# next page: same filters + cursor
+curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00&amp;limit=20&amp;cursor=MjAyNi0wMS0yOF..." \
+  -H "Authorization: Bearer $TOKEN"
+# → ... until "next_cursor": null</code></pre>
