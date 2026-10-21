@@ -1,0 +1,107 @@
+package repository
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"wheresmymoney/internal/model"
+)
+
+var (
+	ErrCategoryNotFound  = errors.New("category not found")
+	ErrCategoryNameTaken = errors.New("category name already taken")
+)
+
+const categoryColumns = `id, user_id, name, type, is_delete, created_at`
+
+type CategoryRepository struct {
+	db *pgxpool.Pool
+}
+
+func NewCategoryRepository(db *pgxpool.Pool) *CategoryRepository {
+	return &CategoryRepository{db: db}
+}
+
+func scanCategory(row pgx.Row) (model.Category, error) {
+	var c model.Category
+	err := row.Scan(&c.ID, &c.UserID, &c.Name, &c.Type, &c.IsDelete, &c.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.Category{}, ErrCategoryNotFound
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation on (user_id, type, name)
+		return model.Category{}, ErrCategoryNameTaken
+	}
+	return c, err
+}
+
+// All queries filter by user_id, so a user only ever sees their own categories;
+// someone else's category looks the same as a missing one.
+
+// List returns the user's categories; typ filters by type when it is not empty.
+func (r *CategoryRepository) List(ctx context.Context, userID uuid.UUID, typ string) ([]model.Category, error) {
+	rows, err := r.db.Query(ctx,
+		`SELECT `+categoryColumns+` FROM categories WHERE user_id = $1 AND ($2 = '' OR type = $2) AND is_delete = FALSE ORDER BY id`,
+		userID, typ,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	categories := []model.Category{} // non-nil so an empty list encodes as []
+	for rows.Next() {
+		c, err := scanCategory(rows)
+		if err != nil {
+			return nil, err
+		}
+		categories = append(categories, c)
+	}
+	return categories, rows.Err()
+}
+
+func (r *CategoryRepository) GetByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (model.Category, error) {
+	return scanCategory(r.db.QueryRow(ctx,
+		`SELECT `+categoryColumns+` FROM categories WHERE id = $1 AND user_id = $2 AND is_delete = FALSE`, id, userID,
+	))
+}
+
+func (r *CategoryRepository) Create(ctx context.Context, userID uuid.UUID, name, typ string) (model.Category, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return model.Category{}, err
+	}
+	return scanCategory(r.db.QueryRow(ctx,
+		`INSERT INTO categories (id, user_id, name, type) VALUES ($1, $2, $3, $4) RETURNING `+categoryColumns,
+		id, userID, name, typ,
+	))
+}
+
+// Update renames a category. The type can't change, because the category's
+// transactions must keep the same type as it.
+func (r *CategoryRepository) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, name string) (model.Category, error) {
+	return scanCategory(r.db.QueryRow(ctx,
+		`UPDATE categories SET name = $1 WHERE id = $2 AND user_id = $3 AND is_delete = FALSE RETURNING `+categoryColumns,
+		name, id, userID,
+	))
+}
+
+// Delete soft-deletes a category by setting is_delete = TRUE. Transactions that
+// point to it keep their category_id.
+func (r *CategoryRepository) Delete(ctx context.Context, userID uuid.UUID, id uuid.UUID) error {
+	tag, err := r.db.Exec(ctx,
+		`UPDATE categories SET is_delete = TRUE WHERE id = $1 AND user_id = $2 AND is_delete = FALSE`, id, userID,
+	)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 { // no such category for this user, or already deleted
+		return ErrCategoryNotFound
+	}
+	return nil
+}
