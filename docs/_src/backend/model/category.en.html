@@ -1,0 +1,59 @@
+<!--config {"lang": "en", "title": "model/category.go", "documented": ["TypeIncome", "TypeExpense", "Category"], "pkgs": ["uuid", "time", "model", "echo", "http"]} -->
+  <h1><code>model/category.go</code></h1>
+  <p class="sub">File: <code>backend/internal/model/category.go</code> · <a href="category.html">ภาษาไทย</a></p>
+  <p>The <code>Category</code> struct (one row of the <code>categories</code> table) and the type constants (<code>income</code> / <code>expense</code>) shared by categories and transactions.
+    Used by the repository (reading/writing the DB) and the handler (checking the type and answering with JSON).</p>
+
+  <nav class="toc" id="top">
+    <strong>Contents</strong>
+    <ul>
+      <li><a href="#TypeIncome"><code>const TypeIncome, TypeExpense</code></a>
+        <span class="desc">The only allowed values of the <code>type</code> column: <code>"income"</code> and <code>"expense"</code></span></li>
+      <li><a href="#Category"><code>type Category struct</code></a>
+        <span class="desc">One category of a user, matching one row of the <code>categories</code> table</span></li>
+      <li><a href="#examples">Usage examples</a>
+        <span class="desc">Checking the type in a handler, scanning a DB row, and the JSON the API returns</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="TypeIncome"><a id="TypeExpense"></a><code>const TypeIncome, TypeExpense</code> <a class="top" href="#top">↑ Contents</a></h2>
+  {{legend}}
+  <p>The values the DB accepts in the <code>type</code> column (<code>CHECK (type IN ('income', 'expense'))</code>). Both the <code>categories</code> and <code>transactions</code> tables use them, so they live in this one file.</p>
+  {{pre:backend/internal/model/category.go:9-13}}
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>Value</th><th>What it is</th></tr>
+    <tr><td><code>TypeIncome</code></td><td><code>"income"</code></td><td>Money coming in</td></tr>
+    <tr><td><code>TypeExpense</code></td><td><code>"expense"</code></td><td>Money going out</td></tr>
+  </table></div>
+  <div class="note">To add a new type, change the constants here, <code>validType</code> in the handler, and the <code>CHECK</code> in the schema (as a new migration).</div>
+
+  <h2 id="Category"><code>type Category struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>One category of a user, e.g. "Food" of type expense. Every field matches a column of the <code>categories</code> table, and the <code>json</code> tag is the field name in the JSON the API returns.</p>
+  {{pre:backend/internal/model/category.go:15-22}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON / column</th><th>What it is</th></tr>
+    <tr><td><code>ID</code></td><td><code>id</code></td><td>UUID v7 made in Go on create (<code>uuid.NewV7()</code>), not by the DB</td></tr>
+    <tr><td><code>UserID</code></td><td><code>user_id</code></td><td>The owner; always taken from the JWT, never from the body</td></tr>
+    <tr><td><code>Name</code></td><td><code>name</code></td><td>The category name; must be unique among the user's categories of the same type</td></tr>
+    <tr><td><code>Type</code></td><td><code>type</code></td><td><code>TypeIncome</code> or <code>TypeExpense</code>; set on create and can't change</td></tr>
+    <tr><td><code>IsDelete</code></td><td><code>is_delete</code></td><td>Soft delete: <code>true</code> means deleted, and every query filters it out</td></tr>
+    <tr><td><code>CreatedAt</code></td><td><code>created_at</code></td><td>Creation time, set by the DB (<code>DEFAULT now()</code>)</td></tr>
+  </table></div>
+  <div class="note">There is no <code>UpdatedAt</code>, because the <code>categories</code> table has no such column (unlike notebooks and transactions).</div>
+
+  <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
+  <h3>Check the type in a handler (<code>handler/category.go</code>)</h3>
+  {{pre:backend/internal/handler/category.go:33-35}}
+  <h3>Scan a DB row into a <code>Category</code> (<code>repository/category.go</code>)</h3>
+  {{pre:backend/internal/repository/category.go:30-41}}
+  <h3>JSON the API returns (<code>GET /categories</code>)</h3>
+<pre><code>[
+  {
+    "id": "0192b3c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
+    "user_id": "0192b3c4-0000-7000-8000-000000000001",
+    "name": "Food",
+    "type": "expense",
+    "is_delete": false,
+    "created_at": "2026-10-21T12:30:00+07:00"
+  }
+]</code></pre>

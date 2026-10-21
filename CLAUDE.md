@@ -5,6 +5,8 @@ Expense tracker: Go backend (Echo v5, pgx v5, JWT), Postgres 17 in Docker. Front
 - `backend/internal/{handler,service,repository,model,middleware,router}`: requests go handler → service → repository.
 - New resources follow the notebook code as the pattern.
 - `backend/migrations`: SQL migrations. `docs/er-diagram.drawio`: ER diagram of the schema.
+- `bruno/`: Bruno API test collection (YAML). Env file holds only `URL`; scripts use `bru.setVar`, never `setEnvVar`, so no token is written to git.
+- `docs/backend/<package>/`: HTML docs per Go file, built from `docs/_src/` by the `html-docs` skill.
 - `_script/`: personal notes. `command.md` (how to run things), `idea.txt` (feature ideas), `next-task.txt` (todo list).
 
 ## Conventions
@@ -18,7 +20,7 @@ Expense tracker: Go backend (Echo v5, pgx v5, JWT), Postgres 17 in Docker. Front
 golang-migrate, files named `NNNNNN_name.up.sql` / `.down.sql`.
 - Every up has a down that exactly undoes it.
 - Never edit a migration that has already been applied; add a new one.
-- After a schema change, update `docs/er-diagram.drawio` and the examples in `_script/command.md`.
+- After a schema change, update `docs/er-diagram.drawio` and the affected requests in `bruno/`.
 
 ## Commands (from repo root)
 - DB: `docker compose up -d`

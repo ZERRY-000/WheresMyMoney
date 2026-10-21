@@ -1,0 +1,142 @@
+<!--config {"lang": "th", "title": "repository/category.go", "documented": ["ErrCategoryNotFound", "ErrCategoryNameTaken", "categoryColumns", "CategoryRepository", "NewCategoryRepository", "scanCategory", "List", "GetByID", "Create", "Update", "Delete"], "pkgs": ["context", "errors", "uuid", "pgx", "pgconn", "pgxpool", "model", "repository", "service"]} -->
+  <h1><code>repository/category.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/repository/category.go</code> · <a href="category.en.html">English</a></p>
+  <p>ชั้นที่คุยกับ Postgres ของตาราง <code>categories</code>: list, get, create, rename และ soft delete
+    ถูกเรียกจาก <code>CategoryService</code> และ <code>TransactionService</code> (ตรวจว่า category ที่ผูกกับ transaction เป็นของ user)</p>
+  <div class="note">ทุก query กรองด้วย <code>user_id</code> และ <code>is_delete = FALSE</code> user จึงเห็นแค่ category ของตัวเอง category ของคนอื่นจะดูเหมือนไม่มีอยู่ (ได้ <code>ErrCategoryNotFound</code>)</div>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#ErrCategoryNotFound"><code>var ErrCategoryNotFound, ErrCategoryNameTaken</code></a>
+        <span class="desc">error ที่ repository คืนให้ชั้นบน handler แปลงเป็น 404 และ 409</span></li>
+      <li><a href="#categoryColumns"><code>const categoryColumns</code></a>
+        <span class="desc">รายชื่อ column ที่ทุก query <code>SELECT</code> / <code>RETURNING</code> ลำดับตรงกับ <code>scanCategory</code></span></li>
+      <li><a href="#CategoryRepository"><code>NewCategoryRepository(db *pgxpool.Pool) *CategoryRepository</code></a>
+        <span class="desc">struct ที่ถือ connection pool และตัวสร้าง</span></li>
+      <li><a href="#scanCategory"><code>scanCategory(row pgx.Row) (model.Category, error)</code></a>
+        <span class="desc">อ่านหนึ่งแถวเป็น <code>model.Category</code> และแปลง error ของ DB เป็น error ของ repository</span></li>
+      <li><a href="#List"><code>List(ctx, userID uuid.UUID, typ string) ([]model.Category, error)</code></a>
+        <span class="desc">category ทั้งหมดของ user เรียงตามเวลาสร้าง กรองด้วย type ได้</span></li>
+      <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Category, error)</code></a>
+        <span class="desc">category เดียวตาม id ถ้าเป็นของ user และยังไม่ถูกลบ</span></li>
+      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code></a>
+        <span class="desc">สร้าง category ใหม่ด้วย UUID v7 ชื่อซ้ำได้ <code>ErrCategoryNameTaken</code></span></li>
+      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code></a>
+        <span class="desc">เปลี่ยนชื่ออย่างเดียว type เปลี่ยนไม่ได้</span></li>
+      <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
+        <span class="desc">soft delete (<code>is_delete = TRUE</code>) transaction ที่ผูกอยู่ยังเก็บ <code>category_id</code> ไว้</span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">service ที่เรียก repository และการสร้างใน <code>main.go</code></span></li>
+    </ul>
+  </nav>
+
+  <h2 id="ErrCategoryNotFound"><a id="ErrCategoryNameTaken"></a><code>var ErrCategoryNotFound, ErrCategoryNameTaken</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  {{legend}}
+  <p>error ที่ชั้นบนเช็คด้วย <code>errors.Is</code> โดยไม่ต้องรู้จัก error ของ pgx</p>
+  {{pre:backend/internal/repository/category.go:15-18}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>เกิดเมื่อ</th><th>handler ตอบ</th></tr>
+    <tr><td><code>ErrCategoryNotFound</code></td><td>ไม่มีแถวตรงเงื่อนไข: id ไม่มี, เป็นของ user อื่น หรือถูกลบแล้ว</td><td><span class="err">404</span> <code>category not found</code></td></tr>
+    <tr><td><code>ErrCategoryNameTaken</code></td><td>ชน unique index <code>(user_id, type, name)</code> ตอน create หรือ rename</td><td><span class="err">409</span> <code>category name already taken</code></td></tr>
+  </table></div>
+
+  <h2 id="categoryColumns"><code>const categoryColumns</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>รายชื่อ column ที่ใช้ซ้ำในทุก query ลำดับต้องตรงกับลำดับ <code>row.Scan</code> ใน <code>scanCategory</code> ถ้าเพิ่ม column ต้องแก้ทั้งสองที่</p>
+  {{pre:backend/internal/repository/category.go:20-20}}
+
+  <h2 id="CategoryRepository"><a id="NewCategoryRepository"></a><code>NewCategoryRepository(db *pgxpool.Pool) *CategoryRepository</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>struct ที่ถือ connection pool ของ pgx ทุก method ใช้ <code>r.db</code> ยิง query สร้างครั้งเดียวใน <code>main.go</code></p>
+  {{pre:backend/internal/repository/category.go:22-28}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>db</code></td><td>connection pool (<code>*pgxpool.Pool</code>) ที่ใช้ร่วมกับ repository อื่น</td></tr>
+  </table></div>
+
+  <h2 id="scanCategory"><code>scanCategory(row pgx.Row) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>อ่านผลหนึ่งแถว (จาก <code>QueryRow</code> หรือแต่ละรอบของ <code>rows</code>) เป็น <code>model.Category</code> และแปลง error ของ DB เป็น error ของ repository ทุก method ที่คืน category ผ่านตรงนี้</p>
+  {{code:backend/internal/repository/category.go:30-41:s1=31-32,s2=33-35,s3=36-39,s4=40-40}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>scan column ตามลำดับ <code>categoryColumns</code> ลงใน <code>c</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>ไม่มีแถว (<code>pgx.ErrNoRows</code>) → <code>ErrCategoryNotFound</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Postgres error code <code>23505</code> (unique_violation) → <code>ErrCategoryNameTaken</code> ใช้ได้เพราะ <code>INSERT</code>/<code>UPDATE ... RETURNING</code> ส่ง error ออกมาตอน scan</span></li>
+    <li class="s4"><span class="badge">4</span><span>คืน category และ error ที่เหลือ (ถ้ามี) ตามเดิม</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>row</code></td><td>ผลหนึ่งแถว <code>pgx.Row</code> ใช้ได้ทั้ง <code>QueryRow(...)</code> และ <code>rows</code> ใน loop</td></tr>
+    <tr><td><code>c</code></td><td>category ที่ scan ได้</td></tr>
+    <tr><td><code>err</code></td><td>error จาก <code>Scan</code> รวมถึง error ของ query เอง</td></tr>
+    <tr><td><code>pgErr</code></td><td>error ของ Postgres (<code>*pgconn.PgError</code>) ใช้ดู <code>Code</code></td></tr>
+  </table></div>
+
+  <h2 id="List"><code>List(ctx, userID uuid.UUID, typ string) ([]model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืน category ที่ยังไม่ถูกลบของ user เรียงตาม <code>id</code> ซึ่งเป็น UUID v7 จึงเท่ากับเรียงตามเวลาสร้าง ถ้า <code>typ</code> ไม่ว่างจะกรองเฉพาะ type นั้น</p>
+  {{code:backend/internal/repository/category.go:46-66:s1=48-54,s2=55-57,s3=58-64,s4=65-65}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>query ด้วยเงื่อนไข <code>($2 = '' OR type = $2)</code>: ส่ง <code>typ</code> ว่างได้ทุก type ไม่ต้องมีสอง query</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>defer rows.Close()</code> และเริ่ม slice ว่างแบบ non-nil ให้ JSON ออกมาเป็น <code>[]</code> ไม่ใช่ <code>null</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>scan ทีละแถวด้วย <code>scanCategory</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>คืน list พร้อม <code>rows.Err()</code> (error ที่เกิดระหว่างวน)</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>ctx</code></td><td>context ของ request ถ้า client ตัดการเชื่อมต่อ query จะถูกยกเลิก</td></tr>
+    <tr><td><code>userID</code></td><td>เจ้าของ มาจาก JWT</td></tr>
+    <tr><td><code>typ</code></td><td><code>"income"</code>, <code>"expense"</code> หรือ <code>""</code> (ไม่กรอง) handler ตรวจค่ามาแล้ว</td></tr>
+    <tr><td><code>rows</code></td><td>ผล query หลายแถว ต้อง <code>Close</code> เสมอ</td></tr>
+    <tr><td><code>categories</code></td><td>ผลลัพธ์ที่สะสมใน loop</td></tr>
+  </table></div>
+
+  <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืน category เดียวตาม <code>id</code> ถ้าเป็นของ <code>userID</code> และยังไม่ถูกลบ ไม่งั้นได้ <code>ErrCategoryNotFound</code> ใช้ทั้งใน <code>GET /categories/:id</code> และตอนตรวจ category ของ transaction</p>
+  {{pre:backend/internal/repository/category.go:68-72}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>id</code></td><td>id ของ category ที่ต้องการ</td></tr>
+    <tr><td><code>userID</code></td><td>เจ้าของ มาจาก JWT</td></tr>
+  </table></div>
+
+  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>สร้าง category ใหม่และคืนแถวที่บันทึกแล้ว (มี <code>created_at</code> จาก DB) ถ้าชื่อและ type ซ้ำกับ category ที่ยังไม่ถูกลบของ user ได้ <code>ErrCategoryNameTaken</code></p>
+  {{code:backend/internal/repository/category.go:74-83:s1=75-78,s2=79-82}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>สร้าง id ด้วย <code>uuid.NewV7()</code> ใน Go (DB ไม่สร้าง id ให้)</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>INSERT ... RETURNING</code> แล้ว scan ผ่าน <code>scanCategory</code> ซึ่งแปลง unique violation เป็น <code>ErrCategoryNameTaken</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>name</code></td><td>ชื่อที่ handler trim และตรวจความยาวแล้ว</td></tr>
+    <tr><td><code>typ</code></td><td><code>"income"</code> หรือ <code>"expense"</code></td></tr>
+    <tr><td><code>id</code></td><td>UUID v7 ของ category ใหม่</td></tr>
+  </table></div>
+
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>เปลี่ยนชื่ออย่างเดียวแล้วคืนแถวใหม่ type เปลี่ยนไม่ได้ เพราะ transaction ที่ผูกอยู่ต้องมี type เดียวกับ category เสมอ ไม่เจอได้ <code>ErrCategoryNotFound</code> ชื่อซ้ำได้ <code>ErrCategoryNameTaken</code></p>
+  {{pre:backend/internal/repository/category.go:85-92}}
+
+  <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>soft delete: ตั้ง <code>is_delete = TRUE</code> ไม่ลบแถวจริง ชื่อเดิมจึงสร้างใหม่ได้ (unique index เป็น partial เฉพาะแถวที่ยังไม่ถูกลบ)</p>
+  {{code:backend/internal/repository/category.go:94-107:s1=97-102,s2=103-105,s3=106-106}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span><code>UPDATE ... SET is_delete = TRUE</code> เฉพาะแถวของ user ที่ยังไม่ถูกลบ</span></li>
+    <li class="s2"><span class="badge">2</span><span>ไม่มีแถวถูกแก้ (ไม่มี, ของคนอื่น หรือลบไปแล้ว) → <code>ErrCategoryNotFound</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>สำเร็จ คืน <code>nil</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>tag</code></td><td>ผลของ <code>Exec</code> ใช้ <code>RowsAffected()</code> ดูว่าแก้ไปกี่แถว</td></tr>
+  </table></div>
+  <div class="note">transaction ที่ผูกกับ category นี้ยังเก็บ <code>category_id</code> เดิม แต่จะสร้างหรือแก้ transaction ให้ชี้ไป category ที่ถูกลบแล้วไม่ได้ (<code>GetByID</code> หาไม่เจอ)</div>
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>service ส่งต่อให้ repository (<code>service/category.go</code>)</h3>
+  {{pre:backend/internal/service/category.go:20-22}}
+  <h3>ตรวจ category ของ transaction (<code>service/transaction.go</code>)</h3>
+  {{pre:backend/internal/service/transaction.go:30-47}}
+  <h3>สร้างครั้งเดียวและใช้ร่วมกันสอง service (<code>cmd/api/main.go</code>)</h3>
+  {{pre:backend/cmd/api/main.go:42-45}}
