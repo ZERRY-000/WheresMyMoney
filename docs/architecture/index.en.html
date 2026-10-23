@@ -133,6 +133,7 @@
     <tr><td><code>DATABASE_URL</code></td><td><code>postgres://postgres:postgres@localhost:5432/wheresmymoney</code></td><td></td></tr>
     <tr><td><code>PORT</code></td><td><code>1323</code></td><td></td></tr>
     <tr><td><code>CORS_ORIGINS</code></td><td><code>http://localhost:5173</code></td><td>Origins a browser may call the API from, comma-separated · each exactly <code>scheme://host[:port]</code>: no <code>*</code>, no trailing <code>/</code>; a bad value stops the server from starting</td></tr>
+    <tr><td><code>COOKIE_SECURE</code></td><td><code>true</code></td><td><code>Secure</code> flag of the token cookie · Chrome and Firefox accept Secure cookies on <code>http://localhost</code>; set <code>false</code> only to test with Safari</td></tr>
     <tr><td><code>JWT_SECRET</code></td><td>none</td><td><b>Required</b>: the server will not start without it · generate with <code>openssl rand -base64 32</code></td></tr>
   </table></div>
 
@@ -146,7 +147,7 @@
   <div class="table-wrap"><table>
     <tr><th>Layer</th><th>Does</th><th>Does not</th></tr>
     <tr><td class="nw"><code>router</code></td><td>Maps paths to handlers, groups routes and puts the JWT middleware on a whole group</td><td>Contain logic</td></tr>
-    <tr><td class="nw"><code>middleware</code></td><td><code>RequestLogger</code>, <code>Recover</code>, <code>CORS</code> (every route; CORS runs before JWT, so a preflight never gets 401) ·<code>JWT</code> verifies the Bearer token and stores the user id in the context; handlers read it with <code>middleware.UserID(c)</code></td><td></td></tr>
+    <tr><td class="nw"><code>middleware</code></td><td><code>RequestLogger</code>, <code>Recover</code>, <code>CORS</code>, <code>SameOriginWrites</code> (every route, before JWT, so a preflight never gets 401; POST/PUT/DELETE from another origin get 403) · <code>JWT</code> verifies the token from <code>Authorization: Bearer</code>, or from the <code>token</code> cookie when there is no header, and stores the user id in the context; handlers read it with <code>middleware.UserID(c)</code></td><td></td></tr>
     <tr><td class="nw"><code>handler</code></td><td>Binds JSON / query, validates (lengths, type, amount &gt; 0, RFC 3339…), turns errors into HTTP codes (e.g. <code>transactionErr</code>)</td><td>Write SQL</td></tr>
     <tr><td class="nw"><code>service</code></td><td>Business rules: hashing and checking passwords, issuing the JWT, checking that the notebook and category belong to the user, category type must match the transaction, fetching one extra row to know if there is a next page</td><td>Know about HTTP</td></tr>
     <tr><td class="nw"><code>repository</code></td><td>SQL through pgx. Every query is scoped to the user and filters <code>is_delete = FALSE</code>; transactions belong to a user through <code>JOIN notebooks</code> · turns <code>pgx.ErrNoRows</code> into <code>ErrXxxNotFound</code></td><td>Hold business rules</td></tr>
@@ -171,7 +172,7 @@
     <figcaption>diagrams/request-flow.drawio</figcaption>
   </figure>
   <ol>
-    <li><b>JWT middleware</b>: missing, wrong or expired token → <code>401</code></li>
+    <li><b>Middleware</b>: sent from another origin → <code>403</code> · no token (neither cookie nor header), or a wrong / expired one → <code>401</code></li>
     <li><b>Handler</b>: <code>:id</code> is not a UUID, body is not JSON, <code>type</code> is not income / expense, topic empty or over 100 characters, detail over 1000, amount ≤ 0 → <code>400</code></li>
     <li><b>Service</b>: notebook missing, deleted or someone else's → <code>404</code> (all three look the same) · category not the user's, or type mismatch → <code>400</code></li>
     <li><b>Repository</b>: makes a UUID v7 in Go, then <code>INSERT … RETURNING</code> → <code>201</code> with the transaction JSON</li>
@@ -204,11 +205,12 @@
 
   <!-- ===== API ===== -->
   <h2 id="api">API <a class="top" href="#top">↑ Contents</a></h2>
-  <p>JSON everywhere except export · dev base URL: <code>http://localhost:1323</code> · 🔒 = needs <code>Authorization: Bearer &lt;token&gt;</code> from login (valid for 24 hours)</p>
+  <p>JSON everywhere except export · dev base URL: <code>http://localhost:1323</code> · 🔒 = needs the token from login (valid for 24 hours) · a browser sends it as a cookie automatically (the frontend uses <code>fetch(url, { credentials: "include" })</code>) · Bruno / curl send <code>Authorization: Bearer &lt;token&gt;</code>, which wins when present</p>
   <div class="table-wrap"><table>
     <tr><th>Endpoint</th><th>What it does</th></tr>
     <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/register</code></td><td>Sign up (username, email, password 8–72 bytes) → <code>201</code> user · email taken → <code>409</code></td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>→ <code>{"token": "..."}</code> · wrong → <code>401</code> (same message for unknown email and wrong password)</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>Sets the <code>token</code> cookie (HttpOnly, Secure, SameSite=Strict, 24 h) and returns <code>{"token": "..."}</code> for Bruno / curl; the frontend doesn't store it · wrong → <code>401</code> (same message for unknown email and wrong password)</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/logout</code></td><td>Clears the cookie → <code>204</code> · no token needed · the JWT itself stays valid until it expires (only the browser's copy is removed)</td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/users/me</code> <span class="lock">🔒</span></td><td>Own profile</td></tr>
     <tr><td class="nw"><span class="m m-put">PUT</span><code>/users/me</code> <span class="lock">🔒</span></td><td>Change username and/or email (send only what changes)</td></tr>
     <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/users/me</code> <span class="lock">🔒</span></td><td>Delete the account (soft) → <code>204</code></td></tr>
@@ -252,7 +254,9 @@
         <li>Export guards against CSV / formula injection with <code>safeCell</code></li>
         <li>Every input field has a length limit, limit ≤ 200, a malformed cursor returns <code>400</code></li>
         <li><code>JWT_SECRET</code> is required and not committed (<code>.env</code> is in .gitignore)</li>
-        <li><b>CORS whitelist</b> from <code>CORS_ORIGINS</code> (never <code>*</code>) · only GET/POST/PUT/DELETE and the <code>Authorization</code>, <code>Content-Type</code> headers · no credentials, since auth is a Bearer header, not a cookie · tested in <code>router_test.go</code> and <code>bruno/cors/</code></li>
+        <li><b>CORS whitelist</b> from <code>CORS_ORIGINS</code> (never <code>*</code>) · only GET/POST/PUT/DELETE and the <code>Authorization</code>, <code>Content-Type</code> headers · credentials allowed, so the cookie is sent · tested in <code>router_test.go</code> and <code>bruno/cors/</code></li>
+        <li><b>Token in an httpOnly cookie</b>: JS can't read it, so an XSS bug can't steal the token for use elsewhere · <code>Secure</code> · <code>SameSite=Strict</code></li>
+        <li><b>Two CSRF layers</b>: <code>SameSite=Strict</code> keeps other sites from sending the cookie, and <code>SameOriginWrites</code> returns <code>403</code> for POST/PUT/DELETE whose <code>Origin</code> isn't in <code>CORS_ORIGINS</code> (login included)</li>
       </ul>
     </div>
     <div>
@@ -261,7 +265,8 @@
         <li><b>Rate limit</b> on <code>/auth/login</code> and <code>/auth/register</code>: unlimited brute force today</li>
         <li><b>Body limit and server timeouts</b> (Read / Write / Idle): not set</li>
         <li>After an account is deleted, <b>its token still works for up to 24 hours</b>: the middleware doesn't check <code>users.is_delete</code>, and notebooks / categories only filter by <code>user_id</code></li>
-        <li>Token storage in the frontend: choose between localStorage and an httpOnly cookie + CSRF</li>
+        <li><b>Logout doesn't revoke the token</b>: it only removes the browser's cookie; a token leaked before that still works until it expires (same fix as above: revocation)</li>
+        <li><b>Frontend and API must be same-site</b> when deployed (e.g. <code>app.x.com</code> + <code>api.x.com</code>) because of <code>SameSite=Strict</code></li>
         <li>For deployment: HTTPS, a long random secret, a real DB password instead of <code>postgres/postgres</code>, don't expose port 5432</li>
       </ul>
     </div>
@@ -289,6 +294,9 @@
     <div class="card"><h3>Cursor (keyset) paging, not offset</h3><dl>
       <dt>Why</dt><dd>With offset, rows added while scrolling cause repeats or skips · the <code>(occurred_at, id)</code> cursor uses the index directly and stays fast at any depth · <code>id</code> breaks ties between equal times</dd>
       <dt>Trade-off</dt><dd>No jumping to "page 5", only the next page (fine for an endless scrolling list)</dd></dl></div>
+    <div class="card"><h3>Token in an httpOnly cookie, not localStorage</h3><dl>
+      <dt>Why</dt><dd>It's money data: with localStorage an XSS bug can steal the token and use it elsewhere for 24 hours; an httpOnly cookie can't be read by JS · the export button can be a plain <code>&lt;a href&gt;</code> since the cookie goes along</dd>
+      <dt>Trade-off</dt><dd>Needs CSRF protection (SameSite + Origin check), credentialed CORS and <code>/auth/logout</code> · frontend and API must be same-site · Bearer headers still work for Bruno / curl</dd></dl></div>
     <div class="card"><h3>handler → service → repository</h3><dl>
       <dt>Why</dt><dd>Keeps HTTP, business rules and SQL apart, so each layer is easy to read · new resources copy notebook</dd>
       <dt>Trade-off</dt><dd>Most services only pass through · services take concrete structs, not interfaces, so unit tests can't mock the DB yet</dd></dl></div>
@@ -300,7 +308,7 @@
   <!-- ===== Next ===== -->
   <h2 id="next">Next steps <a class="top" href="#top">↑ Contents</a></h2>
   <ol>
-    <li><b>Frontend</b>: login, checkbox notebook picker, endless list (uses <code>next_cursor</code>) · if the dev server isn't on <code>:5173</code>, change <code>CORS_ORIGINS</code></li>
+    <li><b>Frontend</b>: login, checkbox notebook picker, endless list (uses <code>next_cursor</code>) · every request uses <code>credentials: "include"</code>, no token handling in JS · if the dev server isn't on <code>:5173</code>, change <code>CORS_ORIGINS</code></li>
     <li><b>Security hardening</b>: auth rate limit, body limit, timeouts, check for deleted users</li>
     <li><b>Google auth</b></li>
     <li><b>Unit tests</b> for handlers / services: refactor services to take interfaces first, then test DB failures → <code>500</code></li>

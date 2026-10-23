@@ -133,6 +133,7 @@
     <tr><td><code>DATABASE_URL</code></td><td><code>postgres://postgres:postgres@localhost:5432/wheresmymoney</code></td><td></td></tr>
     <tr><td><code>PORT</code></td><td><code>1323</code></td><td></td></tr>
     <tr><td><code>CORS_ORIGINS</code></td><td><code>http://localhost:5173</code></td><td>origin ที่ browser เรียก API ได้ คั่นด้วย comma · ต้องเป็น <code>scheme://host[:port]</code> เป๊ะๆ ห้าม <code>*</code> ห้ามมี <code>/</code> ท้าย ถ้าผิด server จะไม่ start</td></tr>
+    <tr><td><code>COOKIE_SECURE</code></td><td><code>true</code></td><td>ใส่ <code>Secure</code> ให้ cookie token · Chrome / Firefox ยอมรับ Secure cookie บน <code>http://localhost</code> อยู่แล้ว ตั้งเป็น <code>false</code> เฉพาะตอนเทสกับ Safari</td></tr>
     <tr><td><code>JWT_SECRET</code></td><td>ไม่มี</td><td><b>บังคับต้องมี</b> ถ้าไม่มี server จะไม่ start · สร้างด้วย <code>openssl rand -base64 32</code></td></tr>
   </table></div>
 
@@ -146,7 +147,7 @@
   <div class="table-wrap"><table>
     <tr><th>ชั้น</th><th>หน้าที่</th><th>ไม่ทำอะไร</th></tr>
     <tr><td class="nw"><code>router</code></td><td>ผูก path เข้ากับ handler, จัดกลุ่ม route แล้วใส่ JWT middleware ให้ทั้งกลุ่ม</td><td>ไม่มี logic</td></tr>
-    <tr><td class="nw"><code>middleware</code></td><td><code>RequestLogger</code>, <code>Recover</code>, <code>CORS</code> (ทุก route, CORS อยู่ก่อน JWT preflight เลยไม่โดน 401) ·<code>JWT</code> ตรวจ Bearer token แล้วเก็บ user id ไว้ใน context ให้ handler ดึงด้วย <code>middleware.UserID(c)</code></td><td></td></tr>
+    <tr><td class="nw"><code>middleware</code></td><td><code>RequestLogger</code>, <code>Recover</code>, <code>CORS</code>, <code>SameOriginWrites</code> (ทุก route อยู่ก่อน JWT preflight เลยไม่โดน 401 ส่วน POST/PUT/DELETE จาก origin อื่นได้ 403) · <code>JWT</code> ตรวจ token จาก header <code>Authorization: Bearer</code> ก่อน ถ้าไม่มี header ค่อยอ่านจาก cookie <code>token</code> แล้วเก็บ user id ไว้ใน context ให้ handler ดึงด้วย <code>middleware.UserID(c)</code></td><td></td></tr>
     <tr><td class="nw"><code>handler</code></td><td>bind JSON / query, validate (ความยาว, type, amount &gt; 0, RFC 3339…), แปลง error เป็น HTTP code (เช่น <code>transactionErr</code>)</td><td>ไม่เขียน SQL</td></tr>
     <tr><td class="nw"><code>service</code></td><td>กฎทางธุรกิจ: hash / ตรวจรหัสผ่าน, ออก JWT, เช็กว่า notebook และ category เป็นของ user, type ของ category ต้องตรงกับ transaction, ดึงเกินมา 1 แถวเพื่อรู้ว่ามีหน้าถัดไปไหม</td><td>ไม่รู้จัก HTTP</td></tr>
     <tr><td class="nw"><code>repository</code></td><td>SQL ผ่าน pgx ทุก query กรองด้วย user และ <code>is_delete = FALSE</code> ส่วน transaction ผูกกับ user ผ่าน <code>JOIN notebooks</code> · แปลง <code>pgx.ErrNoRows</code> เป็น <code>ErrXxxNotFound</code></td><td>ไม่มีกฎธุรกิจ</td></tr>
@@ -171,7 +172,7 @@
     <figcaption>diagrams/request-flow.drawio</figcaption>
   </figure>
   <ol>
-    <li><b>JWT middleware</b>: ไม่มี token หรือ token ผิด / หมดอายุ → <code>401</code></li>
+    <li><b>Middleware</b>: ส่งมาจาก origin อื่น → <code>403</code> · ไม่มี token (ทั้ง cookie และ header) หรือ token ผิด / หมดอายุ → <code>401</code></li>
     <li><b>Handler</b>: <code>:id</code> ไม่ใช่ UUID, body ไม่ใช่ JSON, <code>type</code> ไม่ใช่ income / expense, topic ว่างหรือยาวเกิน 100 ตัวอักษร, detail ยาวเกิน 1000, amount ≤ 0 → <code>400</code></li>
     <li><b>Service</b>: notebook ไม่มีอยู่, ถูกลบไปแล้ว หรือเป็นของคนอื่น → <code>404</code> (ทั้ง 3 กรณีตอบเหมือนกัน) · category ไม่ใช่ของเรา หรือ type ไม่ตรง → <code>400</code></li>
     <li><b>Repository</b>: สร้าง UUID v7 ใน Go แล้ว <code>INSERT … RETURNING</code> → <code>201</code> พร้อม JSON ของ transaction</li>
@@ -204,11 +205,12 @@
 
   <!-- ===== API ===== -->
   <h2 id="api">API <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>JSON ทุกตัว ยกเว้น export · base URL ตอน dev: <code>http://localhost:1323</code> · 🔒 = ต้องส่ง <code>Authorization: Bearer &lt;token&gt;</code> ที่ได้จาก login (อายุ 24 ชั่วโมง)</p>
+  <p>JSON ทุกตัว ยกเว้น export · base URL ตอน dev: <code>http://localhost:1323</code> · 🔒 = ต้องมี token ที่ได้จาก login (อายุ 24 ชั่วโมง) · browser ส่งผ่าน cookie ให้เองอัตโนมัติ (frontend ต้อง <code>fetch(url, { credentials: "include" })</code>) · Bruno / curl ส่งเป็น <code>Authorization: Bearer &lt;token&gt;</code> ซึ่งถ้ามี header จะใช้ header ก่อน</p>
   <div class="table-wrap"><table>
     <tr><th>Endpoint</th><th>ทำอะไร</th></tr>
     <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/register</code></td><td>สมัคร (username, email, password 8–72 byte) → <code>201</code> user · อีเมลซ้ำ → <code>409</code></td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>→ <code>{"token": "..."}</code> · ผิด → <code>401</code> (ข้อความเดียวกันทั้งอีเมลผิดและรหัสผิด)</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>ตั้ง cookie <code>token</code> (HttpOnly, Secure, SameSite=Strict, 24 ชม.) และตอบ <code>{"token": "..."}</code> ไว้ให้ Bruno / curl ใช้ ส่วน frontend ไม่ต้องเก็บค่านี้ · ผิด → <code>401</code> (ข้อความเดียวกันทั้งอีเมลผิดและรหัสผิด)</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/logout</code></td><td>ลบ cookie → <code>204</code> · ไม่ต้องมี token · ตัว JWT ยังใช้ได้จนหมดอายุ (คือแค่ลบสำเนาที่อยู่ใน browser)</td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/users/me</code> <span class="lock">🔒</span></td><td>ข้อมูลตัวเอง</td></tr>
     <tr><td class="nw"><span class="m m-put">PUT</span><code>/users/me</code> <span class="lock">🔒</span></td><td>แก้ username และ/หรือ email (ส่งมาแค่ field ที่จะแก้)</td></tr>
     <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/users/me</code> <span class="lock">🔒</span></td><td>ลบบัญชี (soft delete) → <code>204</code></td></tr>
@@ -252,7 +254,9 @@
         <li>export กัน CSV / formula injection ด้วย <code>safeCell</code></li>
         <li>จำกัดความยาว input ทุก field, limit ≤ 200, cursor ที่ผิดรูปแบบได้ <code>400</code></li>
         <li><code>JWT_SECRET</code> บังคับต้องมี และไม่ได้ commit (<code>.env</code> อยู่ใน .gitignore)</li>
-        <li><b>CORS แบบ whitelist</b> จาก <code>CORS_ORIGINS</code> (ไม่ใช้ <code>*</code>) · อนุญาตแค่ GET/POST/PUT/DELETE กับ header <code>Authorization</code>, <code>Content-Type</code> · ไม่เปิด credentials เพราะใช้ Bearer header ไม่ได้ใช้ cookie · เทสใน <code>router_test.go</code> และ <code>bruno/cors/</code></li>
+        <li><b>CORS แบบ whitelist</b> จาก <code>CORS_ORIGINS</code> (ไม่ใช้ <code>*</code>) · อนุญาตแค่ GET/POST/PUT/DELETE กับ header <code>Authorization</code>, <code>Content-Type</code> · เปิด credentials ไว้ให้ cookie ส่งไปได้ · เทสใน <code>router_test.go</code> และ <code>bruno/cors/</code></li>
+        <li><b>token อยู่ใน httpOnly cookie</b>: JS อ่านไม่ได้ ถ้าโดน XSS ก็ขโมย token ไปใช้ที่อื่นไม่ได้ · <code>Secure</code> · <code>SameSite=Strict</code></li>
+        <li><b>กัน CSRF 2 ชั้น</b>: <code>SameSite=Strict</code> ทำให้เว็บอื่นส่ง cookie มาไม่ได้ และ <code>SameOriginWrites</code> ตอบ <code>403</code> ให้ POST/PUT/DELETE ที่ <code>Origin</code> ไม่อยู่ใน <code>CORS_ORIGINS</code> (รวมถึง login ด้วย)</li>
       </ul>
     </div>
     <div>
@@ -261,7 +265,8 @@
         <li><b>Rate limit</b> ที่ <code>/auth/login</code> และ <code>/auth/register</code>: ตอนนี้ brute-force ได้ไม่จำกัด</li>
         <li><b>Body limit และ server timeout</b> (Read / Write / Idle): ยังไม่ได้ตั้ง</li>
         <li>ลบบัญชีแล้ว <b>token เดิมยังใช้ได้อีกถึง 24 ชั่วโมง</b> เพราะ middleware ไม่ได้เช็ก <code>users.is_delete</code> และ notebook / category กรองแค่ <code>user_id</code></li>
-        <li>เก็บ token ฝั่ง frontend: ต้องเลือกระหว่าง localStorage กับ httpOnly cookie + CSRF</li>
+        <li><b>Logout ไม่ได้ยกเลิก token จริง</b>: แค่ลบ cookie ออกจาก browser ถ้า token หลุดไปก่อนหน้านั้น ก็ยังใช้ได้จนหมดอายุ (ใช้ทางแก้เดียวกับข้อบน คือต้องมี revocation)</li>
+        <li><b>Frontend กับ API ต้องอยู่ site เดียวกัน</b> ตอน deploy (เช่น <code>app.x.com</code> + <code>api.x.com</code>) เพราะ <code>SameSite=Strict</code></li>
         <li>ตอน deploy: HTTPS, secret ที่ยาวและสุ่มจริง, เปลี่ยนรหัส DB จาก <code>postgres/postgres</code>, ไม่ต้องเปิด port 5432 ออกนอกเครื่อง</li>
       </ul>
     </div>
@@ -289,6 +294,9 @@
     <div class="card"><h3>แบ่งหน้าแบบ cursor (keyset) ไม่ใช่ offset</h3><dl>
       <dt>ทำไม</dt><dd>ถ้ามีรายการใหม่เข้ามาระหว่างเลื่อนดู offset จะแสดงซ้ำหรือข้ามแถว · cursor <code>(occurred_at, id)</code> ใช้ index ได้ตรงๆ ต่อให้ลึกแค่ไหนก็เร็วเท่าเดิม · ใส่ <code>id</code> ไว้ตัดสินกรณีเวลาเท่ากัน</dd>
       <dt>แลกกับ</dt><dd>กระโดดไป "หน้าที่ 5" ไม่ได้ ได้แค่หน้าถัดไป (ซึ่งเหมาะกับ list ที่เลื่อนลงไปเรื่อยๆ อยู่แล้ว)</dd></dl></div>
+    <div class="card"><h3>เก็บ token ใน httpOnly cookie ไม่ใช่ localStorage</h3><dl>
+      <dt>ทำไม</dt><dd>ข้อมูลการเงิน ถ้าโดน XSS แล้วใช้ localStorage token จะถูกขโมยไปใช้ที่อื่นได้นาน 24 ชม. แต่ cookie แบบ httpOnly JS อ่านไม่ได้ · ปุ่ม export ใช้ <code>&lt;a href&gt;</code> ธรรมดาได้เพราะ cookie ติดไปเอง</dd>
+      <dt>แลกกับ</dt><dd>ต้องกัน CSRF (SameSite + เช็ก Origin), ต้องเปิด CORS แบบ credentials และต้องมี <code>/auth/logout</code> · frontend กับ API ต้องอยู่ site เดียวกัน · ยังรับ Bearer header อยู่สำหรับ Bruno / curl</dd></dl></div>
     <div class="card"><h3>handler → service → repository</h3><dl>
       <dt>ทำไม</dt><dd>แยก HTTP, กฎธุรกิจ และ SQL ออกจากกัน แต่ละชั้นอ่านง่าย · resource ใหม่ทำตามแบบ notebook</dd>
       <dt>แลกกับ</dt><dd>service ส่วนใหญ่แค่ส่งต่อ · ตอนนี้ service รับ struct ตรงๆ ไม่ใช่ interface เลยเขียน unit test ที่ mock DB ยังไม่ได้</dd></dl></div>
@@ -300,7 +308,7 @@
   <!-- ===== Next ===== -->
   <h2 id="next">Next steps <a class="top" href="#top">↑ สารบัญ</a></h2>
   <ol>
-    <li><b>Frontend</b>: login, เลือกสมุดแบบ checkbox, list ที่เลื่อนลงไปเรื่อยๆ ได้ (ใช้ <code>next_cursor</code>) · ถ้า dev server ไม่ได้อยู่ที่ <code>:5173</code> ให้แก้ <code>CORS_ORIGINS</code></li>
+    <li><b>Frontend</b>: login, เลือกสมุดแบบ checkbox, list ที่เลื่อนลงไปเรื่อยๆ ได้ (ใช้ <code>next_cursor</code>) · ทุก request ใช้ <code>credentials: "include"</code> และไม่ต้องเก็บ token เอง · ถ้า dev server ไม่ได้อยู่ที่ <code>:5173</code> ให้แก้ <code>CORS_ORIGINS</code></li>
     <li><b>Security hardening</b>: rate limit ที่ auth, body limit, timeout, เช็ก user ที่ถูกลบ</li>
     <li><b>Google auth</b></li>
     <li><b>Unit test</b> handler / service: ต้อง refactor ให้ service รับ interface ก่อน แล้วค่อยเทสเคส DB พังได้ <code>500</code></li>
