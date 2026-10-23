@@ -1,0 +1,171 @@
+<!--config {"lang": "th", "title": "handler/transaction_export.go", "documented": ["csvContentType", "xlsxContentType", "exportSheet", "exportDateFmt", "exportZone", "exportHeader", "formatBaht", "safeCell", "exportRecord", "writeCSV", "writeXLSX", "ptr"], "pkgs": ["bytes", "csv", "fmt", "io", "http", "strings", "time", "echo", "excelize", "middleware", "model"]} -->
+  <h1><code>handler/transaction_export.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/handler/transaction_export.go</code> · <a href="transaction_export.en.html">English</a></p>
+  <p>handler <code>GET /transactions/export</code>: ดึงทุกรายการที่ตรงกับ filter ชุดเดียวกับ list และ summary แล้วเขียนเป็นไฟล์ CSV หรือ XLSX ให้ดาวน์โหลด
+    เป็น method ของ <code>TransactionHandler</code> (อยู่ใน <a href="transaction.html">handler/transaction.go</a>) แยกไฟล์ออกมาเพราะเป็นเรื่อง encode ไฟล์ล้วนๆ</p>
+
+  <div class="table-wrap"><table>
+    <tr><th>Method / path</th><th>Handler</th><th>สำเร็จ</th><th>error</th></tr>
+    <tr><td><code>GET /transactions/export?format=csv|xlsx&amp;notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="#Export"><code>Export</code></a></td><td>200 ไฟล์ (<code>Content-Disposition: attachment</code>)</td><td>400, 401, 404</td></tr>
+  </table></div>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#csvContentType"><code>const csvContentType, xlsxContentType, exportSheet, exportDateFmt</code></a>
+        <span class="desc">content type ของสองรูปแบบ ชื่อ sheet และรูปแบบวันที่</span></li>
+      <li><a href="#exportZone"><code>var exportZone = time.FixedZone("ICT", 7*60*60)</code></a>
+        <span class="desc">เวลาไทย (UTC+7) ที่ใช้แสดงวันที่ในไฟล์</span></li>
+      <li><a href="#exportHeader"><code>var exportHeader = []string{...}</code></a>
+        <span class="desc">ชื่อคอลัมน์ 7 ช่อง แถวแรกของไฟล์</span></li>
+      <li><a href="#Export"><code>(h *TransactionHandler) Export(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /transactions/export</code> ตรวจ format, ดึงข้อมูล, เขียนไฟล์, ส่งกลับ</span></li>
+      <li><a href="#formatBaht"><code>formatBaht(satang int64) string</code></a>
+        <span class="desc">สตางค์ → ข้อความบาททศนิยม 2 ตำแหน่ง ด้วยเลขจำนวนเต็ม</span></li>
+      <li><a href="#safeCell"><code>safeCell(s string) string</code></a>
+        <span class="desc">กันข้อความของ user ไม่ให้ Excel รันเป็นสูตร (CSV injection)</span></li>
+      <li><a href="#exportRecord"><code>exportRecord(r model.TransactionExportRow) []string</code></a>
+        <span class="desc">หนึ่ง transaction → ข้อความ 7 ช่องตาม <code>exportHeader</code></span></li>
+      <li><a href="#writeCSV"><code>writeCSV(w io.Writer, rows []model.TransactionExportRow) error</code></a>
+        <span class="desc">เขียน CSV ขึ้นต้นด้วย BOM ให้ Excel อ่านภาษาไทยถูก</span></li>
+      <li><a href="#writeXLSX"><code>writeXLSX(w io.Writer, rows []model.TransactionExportRow) error</code></a>
+        <span class="desc">เขียน XLSX หนึ่ง sheet คอลัมน์ Amount เป็นตัวเลข sum ได้</span></li>
+      <li><a href="#ptr"><code>ptr[T any](v T) *T</code></a>
+        <span class="desc">helper คืน pointer ของค่า</span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">ผูก route ใน <code>router.go</code>, เรียกจาก curl และหน้าตาไฟล์ CSV</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="csvContentType"><a id="xlsxContentType"></a><a id="exportSheet"></a><a id="exportDateFmt"></a><code>const csvContentType, xlsxContentType, exportSheet, exportDateFmt</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  {{legend}}
+  <p>ค่าคงที่ของไฟล์ที่ส่งออก</p>
+  {{pre:backend/internal/handler/transaction_export.go:19-24}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>ค่า</th><th>ใช้ที่</th></tr>
+    <tr><td><code>csvContentType</code></td><td><code>text/csv; charset=utf-8</code></td><td>header <code>Content-Type</code> ตอน <code>format=csv</code></td></tr>
+    <tr><td><code>xlsxContentType</code></td><td>MIME type มาตรฐานของ <code>.xlsx</code></td><td>header <code>Content-Type</code> ตอน <code>format=xlsx</code></td></tr>
+    <tr><td><code>exportSheet</code></td><td><code>Transactions</code></td><td>ชื่อ sheet ใน <code>writeXLSX</code></td></tr>
+    <tr><td><code>exportDateFmt</code></td><td><code>2006-01-02 15:04</code></td><td>รูปแบบวันที่ใน <code>exportRecord</code> (Go ใช้วันที่ตัวอย่างนี้เป็น layout) เช่น <code>2026-10-22 19:53</code></td></tr>
+  </table></div>
+
+  <h2 id="exportZone"><code>var exportZone = time.FixedZone("ICT", 7*60*60)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>timezone ที่ใช้แสดงเวลาในไฟล์ และวันที่ในชื่อไฟล์ DB เก็บเป็น <code>TIMESTAMPTZ</code> pgx คืนเป็น UTC จึงต้องแปลงก่อน ไม่งั้นรายการตอนตี 2 ของไทยจะโผล่เป็นวันก่อนหน้า</p>
+  {{pre:backend/internal/handler/transaction_export.go:26-27}}
+  <div class="note">ใช้ <code>time.FixedZone</code> แทน <code>time.LoadLocation("Asia/Bangkok")</code> เพราะ LoadLocation ต้องมีฐานข้อมูล timezone (tzdata) ในเครื่อง ซึ่งบน Windows ไม่มีเสมอไป ไทยไม่มี daylight saving time ค่า +7 คงที่จึงถูกตลอดปี</div>
+
+  <h2 id="exportHeader"><code>var exportHeader = []string{...}</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ชื่อคอลัมน์ แถวแรกของทั้ง CSV และ XLSX ลำดับต้องตรงกับที่ <code>exportRecord</code> คืน</p>
+  {{pre:backend/internal/handler/transaction_export.go:29-29}}
+  <div class="table-wrap"><table>
+    <tr><th>คอลัมน์</th><th>มาจาก</th><th>ตัวอย่าง</th></tr>
+    <tr><td>Date</td><td><code>occurred_at</code> แปลงเป็นเวลาไทย</td><td><code>2026-10-22 19:53</code></td></tr>
+    <tr><td>Notebook</td><td><code>notebooks.name</code></td><td><code>Daily</code></td></tr>
+    <tr><td>Type</td><td><code>type</code></td><td><code>expense</code></td></tr>
+    <tr><td>Category</td><td><code>categories.name</code> ว่างถ้าไม่มี</td><td><code>Transport</code></td></tr>
+    <tr><td>Topic</td><td><code>topic</code></td><td><code>ทางด่วน</code></td></tr>
+    <tr><td>Detail</td><td><code>detail</code> ว่างถ้าเป็น <code>NULL</code></td><td></td></tr>
+    <tr><td>Amount</td><td><code>amount</code> เป็นบาท บวกเสมอ (ดูรายรับ/รายจ่ายที่ Type)</td><td><code>671.00</code></td></tr>
+  </table></div>
+
+  <h2 id="Export"><code>(h *TransactionHandler) Export(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>GET /transactions/export</code> คืนทุกรายการที่ตรงกับ filter ชุดเดียวกับ <code>Summary</code> (ไม่แบ่งหน้า <code>limit</code> กับ <code>cursor</code> ถูกเมิน) เป็นไฟล์ดาวน์โหลด เลือกรูปแบบด้วย <code>?format=</code></p>
+  {{code:backend/internal/handler/transaction_export.go:31-65:s1=34-40,s2=41-48,s3=50-61,s4=62-64}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>อ่าน <code>format</code> ไม่ส่งได้ <code>csv</code> ค่าอื่นที่ไม่ใช่ <code>csv</code> / <code>xlsx</code> → <span class="err">400</span> <code>format must be csv or xlsx</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>อ่าน filter ด้วย <code>bindTransactionFilter</code> → <span class="err">400</span> แล้วเรียก <code>svc.Export</code> → สมุดที่เลือกไม่ใช่ของ user <span class="err">404</span> <code>notebook not found</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>เขียนทั้งไฟล์ลง <code>buf</code> ด้วย <code>writeXLSX</code> หรือ <code>writeCSV</code> และเลือก content type ให้ตรงกัน เขียนพัง → error ไป Echo ตอบ <span class="err">500</span></span></li>
+    <li class="s4"><span class="badge">4</span><span>ตั้งชื่อไฟล์ <code>transactions-YYYYMMDD.csv|xlsx</code> (วันที่ตามเวลาไทย) ใส่ header <code>Content-Disposition: attachment</code> ให้ browser ดาวน์โหลด แล้วตอบ <code>200</code> ด้วย <code>c.Blob</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>format</code></td><td><code>"csv"</code> หรือ <code>"xlsx"</code></td></tr>
+    <tr><td><code>f</code></td><td>filter จาก query string</td></tr>
+    <tr><td><code>rows</code></td><td>ทุกรายการที่ตรง filter พร้อมชื่อสมุดและ category</td></tr>
+    <tr><td><code>buf</code></td><td>ไฟล์ทั้งไฟล์ใน memory</td></tr>
+    <tr><td><code>contentType</code></td><td>ค่า header <code>Content-Type</code> ตาม format</td></tr>
+    <tr><td><code>filename</code></td><td>ชื่อไฟล์ที่ browser จะเซฟ</td></tr>
+  </table></div>
+  <div class="note">ทำไมเขียนลง <code>buf</code> ก่อนแทนที่จะเขียนลง response ตรงๆ: ถ้าเขียนตรงแล้วพังกลางทาง status <code>200</code> ถูกส่งไปแล้ว client จะได้ไฟล์ขาดครึ่งโดยไม่รู้ตัว แบบนี้ถ้าพังยังตอบ <span class="err">500</span> ได้ แลกกับต้องเก็บไฟล์ทั้งไฟล์ใน memory ซึ่งสำหรับข้อมูลของคนคนเดียวไม่ใหญ่</div>
+
+  <h2 id="formatBaht"><code>formatBaht(satang int64) string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แปลงสตางค์เป็นข้อความบาททศนิยม 2 ตำแหน่ง ใช้หาร (<code>/ 100</code>) กับเศษ (<code>% 100</code>) ของจำนวนเต็ม ไม่ผ่าน <code>float</code> จึงไม่มีปัญหาปัดเศษ ติดลบได้ (เอาเครื่องหมายออกก่อน แล้วค่อยใส่กลับ) แม้ตอนนี้ amount จะบวกเสมอ</p>
+  {{pre:backend/internal/handler/transaction_export.go:67-76}}
+  <div class="table-wrap"><table>
+    <tr><th>satang</th><th>ผลลัพธ์</th></tr>
+    <tr><td><code>1</code></td><td><code>"0.01"</code></td></tr>
+    <tr><td><code>100</code></td><td><code>"1.00"</code></td></tr>
+    <tr><td><code>123450</code></td><td><code>"1234.50"</code></td></tr>
+    <tr><td><code>-5</code></td><td><code>"-0.05"</code></td></tr>
+  </table></div>
+  <div class="note"><code>%02d</code> เติม 0 ข้างหน้าให้ครบ 2 หลัก ไม่งั้น 5 สตางค์จะออกมาเป็น <code>0.5</code> (ห้าสิบสตางค์)</div>
+
+  <h2 id="safeCell"><code>safeCell(s string) string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>กัน CSV injection: topic, detail, ชื่อสมุดและ category เป็นข้อความที่ user พิมพ์เอง ถ้าขึ้นต้นด้วย <code>=</code> <code>+</code> <code>-</code> <code>@</code> (หรือ tab / carriage return) Excel จะมองเป็นสูตรแล้วรันตอนเปิดไฟล์ เช่น topic <code>=HYPERLINK("http://...","คลิก")</code> ฟังก์ชันนี้เติม <code>'</code> ข้างหน้าให้ Excel มองเป็นข้อความธรรมดา</p>
+  {{pre:backend/internal/handler/transaction_export.go:78-85}}
+  <div class="note">ตรวจแค่ตัวอักษรแรก (<code>s[0]</code> เป็น byte) ซึ่งพอ เพราะตัวที่อันตรายเป็น ASCII ทั้งหมด ข้อความภาษาไทยขึ้นต้นด้วย byte ที่มากกว่า 127 จึงไม่ถูกแตะ topic อย่าง <code>-ส่วนลด</code> จะได้ <code>'-ส่วนลด</code> ด้วย</div>
+
+  <h2 id="exportRecord"><code>exportRecord(r model.TransactionExportRow) []string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แปลงหนึ่งรายการเป็นข้อความ 7 ช่องตามลำดับ <code>exportHeader</code> ใช้ร่วมกันทั้ง CSV และ XLSX</p>
+  {{code:backend/internal/handler/transaction_export.go:87-105:s1=89-95,s2=96-104}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>field ที่เป็น pointer (<code>CategoryName</code>, <code>Detail</code>) ถ้า <code>nil</code> ใช้สตริงว่าง</span></li>
+    <li class="s2"><span class="badge">2</span><span>เวลาแปลงเป็น <code>exportZone</code> แล้วจัดรูปแบบด้วย <code>exportDateFmt</code> ข้อความของ user ผ่าน <code>safeCell</code> เงินผ่าน <code>formatBaht</code> ส่วน <code>Type</code> ไม่ต้องผ่าน <code>safeCell</code> เพราะเป็น <code>income</code> / <code>expense</code> เท่านั้น</span></li>
+  </ol>
+
+  <h2 id="writeCSV"><code>writeCSV(w io.Writer, rows []model.TransactionExportRow) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>เขียน CSV ลง <code>w</code>: header หนึ่งแถว แล้วตามด้วยหนึ่งแถวต่อหนึ่งรายการ</p>
+  {{code:backend/internal/handler/transaction_export.go:107-123:s1=109-111,s2=112-115,s3=116-120,s4=121-122}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>เขียน UTF-8 BOM (<code>EF BB BF</code>) ก่อนอย่างอื่น ถ้าไม่มี Excel จะเดาว่าไฟล์เป็น encoding ของเครื่อง แล้วภาษาไทยจะเพี้ยน</span></li>
+    <li class="s2"><span class="badge">2</span><span>สร้าง <code>csv.Writer</code> แล้วเขียน <code>exportHeader</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>เขียนทีละแถวด้วย <code>exportRecord</code> <code>csv.Writer</code> ใส่ <code>"</code> ครอบให้เองถ้าข้อความมี <code>,</code> <code>"</code> หรือขึ้นบรรทัดใหม่</span></li>
+    <li class="s4"><span class="badge">4</span><span><code>Flush</code> ข้อมูลที่ค้างใน buffer ของ writer แล้วคืน <code>cw.Error()</code></span></li>
+  </ol>
+  <div class="note"><code>csv.Writer</code> เก็บข้อมูลไว้ใน buffer ของตัวเองก่อน error ที่เกิดตอนเขียนลง <code>w</code> จริงจะรู้ตอน <code>Flush</code> จึงต้องเช็ค <code>cw.Error()</code> ต่อ ไม่งั้นจะคืน <code>nil</code> ทั้งที่เขียนไม่ครบ</div>
+
+  <h2 id="writeXLSX"><code>writeXLSX(w io.Writer, rows []model.TransactionExportRow) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>เขียนไฟล์ Excel หนึ่ง sheet ด้วย <code>excelize</code> ข้อมูลเหมือน CSV ทุกช่อง ยกเว้น Amount ที่เป็น<b>ตัวเลข</b> (บาท) แทนข้อความ เพื่อให้ sum ใน Excel ได้</p>
+  {{code:backend/internal/handler/transaction_export.go:125-179:s1=128-132,s2=134-147,s3=149-164,s4=166-178}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>สร้าง workbook ใหม่ (มี <code>Sheet1</code> มาให้) แล้วเปลี่ยนชื่อเป็น <code>exportSheet</code> <code>defer x.Close()</code> คืนไฟล์ชั่วคราวของ excelize</span></li>
+    <li class="s2"><span class="badge">2</span><span>เขียน header ที่ <code>A1</code> แล้วทำแถว 1 เป็นตัวหนา (<code>SetSheetRow</code> รับ <code>*[]any</code> จึงต้องแปลง <code>[]string</code> ก่อน)</span></li>
+    <li class="s3"><span class="badge">3</span><span>แต่ละรายการ: เอาข้อความจาก <code>exportRecord</code> แล้วแทนช่อง Amount ด้วย <code>float64(r.Amount) / 100</code> เขียนที่แถว <code>i+2</code> (แถว 1 คือ header)</span></li>
+    <li class="s4"><span class="badge">4</span><span>คอลัมน์ G แสดงเป็น <code>#,##0.00</code> ตั้งความกว้างแต่ละคอลัมน์ แล้วเขียนไฟล์ลง <code>w</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>excelize</th><th>ทำอะไร</th></tr>
+    <tr><td><code>SetSheetRow(sheet, "A1", &amp;cells)</code></td><td>เขียนทั้งแถวเริ่มจาก cell ที่ระบุ</td></tr>
+    <tr><td><code>CoordinatesToCellName(1, i+2)</code></td><td>แปลง (คอลัมน์, แถว) เป็นชื่อ cell เช่น <code>A2</code></td></tr>
+    <tr><td><code>NewStyle(&amp;excelize.Style{...})</code></td><td>สร้าง style คืนเป็นเลข id ไว้ใช้กับ <code>SetRowStyle</code> / <code>SetColStyle</code></td></tr>
+    <tr><td><code>CustomNumFmt: ptr("#,##0.00")</code></td><td>รูปแบบตัวเลข: คั่นหลักพัน ทศนิยม 2 ตำแหน่ง</td></tr>
+    <tr><td><code>SetColWidth</code></td><td>ความกว้างคอลัมน์ (หน่วยเป็นจำนวนตัวอักษรโดยประมาณ)</td></tr>
+  </table></div>
+  <div class="note">โปรเจกต์นี้เก็บเงินเป็นสตางค์และไม่ใช้ float ที่นี่ float ใช้แค่ตอนเขียนลง cell เพื่อแสดงผล ไม่ได้เอาไปคำนวณหรือเก็บกลับ และค่าที่มีทศนิยมสองตำแหน่งระดับนี้ float64 แทนได้ตรงพอสำหรับแสดงผล</div>
+
+  <h2 id="ptr"><code>ptr[T any](v T) *T</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืน pointer ของค่าที่ส่งเข้ามา ใช้กับ <code>excelize.Style.CustomNumFmt</code> ที่ต้องการ <code>*string</code> เพราะ Go ไม่ให้เขียน <code>&amp;"#,##0.00"</code> ตรงๆ</p>
+  {{pre:backend/internal/handler/transaction_export.go:181-181}}
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>ผูก route (<code>router/router.go</code>) ต้องอยู่ก่อน <code>/:id</code></h3>
+  {{pre:backend/internal/router/router.go:42-44}}
+  <h3>เรียกจาก client: รายจ่ายเดือนมกราคม เป็น CSV และ XLSX</h3>
+<pre><code>curl "localhost:1323/transactions/export?type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \
+  -H "Authorization: Bearer $TOKEN" -o expense.csv
+
+curl "localhost:1323/transactions/export?format=xlsx&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \
+  -H "Authorization: Bearer $TOKEN" -o expense.xlsx
+
+curl "localhost:1323/transactions/export?format=pdf" -H "Authorization: Bearer $TOKEN"
+# → 400 {"message":"format must be csv or xlsx"}</code></pre>
+  <h3>หน้าตาไฟล์ CSV (seed data)</h3>
+<pre><code>Date,Notebook,Type,Category,Topic,Detail,Amount
+2026-10-22 19:53,Daily,expense,Transport,ทางด่วน,,671.00
+2026-10-22 15:13,Daily,expense,Entertainment,Netflix,,1623.00
+2026-10-22 08:34,Travel,expense,Entertainment,Steam,,1326.00</code></pre>
+  <div class="note">ไม่แบ่งหน้า จำนวนแถว (ไม่นับ header) เท่ากับ <code>count</code> ของ <code>GET /transactions/summary</code> ที่ใช้ filter เดียวกัน และผลรวม Amount เท่ากับ <code>income</code> + <code>expense</code></div>

@@ -91,7 +91,7 @@
 <main>
 <h1><code>model/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/model/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
-  <p>The transaction structs: one row of the <code>transactions</code> table (<code>Transaction</code>), what the user sends on create/update (<code>TransactionInput</code>), the conditions and position of a paged list (<code>TransactionFilter</code>, <code>TransactionCursor</code>), and the totals (<code>TransactionSummary</code>).
+  <p>The transaction structs: one row of the <code>transactions</code> table (<code>Transaction</code>), what the user sends on create/update (<code>TransactionInput</code>), the conditions and position of a paged list (<code>TransactionFilter</code>, <code>TransactionCursor</code>), the totals (<code>TransactionSummary</code>), and a row of an export file (<code>TransactionExportRow</code>).
     Shared by the handler, service and repository.</p>
 
   <nav class="toc" id="top">
@@ -107,6 +107,8 @@
         <span class="desc">Position of a page's last row; the next page starts right after it</span></li>
       <li><a href="#TransactionSummary"><code>type TransactionSummary struct</code></a>
         <span class="desc">Income, expense, balance and count returned by <code>GET /transactions/summary</code></span></li>
+      <li><a href="#TransactionExportRow"><code>type TransactionExportRow struct</code></a>
+        <span class="desc">A transaction plus its notebook and category names; one row of an export file</span></li>
       <li><a href="#TransactionInput"><code>type TransactionInput struct</code></a>
         <span class="desc">The fields the user sets on create and update</span></li>
       <li><a href="#examples">Usage examples</a>
@@ -220,6 +222,21 @@ type TransactionSummary struct {
   </table></div>
   <div class="note">With no matching entries every field is <code>0</code>, not <code>null</code> (the repository uses <code>COALESCE(..., 0)</code>). With <code>type=income</code>, <code>expense</code> is <code>0</code> and <code>balance</code> equals <code>income</code>.</div>
 
+  <h2 id="TransactionExportRow"><code>type TransactionExportRow struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>One row of <code>GET /transactions/export</code>: the whole transaction, plus the notebook and category names the repository joins in, because the file shows names, not UUIDs. It has no JSON tags since it is never sent as JSON (the handler writes CSV / XLSX itself).</p>
+  <pre><code class="go"><span class="c">// TransactionExportRow is a transaction with its notebook and category names, for export.</span>
+type TransactionExportRow struct {
+	Transaction
+	NotebookName string
+	CategoryName *string <span class="c">// nil when the transaction has no category</span>
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>What it is</th></tr>
+    <tr><td><code>Transaction</code></td><td>The whole struct, embedded, so <code>r.Topic</code> and <code>r.Amount</code> work directly without going through <code>r.Transaction</code></td></tr>
+    <tr><td><code>NotebookName</code></td><td>The notebook's name (<code>notebooks.name</code>); always set</td></tr>
+    <tr><td><code>CategoryName</code></td><td>The category's name; <code>nil</code> when the transaction has none. A deleted category still gives its old name</td></tr>
+  </table></div>
+
   <h2 id="TransactionInput"><code>type TransactionInput struct</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The fields the user can set. The handler checks the body and builds this struct (<code>bindTransaction</code>), for both create and update. It has no <code>ID</code>, <code>NotebookID</code>, <code>Source</code> or timestamps, because the server sets those.</p>
   <pre><code class="go"><span class="c">// TransactionInput is the part of a transaction the user sets on create and update.</span>
@@ -296,7 +313,7 @@ type TransactionInput struct {
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['SourceManual','SourceImport','Transaction','TransactionFilter','TransactionCursor','TransactionSummary','TransactionInput']);
+  const DOCUMENTED = new Set(['SourceManual','SourceImport','Transaction','TransactionFilter','TransactionCursor','TransactionSummary','TransactionExportRow','TransactionInput']);
   // package names used in the snippets
   const PKGS = new Set(['uuid','time','model','repository','service','handler','base64']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)

@@ -91,7 +91,7 @@
 <main>
 <h1><code>repository/transaction.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/repository/transaction.go</code> · <a href="transaction.en.html">English</a></p>
-  <p>ชั้นที่คุยกับ Postgres ของตาราง <code>transactions</code>: list แบบกรองและแบ่งหน้า, ยอดรวม, get, create, update และ soft delete
+  <p>ชั้นที่คุยกับ Postgres ของตาราง <code>transactions</code>: list แบบกรองและแบ่งหน้า, export ทุกแถว, ยอดรวม, get, create, update และ soft delete
     ถูกเรียกจาก <code>TransactionService</code> (และ <code>cmd/seed</code>)</p>
   <div class="note">ตาราง <code>transactions</code> ไม่มี <code>user_id</code> ทุก query จึง <code>JOIN notebooks</code> แล้วกรองด้วย <code>n.user_id</code> กับ <code>n.is_delete = FALSE</code> transaction ในสมุดของคนอื่นหรือสมุดที่ถูกลบจึงดูเหมือนไม่มีอยู่ (ได้ <code>ErrTransactionNotFound</code>) ยกเว้น <code>Create</code> ที่ service ต้องเช็คสมุดก่อนเรียก</div>
 
@@ -107,9 +107,11 @@
       <li><a href="#scanTransaction"><code>scanTransaction(row pgx.Row) (model.Transaction, error)</code></a>
         <span class="desc">อ่านหนึ่งแถวเป็น <code>model.Transaction</code></span></li>
       <li><a href="#transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code></a>
-        <span class="desc">ประกอบ <code>WHERE</code> กับ parameter ตาม filter ใช้ร่วมกันระหว่าง <code>Search</code> และ <code>Summary</code></span></li>
+        <span class="desc">ประกอบ <code>WHERE</code> กับ parameter ตาม filter ใช้ร่วมกันระหว่าง <code>Search</code>, <code>Export</code> และ <code>Summary</code></span></li>
       <li><a href="#Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code></a>
         <span class="desc">หนึ่งหน้าของรายการที่ตรงกับ filter เรียงใหม่สุดก่อน แบ่งหน้าแบบ keyset</span></li>
+      <li><a href="#Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code></a>
+        <span class="desc">ทุกรายการที่ตรงกับ filter พร้อมชื่อสมุดและ category ไม่แบ่งหน้า สำหรับ export</span></li>
       <li><a href="#Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code></a>
         <span class="desc">ยอดรายรับ รายจ่าย และจำนวนรายการที่ตรงกับ filter ใน query เดียว</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
@@ -162,7 +164,7 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
 
   <h2 id="transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>ประกอบเงื่อนไข <code>WHERE</code> (ต่อกันด้วย <code>AND</code>) กับค่าของ parameter สำหรับรายการของ user ที่ตรงกับ <code>f</code> เงื่อนไขที่ไม่ได้ตั้งไว้ใน filter จะไม่อยู่ใน SQL เลย ค่าทุกตัวส่งเป็น parameter (<code>$1</code>, <code>$2</code>…) ไม่ต่อเป็นข้อความ จึงไม่มี SQL injection
-    <code>Search</code> กับ <code>Summary</code> ใช้ฟังก์ชันนี้ร่วมกัน สองตัวนี้จึงกรองเหมือนกันเสมอ</p>
+    <code>Search</code>, <code>Export</code> และ <code>Summary</code> ใช้ฟังก์ชันนี้ร่วมกัน ทั้งสามตัวจึงกรองเหมือนกันเสมอ</p>
   <div class="code">
 <div><span class="c">// transactionWhere builds the WHERE conditions (joined with AND) and their arguments</span></div>
 <div><span class="c">// for the user's active transactions matching f. f.Limit is not used.</span></div>
@@ -262,6 +264,61 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
     <tr><td><code>transactions</code></td><td>ผลลัพธ์ที่สะสมทีละแถว</td></tr>
   </table></div>
   <div class="note">index <code>(notebook_id, occurred_at DESC, id DESC) WHERE is_delete = FALSE</code> (migration 000008) เรียงลำดับตรงกับ <code>ORDER BY</code> และเงื่อนไข cursor ของ query นี้</div>
+
+  <h2 id="Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืน<b>ทุก</b>รายการของ user ที่ตรงกับ <code>f</code> สำหรับ export เป็นไฟล์ เรียงแบบเดียวกับ <code>Search</code> แต่ไม่มี <code>LIMIT</code> และได้ชื่อสมุดกับชื่อ category มาด้วย (<code>model.TransactionExportRow</code>)</p>
+  <div class="code">
+<div><span class="c">// Export returns every one of the user's transactions matching f (f.Limit is not used),</span></div>
+<div><span class="c">// in the same order as Search, with notebook and category names. A deleted category</span></div>
+<div><span class="c">// still shows its name, since the transaction still points to it.</span></div>
+<div>func (r *TransactionRepository) Export(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error) {</div>
+<div class="s1">	where, args := transactionWhere(userID, f)</div>
+<div class="s2">	rows, err := r.db.Query(ctx,</div>
+<div class="s2">		`SELECT `+transactionColumns+`, n.name, c.name</div>
+<div class="s2">		FROM transactions t JOIN notebooks n ON n.id = t.notebook_id</div>
+<div class="s2">		LEFT JOIN categories c ON c.id = t.category_id</div>
+<div class="s2">		WHERE `+where+`</div>
+<div class="s2">		ORDER BY t.occurred_at DESC, t.id DESC`,</div>
+<div class="s2">		args...,</div>
+<div class="s2">	)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return nil, err</div>
+<div>	}</div>
+<div class="s3">	defer rows.Close()</div>
+<div class="s3"></div>
+<div class="s3">	out := []model.TransactionExportRow{}</div>
+<div class="s3">	for rows.Next() {</div>
+<div class="s3">		var r model.TransactionExportRow</div>
+<div class="s3">		t := &amp;r.Transaction</div>
+<div class="s3">		if err := rows.Scan(&amp;t.ID, &amp;t.NotebookID, &amp;t.CategoryID, &amp;t.Type, &amp;t.Topic, &amp;t.Detail, &amp;t.Amount,</div>
+<div class="s3">			&amp;t.OccurredAt, &amp;t.Source, &amp;t.IsDelete, &amp;t.CreatedAt, &amp;t.UpdatedAt, &amp;r.NotebookName, &amp;r.CategoryName); err != nil {</div>
+<div class="s3">			return nil, err</div>
+<div class="s3">		}</div>
+<div class="s3">		out = append(out, r)</div>
+<div class="s3">	}</div>
+<div class="s3">	return out, rows.Err()</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>เอาเงื่อนไขจาก <code>transactionWhere</code> (ชุดเดียวกับ <code>Search</code> และ <code>Summary</code>)</span></li>
+    <li class="s2"><span class="badge">2</span><span>รัน query ที่ต่อ <code>LEFT JOIN categories c</code> เพื่อเอา <code>c.name</code> แล้วเรียง <code>occurred_at DESC, id DESC</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>scan ทีละแถว: field ของ transaction ตามลำดับ <code>transactionColumns</code> แล้วต่อด้วย <code>NotebookName</code> กับ <code>CategoryName</code> slice เริ่มแบบ non-nil</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>where</code>, <code>args</code></td><td>ผลของ <code>transactionWhere</code></td></tr>
+    <tr><td><code>out</code></td><td>ผลลัพธ์ที่สะสมทีละแถว</td></tr>
+    <tr><td><code>r</code></td><td>แถวที่กำลัง scan</td></tr>
+    <tr><td><code>t</code></td><td>pointer ไปที่ <code>r.Transaction</code> ให้เขียน <code>&amp;t.ID</code> ได้สั้นลง</td></tr>
+  </table></div>
+  <div class="table-wrap"><table>
+    <tr><th>SQL</th><th>ทำไม</th></tr>
+    <tr><td><code>LEFT JOIN categories</code></td><td>transaction ที่ไม่มี category ยังต้องอยู่ในไฟล์ (<code>c.name</code> เป็น <code>NULL</code> → <code>CategoryName</code> เป็น <code>nil</code>)</td></tr>
+    <tr><td>ไม่กรอง <code>c.is_delete</code></td><td>category ที่ถูกลบไปแล้วยังแสดงชื่อเดิม เพราะ transaction ยังชี้ไปที่มันอยู่</td></tr>
+    <tr><td>ไม่มี <code>LIMIT</code></td><td>export ต้องได้ทุกแถว ไม่ได้ใช้ <code>f.Limit</code></td></tr>
+  </table></div>
+  <div class="note">ไม่ได้ใช้ <code>scanTransaction</code> เพราะต้อง scan สอง column ที่ต่อท้ายเพิ่ม ถ้าแก้ <code>transactionColumns</code> ต้องแก้ลำดับ <code>rows.Scan</code> ที่นี่ด้วย</div>
 
   <h2 id="Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>รวมยอดรายการของ user ที่ตรงกับ <code>f</code> ใน query เดียว ไม่ได้ใช้ <code>f.After</code> และ <code>f.Limit</code> ไม่มีรายการเลยก็ไม่ error ได้ทุกยอดเป็น <code>0</code></p>
@@ -415,7 +472,7 @@ func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f mod
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','transactionWhere','Search','Summary','Create','Update','Delete']);
+  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','transactionWhere','Search','Export','Summary','Create','Update','Delete']);
   // package names used in the snippets
   const PKGS = new Set(['context','errors','fmt','strconv','strings','uuid','pgx','pgxpool','model','repository','service']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)

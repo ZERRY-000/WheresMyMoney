@@ -1,7 +1,7 @@
 <!--config {"lang": "en", "title": "service/transaction.go", "documented": ["ErrInvalidCategory", "ErrCategoryTypeMismatch", "TransactionService", "NewTransactionService", "checkCategory", "checkNotebooks"], "pkgs": ["context", "errors", "uuid", "model", "repository", "service", "handler", "middleware", "http"]} -->
   <h1><code>service/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/service/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
-  <p>The transaction rules the DB doesn't enforce: the notebook and category must be the user's, a transaction's type must match its category's type, paging (fetching one extra row to know whether there is a next page), and totals over the same filter.
+  <p>The transaction rules the DB doesn't enforce: the notebook and category must be the user's, a transaction's type must match its category's type, paging (fetching one extra row to know whether there is a next page), and totals and export over the same filter.
     Sits between <code>TransactionHandler</code> and three repositories: transaction, notebook and category.</p>
 
   <nav class="toc" id="top">
@@ -19,6 +19,8 @@
         <span class="desc">One page + the cursor of the next page (<code>nil</code> = last page)</span></li>
       <li><a href="#Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code></a>
         <span class="desc">Totals of the transactions matching the same filter as <code>Search</code></span></li>
+      <li><a href="#Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code></a>
+        <span class="desc">Every transaction matching the same filter as <code>Search</code>, for a file export</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
         <span class="desc">One transaction</span></li>
       <li><a href="#Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
@@ -65,7 +67,7 @@
   <div class="note">It checks before writing, so there is a small gap: if the category is deleted right between the check and the insert, the transaction points at a deleted category. Acceptable for a single-user app.</div>
 
   <h2 id="checkNotebooks"><code>checkNotebooks(ctx, userID uuid.UUID, ids []uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Checks that every notebook in <code>ids</code> is the user's and not deleted. If one isn't, it returns <code>repository.ErrNotebookNotFound</code> (the handler answers <span class="err">404</span>) instead of letting the query silently drop that notebook. Empty <code>ids</code> (no notebook selected) always passes. Shared by <code>Search</code> and <code>Summary</code>.</p>
+  <p>Checks that every notebook in <code>ids</code> is the user's and not deleted. If one isn't, it returns <code>repository.ErrNotebookNotFound</code> (the handler answers <span class="err">404</span>) instead of letting the query silently drop that notebook. Empty <code>ids</code> (no notebook selected) always passes. Shared by <code>Search</code>, <code>Summary</code> and <code>Export</code>.</p>
   {{pre:backend/internal/service/transaction.go:49-58}}
   <div class="note">Without this check no one else's data would leak, since the repository already filters on <code>n.user_id</code>; but the user would get an empty list or zero totals without knowing they picked a wrong notebook.</div>
 
@@ -91,13 +93,17 @@
   <p>Income, expense, balance and count of the transactions matching the same filter as <code>Search</code>. Checks the notebooks with <code>checkNotebooks</code> first, then lets the repository total them in one query; no paging.</p>
   {{pre:backend/internal/service/transaction.go:81-87}}
 
+  <h2 id="Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Every transaction matching the same filter as <code>Search</code>, with notebook and category names, for the handler to write as a CSV / XLSX file. Works like <code>Summary</code>: checks the notebooks with <code>checkNotebooks</code> first (not the user's → <span class="err">404</span>), then lets the repository fetch every row; no paging.</p>
+  {{pre:backend/internal/service/transaction.go:89-95}}
+
   <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Passes through to the repository; the ownership check is in its query.</p>
-  {{pre:backend/internal/service/transaction.go:88-90}}
+  {{pre:backend/internal/service/transaction.go:96-98}}
 
   <h2 id="Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Does all the checks before calling <code>repo.Create</code>, because the repository doesn't check ownership.</p>
-  {{code:backend/internal/service/transaction.go:91-99:s1=92-94,s2=95-97,s3=98-98}}
+  {{code:backend/internal/service/transaction.go:99-107:s1=100-102,s2=103-105,s3=106-106}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>The notebook must be the user's → otherwise <span class="err">404</span> <code>notebook not found</code></span></li>
@@ -107,11 +113,11 @@
 
   <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Checks the category, then replaces every field. Ownership of the transaction is checked in <code>repo.Update</code>'s query; not found gives <code>ErrTransactionNotFound</code>.</p>
-  {{pre:backend/internal/service/transaction.go:100-105}}
+  {{pre:backend/internal/service/transaction.go:108-113}}
 
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Soft delete, passed through to the repository.</p>
-  {{pre:backend/internal/service/transaction.go:106-108}}
+  {{pre:backend/internal/service/transaction.go:114-116}}
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>The handler calls <code>Search</code> and turns the cursor into <code>next_cursor</code> (<code>handler/transaction.go</code>)</h3>

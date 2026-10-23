@@ -1,0 +1,170 @@
+<!--config {"lang": "en", "title": "handler/transaction_export.go", "documented": ["csvContentType", "xlsxContentType", "exportSheet", "exportDateFmt", "exportZone", "exportHeader", "formatBaht", "safeCell", "exportRecord", "writeCSV", "writeXLSX", "ptr"], "pkgs": ["bytes", "csv", "fmt", "io", "http", "strings", "time", "echo", "excelize", "middleware", "model"]} -->
+  <h1><code>handler/transaction_export.go</code></h1>
+  <p class="sub">File: <code>backend/internal/handler/transaction_export.go</code> · <a href="transaction_export.html">ภาษาไทย</a></p>
+  <p>The <code>GET /transactions/export</code> handler: fetches every transaction matching the same filters as list and summary, and writes them as a CSV or XLSX download.
+    It is a method of <code>TransactionHandler</code> (in <a href="transaction.en.html">handler/transaction.go</a>), kept in its own file because it is all about encoding files.</p>
+
+  <div class="table-wrap"><table>
+    <tr><th>Method / path</th><th>Handler</th><th>Success</th><th>Errors</th></tr>
+    <tr><td><code>GET /transactions/export?format=csv|xlsx&amp;notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="#Export"><code>Export</code></a></td><td>200 file (<code>Content-Disposition: attachment</code>)</td><td>400, 401, 404</td></tr>
+  </table></div>
+
+  <nav class="toc" id="top">
+    <strong>Contents</strong>
+    <ul>
+      <li><a href="#csvContentType"><code>const csvContentType, xlsxContentType, exportSheet, exportDateFmt</code></a>
+        <span class="desc">Content types of the two formats, the sheet name and the date format</span></li>
+      <li><a href="#exportZone"><code>var exportZone = time.FixedZone("ICT", 7*60*60)</code></a>
+        <span class="desc">Thai time (UTC+7), used for the dates in the file</span></li>
+      <li><a href="#exportHeader"><code>var exportHeader = []string{...}</code></a>
+        <span class="desc">The 7 column names, the first row of the file</span></li>
+      <li><a href="#Export"><code>(h *TransactionHandler) Export(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /transactions/export</code>: check format, fetch, write the file, send it</span></li>
+      <li><a href="#formatBaht"><code>formatBaht(satang int64) string</code></a>
+        <span class="desc">Satang → baht text with two decimals, using integer math</span></li>
+      <li><a href="#safeCell"><code>safeCell(s string) string</code></a>
+        <span class="desc">Stops Excel from running user text as a formula (CSV injection)</span></li>
+      <li><a href="#exportRecord"><code>exportRecord(r model.TransactionExportRow) []string</code></a>
+        <span class="desc">One transaction → 7 text cells in <code>exportHeader</code> order</span></li>
+      <li><a href="#writeCSV"><code>writeCSV(w io.Writer, rows []model.TransactionExportRow) error</code></a>
+        <span class="desc">Writes CSV starting with a BOM, so Excel reads Thai correctly</span></li>
+      <li><a href="#writeXLSX"><code>writeXLSX(w io.Writer, rows []model.TransactionExportRow) error</code></a>
+        <span class="desc">Writes one XLSX sheet; Amount is a number that can be summed</span></li>
+      <li><a href="#ptr"><code>ptr[T any](v T) *T</code></a>
+        <span class="desc">Helper returning a pointer to a value</span></li>
+      <li><a href="#examples">Usage examples</a>
+        <span class="desc">The route in <code>router.go</code>, curl calls, and what the CSV looks like</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="csvContentType"><a id="xlsxContentType"></a><a id="exportSheet"></a><a id="exportDateFmt"></a><code>const csvContentType, xlsxContentType, exportSheet, exportDateFmt</code> <a class="top" href="#top">↑ Contents</a></h2>
+  {{legend}}
+  <p>Constants of the exported file.</p>
+  {{pre:backend/internal/handler/transaction_export.go:19-24}}
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>Value</th><th>Used in</th></tr>
+    <tr><td><code>csvContentType</code></td><td><code>text/csv; charset=utf-8</code></td><td>The <code>Content-Type</code> header for <code>format=csv</code></td></tr>
+    <tr><td><code>xlsxContentType</code></td><td>The standard MIME type of <code>.xlsx</code></td><td>The <code>Content-Type</code> header for <code>format=xlsx</code></td></tr>
+    <tr><td><code>exportSheet</code></td><td><code>Transactions</code></td><td>The sheet name in <code>writeXLSX</code></td></tr>
+    <tr><td><code>exportDateFmt</code></td><td><code>2006-01-02 15:04</code></td><td>The date format in <code>exportRecord</code> (Go uses this sample date as the layout), e.g. <code>2026-10-22 19:53</code></td></tr>
+  </table></div>
+
+  <h2 id="exportZone"><code>var exportZone = time.FixedZone("ICT", 7*60*60)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The time zone for times in the file and the date in the file name. The DB stores <code>TIMESTAMPTZ</code> and pgx returns it in UTC, so it must be converted; otherwise an entry at 2 a.m. Thai time would show up on the day before.</p>
+  {{pre:backend/internal/handler/transaction_export.go:26-27}}
+  <div class="note">It uses <code>time.FixedZone</code> instead of <code>time.LoadLocation("Asia/Bangkok")</code> because LoadLocation needs the time zone database (tzdata) on the machine, which Windows doesn't always have. Thailand has no daylight saving time, so a fixed +7 is right all year.</div>
+
+  <h2 id="exportHeader"><code>var exportHeader = []string{...}</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The column names, the first row of both CSV and XLSX. The order must match what <code>exportRecord</code> returns.</p>
+  {{pre:backend/internal/handler/transaction_export.go:29-29}}
+  <div class="table-wrap"><table>
+    <tr><th>Column</th><th>Comes from</th><th>Example</th></tr>
+    <tr><td>Date</td><td><code>occurred_at</code> in Thai time</td><td><code>2026-10-22 19:53</code></td></tr>
+    <tr><td>Notebook</td><td><code>notebooks.name</code></td><td><code>Daily</code></td></tr>
+    <tr><td>Type</td><td><code>type</code></td><td><code>expense</code></td></tr>
+    <tr><td>Category</td><td><code>categories.name</code>; empty if none</td><td><code>Transport</code></td></tr>
+    <tr><td>Topic</td><td><code>topic</code></td><td><code>Netflix</code></td></tr>
+    <tr><td>Detail</td><td><code>detail</code>; empty if <code>NULL</code></td><td></td></tr>
+    <tr><td>Amount</td><td><code>amount</code> in baht, always positive (Type tells income from expense)</td><td><code>671.00</code></td></tr>
+  </table></div>
+
+  <h2 id="Export"><code>(h *TransactionHandler) Export(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p><code>GET /transactions/export</code> returns every transaction matching the same filters as <code>Summary</code> (no paging; <code>limit</code> and <code>cursor</code> are ignored) as a file download. <code>?format=</code> picks the format.</p>
+  {{code:backend/internal/handler/transaction_export.go:31-65:s1=34-40,s2=41-48,s3=50-61,s4=62-64}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Read <code>format</code>; missing means <code>csv</code>; anything other than <code>csv</code> / <code>xlsx</code> → <span class="err">400</span> <code>format must be csv or xlsx</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>Read the filters with <code>bindTransactionFilter</code> → <span class="err">400</span>, then call <code>svc.Export</code> → a selected notebook that isn't the user's gives <span class="err">404</span> <code>notebook not found</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Write the whole file into <code>buf</code> with <code>writeXLSX</code> or <code>writeCSV</code>, and pick the matching content type. A write error goes to Echo, which answers <span class="err">500</span></span></li>
+    <li class="s4"><span class="badge">4</span><span>Name the file <code>transactions-YYYYMMDD.csv|xlsx</code> (date in Thai time), set <code>Content-Disposition: attachment</code> so the browser downloads it, and answer <code>200</code> with <code>c.Blob</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>format</code></td><td><code>"csv"</code> or <code>"xlsx"</code></td></tr>
+    <tr><td><code>f</code></td><td>The filters from the query string</td></tr>
+    <tr><td><code>rows</code></td><td>Every matching transaction, with notebook and category names</td></tr>
+    <tr><td><code>buf</code></td><td>The whole file, in memory</td></tr>
+    <tr><td><code>contentType</code></td><td>The <code>Content-Type</code> header value for the format</td></tr>
+    <tr><td><code>filename</code></td><td>The name the browser saves the file as</td></tr>
+  </table></div>
+  <div class="note">Why write into <code>buf</code> first instead of straight into the response: if writing failed halfway, status <code>200</code> would already be sent and the client would get a cut-off file without knowing. This way a failure can still answer <span class="err">500</span>. The cost is holding the whole file in memory, which is small for one person's data.</div>
+
+  <h2 id="formatBaht"><code>formatBaht(satang int64) string</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Turns satang into baht text with two decimals, using integer division (<code>/ 100</code>) and remainder (<code>% 100</code>). No <code>float</code>, so no rounding problems. It handles negatives (takes the sign off, then puts it back), although amounts are always positive today.</p>
+  {{pre:backend/internal/handler/transaction_export.go:67-76}}
+  <div class="table-wrap"><table>
+    <tr><th>satang</th><th>Result</th></tr>
+    <tr><td><code>1</code></td><td><code>"0.01"</code></td></tr>
+    <tr><td><code>100</code></td><td><code>"1.00"</code></td></tr>
+    <tr><td><code>123450</code></td><td><code>"1234.50"</code></td></tr>
+    <tr><td><code>-5</code></td><td><code>"-0.05"</code></td></tr>
+  </table></div>
+  <div class="note"><code>%02d</code> pads to two digits; without it 5 satang would come out as <code>0.5</code> (fifty satang).</div>
+
+  <h2 id="safeCell"><code>safeCell(s string) string</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Guards against CSV injection: topic, detail and the notebook and category names are typed by the user. If one starts with <code>=</code> <code>+</code> <code>-</code> <code>@</code> (or a tab / carriage return), Excel treats it as a formula and runs it when the file opens, e.g. a topic <code>=HYPERLINK("http://...","click")</code>. This adds a leading <code>'</code> so Excel shows it as plain text.</p>
+  {{pre:backend/internal/handler/transaction_export.go:78-85}}
+  <div class="note">Only the first byte (<code>s[0]</code>) is checked, which is enough because every dangerous character is ASCII. Thai text starts with a byte above 127, so it is left alone. A topic like <code>-discount</code> also becomes <code>'-discount</code>.</div>
+
+  <h2 id="exportRecord"><code>exportRecord(r model.TransactionExportRow) []string</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Turns one transaction into 7 text cells in <code>exportHeader</code> order. Shared by CSV and XLSX.</p>
+  {{code:backend/internal/handler/transaction_export.go:87-105:s1=89-95,s2=96-104}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Pointer fields (<code>CategoryName</code>, <code>Detail</code>) that are <code>nil</code> become an empty string</span></li>
+    <li class="s2"><span class="badge">2</span><span>The time goes to <code>exportZone</code> and is formatted with <code>exportDateFmt</code>; user text goes through <code>safeCell</code>; money goes through <code>formatBaht</code>. <code>Type</code> skips <code>safeCell</code> because it can only be <code>income</code> / <code>expense</code></span></li>
+  </ol>
+
+  <h2 id="writeCSV"><code>writeCSV(w io.Writer, rows []model.TransactionExportRow) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Writes CSV to <code>w</code>: one header row, then one row per transaction.</p>
+  {{code:backend/internal/handler/transaction_export.go:107-123:s1=109-111,s2=112-115,s3=116-120,s4=121-122}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Write the UTF-8 BOM (<code>EF BB BF</code>) before anything else; without it Excel guesses the machine's own encoding and Thai text comes out garbled</span></li>
+    <li class="s2"><span class="badge">2</span><span>Make a <code>csv.Writer</code> and write <code>exportHeader</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Write each row with <code>exportRecord</code>; <code>csv.Writer</code> adds <code>"</code> quotes itself when text has <code>,</code> <code>"</code> or a line break</span></li>
+    <li class="s4"><span class="badge">4</span><span><code>Flush</code> what is left in the writer's buffer, then return <code>cw.Error()</code></span></li>
+  </ol>
+  <div class="note"><code>csv.Writer</code> buffers its output, so an error writing to <code>w</code> only shows up at <code>Flush</code>. That is why <code>cw.Error()</code> must be checked; otherwise it would return <code>nil</code> for an incomplete file.</div>
+
+  <h2 id="writeXLSX"><code>writeXLSX(w io.Writer, rows []model.TransactionExportRow) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Writes a one-sheet Excel file with <code>excelize</code>. Every cell is the same as the CSV except Amount, which is a <b>number</b> (baht) instead of text, so it can be summed in Excel.</p>
+  {{code:backend/internal/handler/transaction_export.go:125-179:s1=128-132,s2=134-147,s3=149-164,s4=166-178}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Make a new workbook (it comes with <code>Sheet1</code>) and rename the sheet to <code>exportSheet</code>; <code>defer x.Close()</code> frees excelize's temporary files</span></li>
+    <li class="s2"><span class="badge">2</span><span>Write the header at <code>A1</code> and make row 1 bold (<code>SetSheetRow</code> takes a <code>*[]any</code>, so the <code>[]string</code> is converted first)</span></li>
+    <li class="s3"><span class="badge">3</span><span>For each transaction: take the text from <code>exportRecord</code>, replace the Amount cell with <code>float64(r.Amount) / 100</code>, and write it at row <code>i+2</code> (row 1 is the header)</span></li>
+    <li class="s4"><span class="badge">4</span><span>Show column G as <code>#,##0.00</code>, set each column's width, and write the file to <code>w</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>excelize</th><th>What it does</th></tr>
+    <tr><td><code>SetSheetRow(sheet, "A1", &amp;cells)</code></td><td>Writes a whole row starting at the given cell</td></tr>
+    <tr><td><code>CoordinatesToCellName(1, i+2)</code></td><td>Turns (column, row) into a cell name such as <code>A2</code></td></tr>
+    <tr><td><code>NewStyle(&amp;excelize.Style{...})</code></td><td>Creates a style and returns its id, for <code>SetRowStyle</code> / <code>SetColStyle</code></td></tr>
+    <tr><td><code>CustomNumFmt: ptr("#,##0.00")</code></td><td>Number format: thousands separator, two decimals</td></tr>
+    <tr><td><code>SetColWidth</code></td><td>Column width (roughly in characters)</td></tr>
+  </table></div>
+  <div class="note">This project stores money in satang and avoids float. Here the float is only for writing the cell for display; it is never used for math or stored back, and values with two decimals at this size are exact enough in a float64 for display.</div>
+
+  <h2 id="ptr"><code>ptr[T any](v T) *T</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Returns a pointer to the value passed in. Used for <code>excelize.Style.CustomNumFmt</code>, which needs a <code>*string</code>, because Go doesn't allow <code>&amp;"#,##0.00"</code> directly.</p>
+  {{pre:backend/internal/handler/transaction_export.go:181-181}}
+
+  <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
+  <h3>The route (<code>router/router.go</code>), which must come before <code>/:id</code></h3>
+  {{pre:backend/internal/router/router.go:42-44}}
+  <h3>From a client: January's expenses as CSV and XLSX</h3>
+<pre><code>curl "localhost:1323/transactions/export?type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \
+  -H "Authorization: Bearer $TOKEN" -o expense.csv
+
+curl "localhost:1323/transactions/export?format=xlsx&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \
+  -H "Authorization: Bearer $TOKEN" -o expense.xlsx
+
+curl "localhost:1323/transactions/export?format=pdf" -H "Authorization: Bearer $TOKEN"
+# → 400 {"message":"format must be csv or xlsx"}</code></pre>
+  <h3>What the CSV looks like (seed data)</h3>
+<pre><code>Date,Notebook,Type,Category,Topic,Detail,Amount
+2026-10-22 15:13,Daily,expense,Entertainment,Netflix,,1623.00
+2026-10-22 08:34,Travel,expense,Entertainment,Steam,,1326.00</code></pre>
+  <div class="note">There is no paging: the number of rows (not counting the header) equals <code>count</code> from <code>GET /transactions/summary</code> with the same filters, and the sum of Amount equals <code>income</code> + <code>expense</code>.</div>

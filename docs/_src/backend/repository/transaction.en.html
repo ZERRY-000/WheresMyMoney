@@ -1,7 +1,7 @@
-<!--config {"lang": "en", "title": "repository/transaction.go", "documented": ["ErrTransactionNotFound", "transactionColumns", "TransactionRepository", "NewTransactionRepository", "scanTransaction", "transactionWhere", "Search", "Summary", "Create", "Update", "Delete"], "pkgs": ["context", "errors", "fmt", "strconv", "strings", "uuid", "pgx", "pgxpool", "model", "repository", "service"]} -->
+<!--config {"lang": "en", "title": "repository/transaction.go", "documented": ["ErrTransactionNotFound", "transactionColumns", "TransactionRepository", "NewTransactionRepository", "scanTransaction", "transactionWhere", "Search", "Export", "Summary", "Create", "Update", "Delete"], "pkgs": ["context", "errors", "fmt", "strconv", "strings", "uuid", "pgx", "pgxpool", "model", "repository", "service"]} -->
   <h1><code>repository/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/repository/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
-  <p>The layer that talks to Postgres for the <code>transactions</code> table: filtered paged list, totals, get, create, update and soft delete.
+  <p>The layer that talks to Postgres for the <code>transactions</code> table: filtered paged list, export of every row, totals, get, create, update and soft delete.
     Called by <code>TransactionService</code> (and <code>cmd/seed</code>).</p>
   <div class="note">The <code>transactions</code> table has no <code>user_id</code>, so every query does <code>JOIN notebooks</code> and filters on <code>n.user_id</code> and <code>n.is_delete = FALSE</code>. A transaction in someone else's or a deleted notebook looks the same as a missing one (<code>ErrTransactionNotFound</code>). The exception is <code>Create</code>, where the service has to check the notebook first.</div>
 
@@ -17,9 +17,11 @@
       <li><a href="#scanTransaction"><code>scanTransaction(row pgx.Row) (model.Transaction, error)</code></a>
         <span class="desc">Reads one row into a <code>model.Transaction</code></span></li>
       <li><a href="#transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code></a>
-        <span class="desc">Builds the <code>WHERE</code> and its parameters from the filter; shared by <code>Search</code> and <code>Summary</code></span></li>
+        <span class="desc">Builds the <code>WHERE</code> and its parameters from the filter; shared by <code>Search</code>, <code>Export</code> and <code>Summary</code></span></li>
       <li><a href="#Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code></a>
         <span class="desc">One page of matching transactions, newest first, keyset paging</span></li>
+      <li><a href="#Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code></a>
+        <span class="desc">Every matching transaction with notebook and category names, no paging, for export</span></li>
       <li><a href="#Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code></a>
         <span class="desc">Income, expense and count of the matching transactions in one query</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
@@ -54,7 +56,7 @@
 
   <h2 id="transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Builds the <code>WHERE</code> conditions (joined with <code>AND</code>) and the parameter values for the user's transactions matching <code>f</code>. Conditions not set in the filter don't appear in the SQL at all. Every value is sent as a parameter (<code>$1</code>, <code>$2</code>…), never pasted into the text, so there is no SQL injection.
-    <code>Search</code> and <code>Summary</code> share it, so they always filter the same way.</p>
+    <code>Search</code>, <code>Export</code> and <code>Summary</code> share it, so they always filter the same way.</p>
   {{code:backend/internal/repository/transaction.go:44-77:s1=47-48,s2=49-57,s3=58-75,s4=76-76}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
@@ -90,9 +92,33 @@
   </table></div>
   <div class="note">The index <code>(notebook_id, occurred_at DESC, id DESC) WHERE is_delete = FALSE</code> (migration 000008) matches this query's <code>ORDER BY</code> and cursor condition.</div>
 
+  <h2 id="Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Returns <b>every</b> one of the user's transactions matching <code>f</code>, for a file export. Same order as <code>Search</code>, but with no <code>LIMIT</code>, and with the notebook and category names (<code>model.TransactionExportRow</code>).</p>
+  {{code:backend/internal/repository/transaction.go:109-138:s1=113-113,s2=114-123,s3=125-137}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Take the conditions from <code>transactionWhere</code> (the same ones as <code>Search</code> and <code>Summary</code>)</span></li>
+    <li class="s2"><span class="badge">2</span><span>Run the query, which adds <code>LEFT JOIN categories c</code> to get <code>c.name</code>, ordered <code>occurred_at DESC, id DESC</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Scan each row: the transaction fields in <code>transactionColumns</code> order, then <code>NotebookName</code> and <code>CategoryName</code>; the slice starts non-nil</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>where</code>, <code>args</code></td><td>The result of <code>transactionWhere</code></td></tr>
+    <tr><td><code>out</code></td><td>The rows collected so far</td></tr>
+    <tr><td><code>r</code></td><td>The row being scanned</td></tr>
+    <tr><td><code>t</code></td><td>Pointer to <code>r.Transaction</code>, so the scan targets read <code>&amp;t.ID</code></td></tr>
+  </table></div>
+  <div class="table-wrap"><table>
+    <tr><th>SQL</th><th>Why</th></tr>
+    <tr><td><code>LEFT JOIN categories</code></td><td>A transaction with no category must still be in the file (<code>c.name</code> is <code>NULL</code> → <code>CategoryName</code> is <code>nil</code>)</td></tr>
+    <tr><td>No <code>c.is_delete</code> filter</td><td>A deleted category still shows its name, since the transaction still points to it</td></tr>
+    <tr><td>No <code>LIMIT</code></td><td>An export needs every row; <code>f.Limit</code> is not used</td></tr>
+  </table></div>
+  <div class="note">It does not use <code>scanTransaction</code>, because it scans two extra columns at the end. If <code>transactionColumns</code> changes, the <code>rows.Scan</code> order here must change too.</div>
+
   <h2 id="Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Totals the user's transactions matching <code>f</code> in one query. <code>f.After</code> and <code>f.Limit</code> are not used. No matching rows is not an error: every total is <code>0</code>.</p>
-  {{code:backend/internal/repository/transaction.go:109-125:s1=112-113,s2=114-122,s3=123-124}}
+  {{code:backend/internal/repository/transaction.go:140-156:s1=143-144,s2=145-153,s3=154-155}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Take the conditions from <code>transactionWhere</code> (the same ones as <code>Search</code>)</span></li>
@@ -112,11 +138,11 @@
 
   <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Returns one transaction by <code>id</code> if it is in one of <code>userID</code>'s notebooks and neither is deleted; otherwise <code>ErrTransactionNotFound</code>.</p>
-  {{pre:backend/internal/repository/transaction.go:127-133}}
+  {{pre:backend/internal/repository/transaction.go:158-164}}
 
   <h2 id="Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Inserts and returns the saved row. It does <b>not check ownership</b> (there is no <code>userID</code>): the caller must check that the notebook and category belong to the user first, which <code>TransactionService.Create</code> does.</p>
-  {{code:backend/internal/repository/transaction.go:135-147:s1=138-141,s2=142-146}}
+  {{code:backend/internal/repository/transaction.go:166-178:s1=169-172,s2=173-177}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Make the id with <code>uuid.NewV7()</code></span></li>
@@ -130,11 +156,11 @@
 
   <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Replaces every user-set field and sets <code>updated_at = now()</code>. <code>UPDATE ... FROM notebooks n</code> checks ownership in the same query. Not found gives <code>ErrTransactionNotFound</code>. Checking the category is the caller's job, and a transaction can't move to another notebook.</p>
-  {{pre:backend/internal/repository/transaction.go:149-159}}
+  {{pre:backend/internal/repository/transaction.go:180-190}}
 
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Soft delete: sets <code>is_delete = TRUE</code> instead of removing the row.</p>
-  {{code:backend/internal/repository/transaction.go:161-176:s1=163-171,s2=172-174,s3=175-175}}
+  {{code:backend/internal/repository/transaction.go:192-207:s1=194-202,s2=203-205,s3=206-206}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span><code>UPDATE ... FROM notebooks</code>, only on the user's transaction that isn't deleted yet</span></li>
