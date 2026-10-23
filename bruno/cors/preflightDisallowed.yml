@@ -1,0 +1,37 @@
+info:
+  name: preflightDisallowed
+  type: http
+  seq: 2
+
+http:
+  method: OPTIONS
+  url: "{{URL}}/notebooks"
+  headers:
+    - name: Origin
+      value: https://evil.example
+    - name: Access-Control-Request-Method
+      value: POST
+    - name: Access-Control-Request-Headers
+      value: authorization,content-type
+  auth:
+    type: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 204 without running the route", function () {
+          expect(res.status).to.equal(204);
+        });
+
+        test("sends no CORS headers, so the browser blocks the request", function () {
+          expect(res.headers).to.not.have.property("access-control-allow-origin");
+          expect(res.headers).to.not.have.property("access-control-allow-methods");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

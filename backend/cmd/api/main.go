@@ -43,7 +43,7 @@ func main() {
 	nbH := handler.NewNotebookHandler(service.NewNotebookService(nbRepo))
 	catH := handler.NewCategoryHandler(service.NewCategoryService(catRepo))
 	txH := handler.NewTransactionHandler(service.NewTransactionService(repository.NewTransactionRepository(pool), nbRepo, catRepo))
-	e := router.NewServer(h, authH, nbH, catH, txH, cfg.JWTSecret)
+	e := router.NewServer(h, authH, nbH, catH, txH, cfg.JWTSecret, cfg.CORSOrigins)
 
 	// Start server
 	sc := echo.StartConfig{Address: ":" + cfg.Port}

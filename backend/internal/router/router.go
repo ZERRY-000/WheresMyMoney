@@ -1,6 +1,8 @@
 package router
 
 import (
+	"net/http"
+
 	"wheresmymoney/internal/handler"
 	appmw "wheresmymoney/internal/middleware"
 
@@ -8,10 +10,19 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 )
 
-func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.NotebookHandler, cat *handler.CategoryHandler, tx *handler.TransactionHandler, jwtSecret string) *echo.Echo {
+func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.NotebookHandler, cat *handler.CategoryHandler, tx *handler.TransactionHandler, jwtSecret string, corsOrigins []string) *echo.Echo {
 	e := echo.New()
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.Recover())
+	// before the JWT groups, so a preflight (OPTIONS, no token) gets 204 instead of 401,
+	// and error responses like 401 still carry the CORS headers the browser needs to read them
+	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
+		AllowOrigins:  corsOrigins,
+		AllowMethods:  []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete},
+		AllowHeaders:  []string{echo.HeaderAuthorization, echo.HeaderContentType},
+		ExposeHeaders: []string{echo.HeaderContentDisposition}, // export filename
+		MaxAge:        600,                                     // seconds the browser may cache a preflight
+	}))
 
 	e.POST("/auth/register", auth.Register)
 	e.POST("/auth/login", auth.Login)
