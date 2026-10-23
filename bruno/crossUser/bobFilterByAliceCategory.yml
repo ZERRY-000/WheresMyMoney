@@ -1,0 +1,30 @@
+info:
+  name: bobFilterByAliceCategory
+  type: http
+  seq: 22
+
+http:
+  method: GET
+  url: "{{URL}}/transactions?category_id={{aliceCategoryId}}"
+  auth:
+    type: bearer
+    token: "{{bobToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 OK", function () {
+          expect(res.status).to.equal(200);
+        });
+
+        test("finds nothing", function () {
+          expect(res.body.items).to.be.empty;
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

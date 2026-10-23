@@ -1,0 +1,39 @@
+info:
+  name: bobUpdateWithAliceCategory
+  type: http
+  seq: 21
+
+http:
+  method: PUT
+  url: "{{URL}}/transactions/{{bobTransactionId}}"
+  body:
+    type: json
+    data: |-
+      {
+        "type": "expense",
+        "topic": "Coffee",
+        "amount": 6000,
+        "category_id": "{{aliceCategoryId}}"
+      }
+  auth:
+    type: bearer
+    token: "{{bobToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("alice's category returns 400", function () {
+          expect(res.status).to.equal(400);
+        });
+
+        test("says category not found", function () {
+          expect(res.body.message).to.equal("category not found");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

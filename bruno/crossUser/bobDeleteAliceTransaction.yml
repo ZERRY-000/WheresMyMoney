@@ -1,0 +1,26 @@
+info:
+  name: bobDeleteAliceTransaction
+  type: http
+  seq: 19
+
+http:
+  method: DELETE
+  url: "{{URL}}/transactions/{{aliceTransactionId}}"
+  auth:
+    type: bearer
+    token: "{{bobToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("alice's transaction returns 404", function () {
+          expect(res.status).to.equal(404);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

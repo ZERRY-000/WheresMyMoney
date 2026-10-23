@@ -1,0 +1,32 @@
+info:
+  name: bobUpdateAliceCategory
+  type: http
+  seq: 15
+
+http:
+  method: PUT
+  url: "{{URL}}/categories/{{aliceCategoryId}}"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Hacked by bob"
+      }
+  auth:
+    type: bearer
+    token: "{{bobToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("alice's category returns 404", function () {
+          expect(res.status).to.equal(404);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

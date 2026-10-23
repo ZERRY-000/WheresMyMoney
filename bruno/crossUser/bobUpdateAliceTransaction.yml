@@ -1,0 +1,34 @@
+info:
+  name: bobUpdateAliceTransaction
+  type: http
+  seq: 18
+
+http:
+  method: PUT
+  url: "{{URL}}/transactions/{{aliceTransactionId}}"
+  body:
+    type: json
+    data: |-
+      {
+        "type": "expense",
+        "topic": "Hacked by bob",
+        "amount": 100
+      }
+  auth:
+    type: bearer
+    token: "{{bobToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("alice's transaction returns 404", function () {
+          expect(res.status).to.equal(404);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
