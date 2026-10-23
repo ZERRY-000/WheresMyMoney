@@ -27,8 +27,14 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	// CSRF guard for the cookie: writes from other origins get 403 (login included)
 	e.Use(appmw.SameOriginWrites(corsOrigins))
 
-	e.POST("/auth/register", auth.Register)
-	e.POST("/auth/login", auth.Login)
+	// brute-force guard: register and login share one quota of 10 per minute per IP (429 past it).
+	// RealIP is the connection's RemoteAddr, so X-Forwarded-For can't fake it; behind a reverse
+	// proxy, set e.IPExtractor or every client counts as the proxy's IP.
+	authLimit := middleware.RateLimiter(middleware.NewRateLimiterMemoryStoreWithConfig(
+		middleware.RateLimiterMemoryStoreConfig{Rate: 10.0 / 60, Burst: 10}, // Rate is per second
+	))
+	e.POST("/auth/register", auth.Register, authLimit)
+	e.POST("/auth/login", auth.Login, authLimit)
 	e.POST("/auth/logout", auth.Logout)
 
 	// routes below require a valid token; the user id comes from it
