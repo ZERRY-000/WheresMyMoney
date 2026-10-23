@@ -1,0 +1,40 @@
+info:
+  name: bobListTransactions
+  type: http
+  seq: 8
+
+http:
+  method: GET
+  url: "{{URL}}/transactions?limit=200"
+  auth:
+    type: bearer
+    token: "{{bobToken}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 200 && res.body.items.length) {
+          bru.setVar("bobTransactionId", res.body.items[0].id);
+        }
+    - type: tests
+      code: |-
+        test("returns 200 OK", function () {
+          expect(res.status).to.equal(200);
+        });
+
+        test("bob's transactions fit on one page", function () {
+          expect(res.body.next_cursor).to.equal(null);
+        });
+
+        test("does not include alice's transaction", function () {
+          const ids = (Array.isArray(res.body) ? res.body : res.body.items).map(x => x.id);
+          expect(ids).to.not.include(bru.getVar("aliceTransactionId"));
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
