@@ -1,7 +1,7 @@
-<!--config {"lang": "th", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionInput"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
+<!--config {"lang": "th", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionSummary", "TransactionInput"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
   <h1><code>model/transaction.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/model/transaction.go</code> · <a href="transaction.en.html">English</a></p>
-  <p>struct ของ transaction: หนึ่งแถวในตาราง <code>transactions</code> (<code>Transaction</code>), ข้อมูลที่ user ส่งมาตอนสร้าง/แก้ (<code>TransactionInput</code>) และเงื่อนไขกับตำแหน่งของ list แบบแบ่งหน้า (<code>TransactionFilter</code>, <code>TransactionCursor</code>)
+  <p>struct ของ transaction: หนึ่งแถวในตาราง <code>transactions</code> (<code>Transaction</code>), ข้อมูลที่ user ส่งมาตอนสร้าง/แก้ (<code>TransactionInput</code>) เงื่อนไขกับตำแหน่งของ list แบบแบ่งหน้า (<code>TransactionFilter</code>, <code>TransactionCursor</code>) และยอดรวม (<code>TransactionSummary</code>)
     ใช้ร่วมกันทั้ง handler, service และ repository</p>
 
   <nav class="toc" id="top">
@@ -15,10 +15,12 @@
         <span class="desc">เงื่อนไขของ <code>GET /transactions</code>: สมุดที่เลือก, type, category, ช่วงเวลา, หน้า</span></li>
       <li><a href="#TransactionCursor"><code>type TransactionCursor struct</code></a>
         <span class="desc">ตำแหน่งของแถวสุดท้ายในหน้า หน้าถัดไปเริ่มต่อจากตรงนี้</span></li>
+      <li><a href="#TransactionSummary"><code>type TransactionSummary struct</code></a>
+        <span class="desc">ยอดรายรับ รายจ่าย คงเหลือ และจำนวนรายการ ที่ <code>GET /transactions/summary</code> ตอบกลับ</span></li>
       <li><a href="#TransactionInput"><code>type TransactionInput struct</code></a>
         <span class="desc">field ที่ user ตั้งเองได้ตอน create และ update</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
-        <span class="desc">handler สร้าง filter, repository ใช้ input และ JSON ที่ API ตอบกลับ</span></li>
+        <span class="desc">handler สร้าง filter, repository ใช้ input และ JSON ที่ API ตอบกลับ (list และ summary)</span></li>
     </ul>
   </nav>
 
@@ -51,7 +53,8 @@
   </table></div>
 
   <h2 id="TransactionFilter"><code>type TransactionFilter struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>เงื่อนไขของ list แบบแบ่งหน้า handler สร้างจาก query string ของ <code>GET /transactions</code> แล้วส่งต่อให้ service และ repository field ที่เป็นค่าว่าง (<code>nil</code>, <code>""</code>) แปลว่าไม่กรอง</p>
+  <p>เงื่อนไขของ list แบบแบ่งหน้า handler สร้างจาก query string ของ <code>GET /transactions</code> แล้วส่งต่อให้ service และ repository field ที่เป็นค่าว่าง (<code>nil</code>, <code>""</code>) แปลว่าไม่กรอง
+    <code>GET /transactions/summary</code> ก็ใช้ struct เดียวกัน แต่ตั้งแค่ 5 field แรก (<code>After</code> กับ <code>Limit</code> เป็นค่าว่าง)</p>
   {{pre:backend/internal/model/transaction.go:30-39}}
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>query param</th><th>คืออะไร</th></tr>
@@ -75,16 +78,28 @@
   </table></div>
   <div class="note">client ไม่เห็น struct นี้ตรงๆ handler แปลงเป็นข้อความ base64 (<code>next_cursor</code>) ด้วย <code>encodeCursor</code> ข้อดีของ keyset เทียบกับ offset (<code>?page=3</code>): ถ้ามีรายการใหม่เพิ่มเข้ามาระหว่างเลื่อนหน้า ก็ไม่ทำให้รายการซ้ำหรือหาย และไม่ต้องข้ามแถวทีละมากๆ ใน DB</div>
 
+  <h2 id="TransactionSummary"><code>type TransactionSummary struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ยอดรวมของรายการที่ตรงกับ <code>TransactionFilter</code> เป็น JSON ที่ <code>GET /transactions/summary</code> ตอบกลับ ทุกยอดเป็น<b>สตางค์</b> เหมือน <code>Amount</code></p>
+  {{pre:backend/internal/model/transaction.go:48-54}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON</th><th>คืออะไร</th></tr>
+    <tr><td><code>Income</code></td><td><code>income</code></td><td>ผลรวม <code>amount</code> ของรายการ <code>income</code></td></tr>
+    <tr><td><code>Expense</code></td><td><code>expense</code></td><td>ผลรวม <code>amount</code> ของรายการ <code>expense</code></td></tr>
+    <tr><td><code>Balance</code></td><td><code>balance</code></td><td><code>Income - Expense</code> คำนวณใน Go ติดลบได้ถ้าจ่ายมากกว่ารับ</td></tr>
+    <tr><td><code>Count</code></td><td><code>count</code></td><td>จำนวนรายการที่นับรวม</td></tr>
+  </table></div>
+  <div class="note">ถ้าไม่มีรายการเลย ทุก field เป็น <code>0</code> ไม่ใช่ <code>null</code> (repository ใช้ <code>COALESCE(..., 0)</code>) ถ้ากรอง <code>type=income</code> ค่า <code>expense</code> จะเป็น <code>0</code> และ <code>balance</code> เท่ากับ <code>income</code></div>
+
   <h2 id="TransactionInput"><code>type TransactionInput struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>field ที่ user ตั้งได้ handler ตรวจแล้วสร้าง struct นี้ (<code>bindTransaction</code>) ใช้ทั้งตอน create และ update ไม่มี <code>ID</code>, <code>NotebookID</code>, <code>Source</code> และเวลา เพราะ server เป็นคนกำหนดเอง</p>
-  {{pre:backend/internal/model/transaction.go:48-56}}
+  {{pre:backend/internal/model/transaction.go:56-64}}
   <div class="note">update ใช้ struct เดียวกันทั้งก้อน <code>PUT /transactions/:id</code> จึงแทนที่ทุก field ถ้าไม่ส่ง <code>detail</code> มา detail เดิมจะกลายเป็น <code>null</code></div>
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>handler สร้าง filter จาก query string (<code>handler/transaction.go</code>)</h3>
   {{pre:backend/internal/handler/transaction.go:144-158}}
   <h3>repository ใช้ input ตอน insert (<code>repository/transaction.go</code>)</h3>
-  {{pre:backend/internal/repository/transaction.go:112-122}}
+  {{pre:backend/internal/repository/transaction.go:137-147}}
   <h3>JSON ที่ <code>GET /transactions?limit=1</code> ตอบกลับ</h3>
 <pre><code>{
   "items": [
@@ -104,4 +119,11 @@
     }
   ],
   "next_cursor": "MjAyNi0xMC0yMVQxMjozMDowMCswNzowMHwwMTlhMGMzZS04ZjJhLTdiMTAtOWM0MS0zZDVlNmY3YThiOWM"
+}</code></pre>
+  <h3>JSON ที่ <code>GET /transactions/summary?type=income</code> ตอบกลับ</h3>
+<pre><code>{
+  "income": 120000300,
+  "expense": 0,
+  "balance": 120000300,
+  "count": 148
 }</code></pre>

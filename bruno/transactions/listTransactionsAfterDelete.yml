@@ -12,6 +12,15 @@ http:
 
 runtime:
   scripts:
+    - type: after-response
+      code: |-
+        // totals for the summary requests that come next
+        if (res.status === 200) {
+          const sum = (type) => res.body.items.filter((t) => t.type === type).reduce((s, t) => s + t.amount, 0);
+          bru.setVar("listIncome", sum("income"));
+          bru.setVar("listExpense", sum("expense"));
+          bru.setVar("listCount", res.body.items.length);
+        }
     - type: tests
       code: |-
         test("deleted transaction is not listed", function () {

@@ -139,11 +139,11 @@ func decodeCursor(s string) (model.TransactionCursor, error) {
 	return model.TransactionCursor{OccurredAt: t, ID: u}, nil
 }
 
-// bindTransactionFilter reads the query string of GET /transactions:
-// notebook_id (repeatable), type, category_id, from, to (RFC 3339), limit, cursor.
+// bindTransactionFilter reads the filters shared by GET /transactions and
+// GET /transactions/summary: notebook_id (repeatable), type, category_id, from, to (RFC 3339).
 func bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error) {
 	q := c.QueryParams()
-	f := model.TransactionFilter{Limit: defaultPageSize}
+	var f model.TransactionFilter
 
 	seen := map[uuid.UUID]bool{}
 	for _, s := range q["notebook_id"] {
@@ -181,6 +181,17 @@ func bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error) {
 	if f.From != nil && f.To != nil && !f.From.Before(*f.To) {
 		return f, echo.NewHTTPError(http.StatusBadRequest, "from must be before to")
 	}
+	return f, nil
+}
+
+// bindTransactionPage reads the filters plus the paging params of GET /transactions: limit, cursor.
+func bindTransactionPage(c *echo.Context) (model.TransactionFilter, error) {
+	f, err := bindTransactionFilter(c)
+	if err != nil {
+		return f, err
+	}
+	q := c.QueryParams()
+	f.Limit = defaultPageSize
 	if s := q.Get("limit"); s != "" {
 		n, err := strconv.Atoi(s)
 		if err != nil || n < 1 || n > maxPageSize {
@@ -202,7 +213,7 @@ func bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error) {
 // notebooks (all of them if none is given), newest first. Send next_cursor back as
 // ?cursor= with the same filters to get the following page.
 func (h *TransactionHandler) List(c *echo.Context) error {
-	f, err := bindTransactionFilter(c)
+	f, err := bindTransactionPage(c)
 	if err != nil {
 		return err
 	}
@@ -216,6 +227,20 @@ func (h *TransactionHandler) List(c *echo.Context) error {
 		page.NextCursor = &s
 	}
 	return c.JSON(http.StatusOK, page)
+}
+
+// Summary is GET /transactions/summary: income, expense, balance and count of the
+// transactions matching the same filters as List (limit and cursor are ignored).
+func (h *TransactionHandler) Summary(c *echo.Context) error {
+	f, err := bindTransactionFilter(c)
+	if err != nil {
+		return err
+	}
+	s, err := h.svc.Summary(c.Request().Context(), middleware.UserID(c), f)
+	if err != nil {
+		return transactionErr(err)
+	}
+	return c.JSON(http.StatusOK, s)
 }
 
 // Create is under /notebooks/:id/transactions, so :id is the notebook id.

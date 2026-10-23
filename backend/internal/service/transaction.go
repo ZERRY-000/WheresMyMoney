@@ -46,14 +46,22 @@ func (s *TransactionService) checkCategory(ctx context.Context, userID uuid.UUID
 	return nil
 }
 
-// Search returns one page of transactions and the cursor of the next page (nil on the
-// last page). It returns ErrNotebookNotFound if any selected notebook isn't the user's,
-// rather than silently leaving it out.
-func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error) {
-	for _, id := range f.NotebookIDs {
+// checkNotebooks returns ErrNotebookNotFound if any selected notebook isn't the user's,
+// rather than letting the query silently leave it out.
+func (s *TransactionService) checkNotebooks(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) error {
+	for _, id := range ids {
 		if _, err := s.notebooks.GetByID(ctx, userID, id); err != nil {
-			return nil, nil, err
+			return err
 		}
+	}
+	return nil
+}
+
+// Search returns one page of transactions and the cursor of the next page (nil on the
+// last page).
+func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error) {
+	if err := s.checkNotebooks(ctx, userID, f.NotebookIDs); err != nil {
+		return nil, nil, err
 	}
 	// fetch one extra row: if it comes back, there is a next page
 	limit := f.Limit
@@ -68,6 +76,14 @@ func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f mod
 	items = items[:limit]
 	last := items[limit-1]
 	return items, &model.TransactionCursor{OccurredAt: last.OccurredAt, ID: last.ID}, nil
+}
+
+// Summary totals the transactions matching the same filter as Search.
+func (s *TransactionService) Summary(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error) {
+	if err := s.checkNotebooks(ctx, userID, f.NotebookIDs); err != nil {
+		return model.TransactionSummary{}, err
+	}
+	return s.repo.Summary(ctx, userID, f)
 }
 func (s *TransactionService) GetByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (model.Transaction, error) {
 	return s.repo.GetByID(ctx, userID, id)

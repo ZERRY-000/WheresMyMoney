@@ -38,7 +38,8 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	categories.DELETE("/:id", cat.Delete)
 
 	transactions := e.Group("/transactions", appmw.JWT(jwtSecret))
-	transactions.GET("", tx.List) // ?notebook_id=&type=&category_id=&from=&to=&limit=&cursor=
+	transactions.GET("", tx.List)            // ?notebook_id=&type=&category_id=&from=&to=&limit=&cursor=
+	transactions.GET("/summary", tx.Summary) // same filters as above, without limit and cursor
 	transactions.GET("/:id", tx.Get)
 	transactions.PUT("/:id", tx.Update)
 	transactions.DELETE("/:id", tx.Delete)

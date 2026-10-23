@@ -1,7 +1,7 @@
-<!--config {"lang": "en", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionInput"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
+<!--config {"lang": "en", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionSummary", "TransactionInput"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
   <h1><code>model/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/model/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
-  <p>The transaction structs: one row of the <code>transactions</code> table (<code>Transaction</code>), what the user sends on create/update (<code>TransactionInput</code>), and the conditions and position of a paged list (<code>TransactionFilter</code>, <code>TransactionCursor</code>).
+  <p>The transaction structs: one row of the <code>transactions</code> table (<code>Transaction</code>), what the user sends on create/update (<code>TransactionInput</code>), the conditions and position of a paged list (<code>TransactionFilter</code>, <code>TransactionCursor</code>), and the totals (<code>TransactionSummary</code>).
     Shared by the handler, service and repository.</p>
 
   <nav class="toc" id="top">
@@ -15,10 +15,12 @@
         <span class="desc">Conditions of <code>GET /transactions</code>: selected notebooks, type, category, time range, page</span></li>
       <li><a href="#TransactionCursor"><code>type TransactionCursor struct</code></a>
         <span class="desc">Position of a page's last row; the next page starts right after it</span></li>
+      <li><a href="#TransactionSummary"><code>type TransactionSummary struct</code></a>
+        <span class="desc">Income, expense, balance and count returned by <code>GET /transactions/summary</code></span></li>
       <li><a href="#TransactionInput"><code>type TransactionInput struct</code></a>
         <span class="desc">The fields the user sets on create and update</span></li>
       <li><a href="#examples">Usage examples</a>
-        <span class="desc">The handler building a filter, the repository using an input, and the JSON the API returns</span></li>
+        <span class="desc">The handler building a filter, the repository using an input, and the JSON the API returns (list and summary)</span></li>
     </ul>
   </nav>
 
@@ -51,7 +53,8 @@
   </table></div>
 
   <h2 id="TransactionFilter"><code>type TransactionFilter struct</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The conditions of a paged list. The handler builds it from the query string of <code>GET /transactions</code> and passes it to the service and repository. Empty fields (<code>nil</code>, <code>""</code>) mean "no filter".</p>
+  <p>The conditions of a paged list. The handler builds it from the query string of <code>GET /transactions</code> and passes it to the service and repository. Empty fields (<code>nil</code>, <code>""</code>) mean "no filter".
+    <code>GET /transactions/summary</code> uses the same struct but only sets the first five fields (<code>After</code> and <code>Limit</code> stay empty).</p>
   {{pre:backend/internal/model/transaction.go:30-39}}
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>Query param</th><th>What it is</th></tr>
@@ -75,16 +78,28 @@
   </table></div>
   <div class="note">Clients never see this struct directly: the handler turns it into a base64 string (<code>next_cursor</code>) with <code>encodeCursor</code>. Keyset vs offset (<code>?page=3</code>): new entries added while paging don't cause duplicates or gaps, and the DB doesn't have to skip over many rows.</div>
 
+  <h2 id="TransactionSummary"><code>type TransactionSummary struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The totals of the transactions matching a <code>TransactionFilter</code>; the JSON returned by <code>GET /transactions/summary</code>. Every total is in <b>satang</b>, like <code>Amount</code>.</p>
+  {{pre:backend/internal/model/transaction.go:48-54}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON</th><th>What it is</th></tr>
+    <tr><td><code>Income</code></td><td><code>income</code></td><td>Sum of <code>amount</code> over <code>income</code> entries</td></tr>
+    <tr><td><code>Expense</code></td><td><code>expense</code></td><td>Sum of <code>amount</code> over <code>expense</code> entries</td></tr>
+    <tr><td><code>Balance</code></td><td><code>balance</code></td><td><code>Income - Expense</code>, worked out in Go; negative when spending more than earned</td></tr>
+    <tr><td><code>Count</code></td><td><code>count</code></td><td>Number of entries counted</td></tr>
+  </table></div>
+  <div class="note">With no matching entries every field is <code>0</code>, not <code>null</code> (the repository uses <code>COALESCE(..., 0)</code>). With <code>type=income</code>, <code>expense</code> is <code>0</code> and <code>balance</code> equals <code>income</code>.</div>
+
   <h2 id="TransactionInput"><code>type TransactionInput struct</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The fields the user can set. The handler checks the body and builds this struct (<code>bindTransaction</code>), for both create and update. It has no <code>ID</code>, <code>NotebookID</code>, <code>Source</code> or timestamps, because the server sets those.</p>
-  {{pre:backend/internal/model/transaction.go:48-56}}
+  {{pre:backend/internal/model/transaction.go:56-64}}
   <div class="note">Update uses the whole struct, so <code>PUT /transactions/:id</code> replaces every field: if <code>detail</code> isn't sent, the old detail becomes <code>null</code>.</div>
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>The handler builds a filter from the query string (<code>handler/transaction.go</code>)</h3>
   {{pre:backend/internal/handler/transaction.go:144-158}}
   <h3>The repository uses an input on insert (<code>repository/transaction.go</code>)</h3>
-  {{pre:backend/internal/repository/transaction.go:112-122}}
+  {{pre:backend/internal/repository/transaction.go:137-147}}
   <h3>JSON returned by <code>GET /transactions?limit=1</code></h3>
 <pre><code>{
   "items": [
@@ -104,4 +119,11 @@
     }
   ],
   "next_cursor": "MjAyNi0xMC0yMVQxMjozMDowMCswNzowMHwwMTlhMGMzZS04ZjJhLTdiMTAtOWM0MS0zZDVlNmY3YThiOWM"
+}</code></pre>
+  <h3>JSON returned by <code>GET /transactions/summary?type=income</code></h3>
+<pre><code>{
+  "income": 120000300,
+  "expense": 0,
+  "balance": 120000300,
+  "count": 148
 }</code></pre>

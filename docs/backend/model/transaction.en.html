@@ -91,7 +91,7 @@
 <main>
 <h1><code>model/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/model/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
-  <p>The transaction structs: one row of the <code>transactions</code> table (<code>Transaction</code>), what the user sends on create/update (<code>TransactionInput</code>), and the conditions and position of a paged list (<code>TransactionFilter</code>, <code>TransactionCursor</code>).
+  <p>The transaction structs: one row of the <code>transactions</code> table (<code>Transaction</code>), what the user sends on create/update (<code>TransactionInput</code>), the conditions and position of a paged list (<code>TransactionFilter</code>, <code>TransactionCursor</code>), and the totals (<code>TransactionSummary</code>).
     Shared by the handler, service and repository.</p>
 
   <nav class="toc" id="top">
@@ -105,10 +105,12 @@
         <span class="desc">Conditions of <code>GET /transactions</code>: selected notebooks, type, category, time range, page</span></li>
       <li><a href="#TransactionCursor"><code>type TransactionCursor struct</code></a>
         <span class="desc">Position of a page's last row; the next page starts right after it</span></li>
+      <li><a href="#TransactionSummary"><code>type TransactionSummary struct</code></a>
+        <span class="desc">Income, expense, balance and count returned by <code>GET /transactions/summary</code></span></li>
       <li><a href="#TransactionInput"><code>type TransactionInput struct</code></a>
         <span class="desc">The fields the user sets on create and update</span></li>
       <li><a href="#examples">Usage examples</a>
-        <span class="desc">The handler building a filter, the repository using an input, and the JSON the API returns</span></li>
+        <span class="desc">The handler building a filter, the repository using an input, and the JSON the API returns (list and summary)</span></li>
     </ul>
   </nav>
 
@@ -161,7 +163,8 @@ const (
   </table></div>
 
   <h2 id="TransactionFilter"><code>type TransactionFilter struct</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The conditions of a paged list. The handler builds it from the query string of <code>GET /transactions</code> and passes it to the service and repository. Empty fields (<code>nil</code>, <code>""</code>) mean "no filter".</p>
+  <p>The conditions of a paged list. The handler builds it from the query string of <code>GET /transactions</code> and passes it to the service and repository. Empty fields (<code>nil</code>, <code>""</code>) mean "no filter".
+    <code>GET /transactions/summary</code> uses the same struct but only sets the first five fields (<code>After</code> and <code>Limit</code> stay empty).</p>
   <pre><code class="go"><span class="c">// TransactionFilter selects transactions for a list page. Zero values mean "no filter".</span>
 type TransactionFilter struct {
 	NotebookIDs []uuid.UUID <span class="c">// empty: all of the user's notebooks</span>
@@ -199,6 +202,24 @@ type TransactionCursor struct {
   </table></div>
   <div class="note">Clients never see this struct directly: the handler turns it into a base64 string (<code>next_cursor</code>) with <code>encodeCursor</code>. Keyset vs offset (<code>?page=3</code>): new entries added while paging don't cause duplicates or gaps, and the DB doesn't have to skip over many rows.</div>
 
+  <h2 id="TransactionSummary"><code>type TransactionSummary struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The totals of the transactions matching a <code>TransactionFilter</code>; the JSON returned by <code>GET /transactions/summary</code>. Every total is in <b>satang</b>, like <code>Amount</code>.</p>
+  <pre><code class="go"><span class="c">// TransactionSummary is the total of the transactions matching a filter, in satang.</span>
+type TransactionSummary struct {
+	Income  int64 `json:"income"`
+	Expense int64 `json:"expense"`
+	Balance int64 `json:"balance"` <span class="c">// Income - Expense; negative when spending more than earned</span>
+	Count   int   `json:"count"`
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON</th><th>What it is</th></tr>
+    <tr><td><code>Income</code></td><td><code>income</code></td><td>Sum of <code>amount</code> over <code>income</code> entries</td></tr>
+    <tr><td><code>Expense</code></td><td><code>expense</code></td><td>Sum of <code>amount</code> over <code>expense</code> entries</td></tr>
+    <tr><td><code>Balance</code></td><td><code>balance</code></td><td><code>Income - Expense</code>, worked out in Go; negative when spending more than earned</td></tr>
+    <tr><td><code>Count</code></td><td><code>count</code></td><td>Number of entries counted</td></tr>
+  </table></div>
+  <div class="note">With no matching entries every field is <code>0</code>, not <code>null</code> (the repository uses <code>COALESCE(..., 0)</code>). With <code>type=income</code>, <code>expense</code> is <code>0</code> and <code>balance</code> equals <code>income</code>.</div>
+
   <h2 id="TransactionInput"><code>type TransactionInput struct</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The fields the user can set. The handler checks the body and builds this struct (<code>bindTransaction</code>), for both create and update. It has no <code>ID</code>, <code>NotebookID</code>, <code>Source</code> or timestamps, because the server sets those.</p>
   <pre><code class="go"><span class="c">// TransactionInput is the part of a transaction the user sets on create and update.</span>
@@ -216,7 +237,7 @@ type TransactionInput struct {
   <h3>The handler builds a filter from the query string (<code>handler/transaction.go</code>)</h3>
   <pre><code class="go">func bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error) {
 	q := c.QueryParams()
-	f := model.TransactionFilter{Limit: defaultPageSize}
+	var f model.TransactionFilter
 
 	seen := map[uuid.UUID]bool{}
 	for _, s := range q["notebook_id"] {
@@ -261,6 +282,13 @@ type TransactionInput struct {
   ],
   "next_cursor": "MjAyNi0xMC0yMVQxMjozMDowMCswNzowMHwwMTlhMGMzZS04ZjJhLTdiMTAtOWM0MS0zZDVlNmY3YThiOWM"
 }</code></pre>
+  <h3>JSON returned by <code>GET /transactions/summary?type=income</code></h3>
+<pre><code>{
+  "income": 120000300,
+  "expense": 0,
+  "balance": 120000300,
+  "count": 148
+}</code></pre>
 </main>
 <script>
 // Tiny Go highlighter: wraps tokens of every Go snippet in t-* spans.
@@ -268,7 +296,7 @@ type TransactionInput struct {
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['SourceManual','SourceImport','Transaction','TransactionFilter','TransactionCursor','TransactionInput']);
+  const DOCUMENTED = new Set(['SourceManual','SourceImport','Transaction','TransactionFilter','TransactionCursor','TransactionSummary','TransactionInput']);
   // package names used in the snippets
   const PKGS = new Set(['uuid','time','model','repository','service','handler','base64']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)
