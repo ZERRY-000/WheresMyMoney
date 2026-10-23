@@ -91,7 +91,7 @@
 <main>
 <h1><code>repository/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/repository/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
-  <p>The layer that talks to Postgres for the <code>transactions</code> table: filtered paged list, get, create, update and soft delete.
+  <p>The layer that talks to Postgres for the <code>transactions</code> table: filtered paged list, totals, get, create, update and soft delete.
     Called by <code>TransactionService</code> (and <code>cmd/seed</code>).</p>
   <div class="note">The <code>transactions</code> table has no <code>user_id</code>, so every query does <code>JOIN notebooks</code> and filters on <code>n.user_id</code> and <code>n.is_delete = FALSE</code>. A transaction in someone else's or a deleted notebook looks the same as a missing one (<code>ErrTransactionNotFound</code>). The exception is <code>Create</code>, where the service has to check the notebook first.</div>
 
@@ -106,8 +106,12 @@
         <span class="desc">The struct holding the connection pool, and its constructor</span></li>
       <li><a href="#scanTransaction"><code>scanTransaction(row pgx.Row) (model.Transaction, error)</code></a>
         <span class="desc">Reads one row into a <code>model.Transaction</code></span></li>
+      <li><a href="#transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code></a>
+        <span class="desc">Builds the <code>WHERE</code> and its parameters from the filter; shared by <code>Search</code> and <code>Summary</code></span></li>
       <li><a href="#Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code></a>
-        <span class="desc">Builds the <code>WHERE</code> from the filter, newest first, keyset paging</span></li>
+        <span class="desc">One page of matching transactions, newest first, keyset paging</span></li>
+      <li><a href="#Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code></a>
+        <span class="desc">Income, expense and count of the matching transactions in one query</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
         <span class="desc">One transaction, if it is in one of the user's notebooks</span></li>
       <li><a href="#Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code></a>
@@ -156,13 +160,13 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
 	return t, err
 }</code></pre>
 
-  <h2 id="Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Returns up to <code>f.Limit</code> of the user's transactions matching <code>f</code>, ordered <code>occurred_at DESC, id DESC</code>. Conditions not set in the filter don't appear in the SQL at all. Every value is sent as a parameter (<code>$1</code>, <code>$2</code>…), never pasted into the text, so there is no SQL injection.</p>
+  <h2 id="transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Builds the <code>WHERE</code> conditions (joined with <code>AND</code>) and the parameter values for the user's transactions matching <code>f</code>. Conditions not set in the filter don't appear in the SQL at all. Every value is sent as a parameter (<code>$1</code>, <code>$2</code>…), never pasted into the text, so there is no SQL injection.
+    <code>Search</code> and <code>Summary</code> share it, so they always filter the same way.</p>
   <div class="code">
-<div><span class="c">// Search returns up to f.Limit of the user's transactions matching f, newest first</span></div>
-<div><span class="c">// (occurred_at DESC, id DESC, so rows with the same time keep a fixed order and</span></div>
-<div><span class="c">// keyset paging with f.After never skips or repeats one).</span></div>
-<div>func (r *TransactionRepository) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error) {</div>
+<div><span class="c">// transactionWhere builds the WHERE conditions (joined with AND) and their arguments</span></div>
+<div><span class="c">// for the user's active transactions matching f. f.Limit is not used.</span></div>
+<div>func transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any) {</div>
 <div class="s1">	where := []string{"n.user_id = $1", "n.is_delete = FALSE", "t.is_delete = FALSE"}</div>
 <div class="s1">	args := []any{userID}</div>
 <div class="s2">	<span class="c">// add appends a condition whose %d placeholders get the next argument numbers</span></div>
@@ -192,47 +196,110 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
 <div class="s3">	if f.After != nil {</div>
 <div class="s3">		add("(t.occurred_at, t.id) &lt; ($%d, $%d)", f.After.OccurredAt, f.After.ID)</div>
 <div class="s3">	}</div>
-<div class="s3">	args = append(args, f.Limit)</div>
-<div></div>
-<div class="s4">	rows, err := r.db.Query(ctx,</div>
-<div class="s4">		`SELECT `+transactionColumns+` FROM transactions t JOIN notebooks n ON n.id = t.notebook_id</div>
-<div class="s4">		WHERE `+strings.Join(where, " AND ")+`</div>
-<div class="s4">		ORDER BY t.occurred_at DESC, t.id DESC</div>
-<div class="s4">		LIMIT $`+strconv.Itoa(len(args)),</div>
-<div class="s4">		args...,</div>
-<div class="s4">	)</div>
-<div class="s4">	if err != nil {</div>
-<div class="s4">		return nil, err</div>
-<div class="s4">	}</div>
-<div class="s4">	defer rows.Close()</div>
-<div class="s4"></div>
-<div class="s4">	transactions := []model.Transaction{} <span class="c">// non-nil so an empty list encodes as []</span></div>
-<div class="s4">	for rows.Next() {</div>
-<div class="s4">		t, err := scanTransaction(rows)</div>
-<div class="s4">		if err != nil {</div>
-<div class="s4">			return nil, err</div>
-<div class="s4">		}</div>
-<div class="s4">		transactions = append(transactions, t)</div>
-<div class="s4">	}</div>
-<div class="s4">	return transactions, rows.Err()</div>
+<div class="s4">	return strings.Join(where, " AND "), args</div>
 <div>}</div>
 </div>
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Conditions that are always there: the notebook is the user's (<code>$1</code>), and neither notebook nor transaction is deleted</span></li>
     <li class="s2"><span class="badge">2</span><span><code>add</code>: appends the values to <code>args</code> and puts their parameter numbers into the <code>%d</code>s, so no <code>$n</code> is counted by hand and the numbers stay consecutive whichever conditions are present</span></li>
-    <li class="s3"><span class="badge">3</span><span>Add only the conditions that are set: notebooks (<code>= ANY($n)</code> takes an array), type, category, time range, and the cursor <code>(t.occurred_at, t.id) &lt; ($n, $m)</code> (a row comparison, pair by pair). <code>Limit</code> goes last</span></li>
-    <li class="s4"><span class="badge">4</span><span>Run the query (<code>LIMIT</code> uses the last parameter number) and scan each row; the slice starts non-nil so the JSON is <code>[]</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Add only the conditions that are set: notebooks (<code>= ANY($n)</code> takes an array), type, category, time range, and the cursor <code>(t.occurred_at, t.id) &lt; ($n, $m)</code> (a row comparison, pair by pair)</span></li>
+    <li class="s4"><span class="badge">4</span><span>Return the joined conditions and <code>args</code>; the caller can append its own parameters to <code>args</code> (e.g. <code>LIMIT</code> in <code>Search</code>)</span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>
-    <tr><td><code>f</code></td><td>The filter, already checked by the handler; the service has already added 1 to <code>f.Limit</code></td></tr>
+    <tr><td><code>f</code></td><td>The filter, already checked by the handler; <code>f.Limit</code> is not used</td></tr>
     <tr><td><code>where</code></td><td>All conditions, joined with <code>" AND "</code></td></tr>
     <tr><td><code>args</code></td><td>Parameter values in order <code>$1</code>, <code>$2</code>…</td></tr>
     <tr><td><code>add</code></td><td>Closure that adds a condition with its values</td></tr>
     <tr><td><code>nums</code></td><td>Parameter numbers of the values just added, used for <code>%d</code></td></tr>
   </table></div>
+  <div class="note">The query using the result must alias the tables as <code>transactions t JOIN notebooks n</code>, because the conditions refer to <code>t.</code> and <code>n.</code>.</div>
+
+  <h2 id="Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Returns up to <code>f.Limit</code> of the user's transactions matching <code>f</code>, ordered <code>occurred_at DESC, id DESC</code>, so rows with the same time keep a fixed order and paging with <code>f.After</code> never skips or repeats one.</p>
+  <div class="code">
+<div><span class="c">// Search returns up to f.Limit of the user's transactions matching f, newest first</span></div>
+<div><span class="c">// (occurred_at DESC, id DESC, so rows with the same time keep a fixed order and</span></div>
+<div><span class="c">// keyset paging with f.After never skips or repeats one).</span></div>
+<div>func (r *TransactionRepository) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error) {</div>
+<div class="s1">	where, args := transactionWhere(userID, f)</div>
+<div class="s1">	args = append(args, f.Limit)</div>
+<div></div>
+<div class="s2">	rows, err := r.db.Query(ctx,</div>
+<div class="s2">		`SELECT `+transactionColumns+` FROM transactions t JOIN notebooks n ON n.id = t.notebook_id</div>
+<div class="s2">		WHERE `+where+`</div>
+<div class="s2">		ORDER BY t.occurred_at DESC, t.id DESC</div>
+<div class="s2">		LIMIT $`+strconv.Itoa(len(args)),</div>
+<div class="s2">		args...,</div>
+<div class="s2">	)</div>
+<div class="s3">	if err != nil {</div>
+<div class="s3">		return nil, err</div>
+<div class="s3">	}</div>
+<div class="s3">	defer rows.Close()</div>
+<div class="s3"></div>
+<div class="s3">	transactions := []model.Transaction{} <span class="c">// non-nil so an empty list encodes as []</span></div>
+<div class="s3">	for rows.Next() {</div>
+<div class="s3">		t, err := scanTransaction(rows)</div>
+<div class="s3">		if err != nil {</div>
+<div class="s3">			return nil, err</div>
+<div class="s3">		}</div>
+<div class="s3">		transactions = append(transactions, t)</div>
+<div class="s3">	}</div>
+<div class="s3">	return transactions, rows.Err()</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Take the conditions from <code>transactionWhere</code> and append <code>f.Limit</code> as the last parameter</span></li>
+    <li class="s2"><span class="badge">2</span><span>Run the query (<code>LIMIT</code> uses the last parameter number, <code>len(args)</code>)</span></li>
+    <li class="s3"><span class="badge">3</span><span>Scan each row; the slice starts non-nil so the JSON is <code>[]</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>f</code></td><td>The filter, already checked by the handler; the service has already added 1 to <code>f.Limit</code></td></tr>
+    <tr><td><code>where</code>, <code>args</code></td><td>The result of <code>transactionWhere</code></td></tr>
+    <tr><td><code>transactions</code></td><td>The rows collected so far</td></tr>
+  </table></div>
   <div class="note">The index <code>(notebook_id, occurred_at DESC, id DESC) WHERE is_delete = FALSE</code> (migration 000008) matches this query's <code>ORDER BY</code> and cursor condition.</div>
+
+  <h2 id="Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Totals the user's transactions matching <code>f</code> in one query. <code>f.After</code> and <code>f.Limit</code> are not used. No matching rows is not an error: every total is <code>0</code>.</p>
+  <div class="code">
+<div><span class="c">// Summary totals the user's transactions matching f (f.After and f.Limit are not used).</span></div>
+<div><span class="c">// SUM of a BIGINT is NUMERIC in Postgres, so it is cast back to BIGINT for int64.</span></div>
+<div>func (r *TransactionRepository) Summary(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error) {</div>
+<div class="s1">	where, args := transactionWhere(userID, f)</div>
+<div class="s1">	var s model.TransactionSummary</div>
+<div class="s2">	err := r.db.QueryRow(ctx,</div>
+<div class="s2">		`SELECT</div>
+<div class="s2">			COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'income'), 0)::bigint,</div>
+<div class="s2">			COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'expense'), 0)::bigint,</div>
+<div class="s2">			count(*)</div>
+<div class="s2">		FROM transactions t JOIN notebooks n ON n.id = t.notebook_id</div>
+<div class="s2">		WHERE `+where,</div>
+<div class="s2">		args...,</div>
+<div class="s2">	).Scan(&amp;s.Income, &amp;s.Expense, &amp;s.Count)</div>
+<div class="s3">	s.Balance = s.Income - s.Expense</div>
+<div class="s3">	return s, err</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Take the conditions from <code>transactionWhere</code> (the same ones as <code>Search</code>)</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>SUM(...) FILTER (WHERE t.type = ...)</code> splits income and expense in one query; <code>COALESCE(..., 0)</code> turns <code>NULL</code> (no rows) into <code>0</code>; <code>count(*)</code> counts the rows</span></li>
+    <li class="s3"><span class="badge">3</span><span>Work out <code>Balance = Income - Expense</code> in Go and return</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>where</code>, <code>args</code></td><td>The result of <code>transactionWhere</code></td></tr>
+    <tr><td><code>s</code></td><td>The scanned totals</td></tr>
+  </table></div>
+  <div class="table-wrap"><table>
+    <tr><th>SQL</th><th>What it does</th></tr>
+    <tr><td><code>FILTER (WHERE ...)</code></td><td>Makes the aggregate count only matching rows, instead of <code>SUM(CASE WHEN ... END)</code></td></tr>
+    <tr><td><code>::bigint</code></td><td><code>SUM</code> of a <code>BIGINT</code> is <code>NUMERIC</code> in Postgres, so it is cast back to scan into <code>int64</code></td></tr>
+  </table></div>
 
   <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Returns one transaction by <code>id</code> if it is in one of <code>userID</code>'s notebooks and neither is deleted; otherwise <code>ErrTransactionNotFound</code>.</p>
@@ -315,11 +382,11 @@ func (r *TransactionRepository) Update(ctx context.Context, userID uuid.UUID, id
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>The service calls <code>Search</code>, fetching one extra row (<code>service/transaction.go</code>)</h3>
-  <pre><code class="go">func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error) {
-	for _, id := range f.NotebookIDs {
-		if _, err := s.notebooks.GetByID(ctx, userID, id); err != nil {
-			return nil, nil, err
-		}
+  <pre><code class="go"><span class="c">// Search returns one page of transactions and the cursor of the next page (nil on the</span>
+<span class="c">// last page).</span>
+func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error) {
+	if err := s.checkNotebooks(ctx, userID, f.NotebookIDs); err != nil {
+		return nil, nil, err
 	}
 	<span class="c">// fetch one extra row: if it comes back, there is a next page</span>
 	limit := f.Limit
@@ -348,7 +415,7 @@ func (r *TransactionRepository) Update(ctx context.Context, userID uuid.UUID, id
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','Search','Create','Update','Delete']);
+  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','transactionWhere','Search','Summary','Create','Update','Delete']);
   // package names used in the snippets
   const PKGS = new Set(['context','errors','fmt','strconv','strings','uuid','pgx','pgxpool','model','repository','service']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)

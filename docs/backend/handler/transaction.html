@@ -91,12 +91,13 @@
 <main>
 <h1><code>handler/transaction.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/handler/transaction.go</code> · <a href="transaction.en.html">English</a></p>
-  <p>HTTP handler ของ transaction: อ่านและตรวจ body/query string, เรียก <code>TransactionService</code> แล้วแปลงผลเป็น JSON หรือ HTTP error รวมถึงเข้ารหัส/ถอดรหัส cursor ของการแบ่งหน้า
+  <p>HTTP handler ของ transaction: อ่านและตรวจ body/query string, เรียก <code>TransactionService</code> แล้วแปลงผลเป็น JSON หรือ HTTP error รวมถึงเข้ารหัส/ถอดรหัส cursor ของการแบ่งหน้า และยอดรวมตาม filter
     ทุก route อยู่หลัง <code>appmw.JWT</code> user id มาจาก token (<code>middleware.UserID(c)</code>)</p>
 
   <div class="table-wrap"><table>
     <tr><th>Method / path</th><th>Handler</th><th>สำเร็จ</th><th>error</th></tr>
     <tr><td><code>GET /transactions?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor=</code></td><td><a href="#List"><code>List</code></a></td><td>200 <code>{items, next_cursor}</code></td><td>400, 404</td></tr>
+    <tr><td><code>GET /transactions/summary?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="#Summary"><code>Summary</code></a></td><td>200 <code>{income, expense, balance, count}</code></td><td>400, 404</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions</code></td><td><a href="#Create"><code>Create</code></a></td><td>201 transaction</td><td>400, 404</td></tr>
     <tr><td><code>GET /transactions/:id</code></td><td><a href="#Get"><code>Get</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>PUT /transactions/:id</code></td><td><a href="#Update"><code>Update</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
@@ -125,9 +126,13 @@
       <li><a href="#decodeCursor"><code>decodeCursor(s string) (model.TransactionCursor, error)</code></a>
         <span class="desc">ข้อความจาก <code>?cursor=</code> → cursor</span></li>
       <li><a href="#bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code></a>
-        <span class="desc">อ่านและตรวจ query string ของ <code>GET /transactions</code></span></li>
+        <span class="desc">อ่านและตรวจ filter ที่ list กับ summary ใช้ร่วมกัน</span></li>
+      <li><a href="#bindTransactionPage"><code>bindTransactionPage(c *echo.Context) (model.TransactionFilter, error)</code></a>
+        <span class="desc">filter + <code>limit</code> กับ <code>cursor</code> ของ <code>GET /transactions</code></span></li>
       <li><a href="#List"><code>(h *TransactionHandler) List(c *echo.Context) error</code></a>
         <span class="desc"><code>GET /transactions</code> หนึ่งหน้า รวมหลายสมุด เรียงใหม่สุดก่อน</span></li>
+      <li><a href="#Summary"><code>(h *TransactionHandler) Summary(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /transactions/summary</code> ยอดรายรับ รายจ่าย คงเหลือ ตาม filter เดียวกับ list</span></li>
       <li><a href="#Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code></a>
         <span class="desc"><code>POST /notebooks/:id/transactions</code></span></li>
       <li><a href="#Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code></a>
@@ -137,7 +142,7 @@
       <li><a href="#Delete"><code>(h *TransactionHandler) Delete(c *echo.Context) error</code></a>
         <span class="desc"><code>DELETE /transactions/:id</code> soft delete</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
-        <span class="desc">ผูก route ใน <code>router.go</code> และเรียกจาก curl รวมถึงการเลื่อนหน้า</span></li>
+        <span class="desc">ผูก route ใน <code>router.go</code> และเรียกจาก curl รวมถึงการเลื่อนหน้าและยอดรวม</span></li>
     </ul>
   </nav>
 
@@ -157,8 +162,8 @@
     <tr><th>ชื่อ</th><th>ค่า</th><th>ใช้ที่</th></tr>
     <tr><td><code>maxTopicLen</code></td><td>100</td><td><code>bindTransaction</code></td></tr>
     <tr><td><code>maxDetailLen</code></td><td>1000</td><td><code>bindTransaction</code></td></tr>
-    <tr><td><code>defaultPageSize</code></td><td>50</td><td><code>bindTransactionFilter</code> ตอนไม่ส่ง <code>limit</code></td></tr>
-    <tr><td><code>maxPageSize</code></td><td>200</td><td><code>bindTransactionFilter</code> เกินได้ 400</td></tr>
+    <tr><td><code>defaultPageSize</code></td><td>50</td><td><code>bindTransactionPage</code> ตอนไม่ส่ง <code>limit</code></td></tr>
+    <tr><td><code>maxPageSize</code></td><td>200</td><td><code>bindTransactionPage</code> เกินได้ 400</td></tr>
   </table></div>
 
   <h2 id="TransactionHandler"><a id="NewTransactionHandler"></a><code>NewTransactionHandler(svc *service.TransactionService) *TransactionHandler</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
@@ -303,7 +308,7 @@ func encodeCursor(cur model.TransactionCursor) string {
   <div class="note">cursor แค่บอกตำแหน่ง ไม่ได้เข้ารหัสลับและไม่ได้มีลายเซ็น client แก้เองได้ แต่ไม่มีผลเสีย เพราะ query ยังกรองด้วยเจ้าของเสมอ แก้แล้วได้แค่ตำแหน่งเริ่มอื่น</div>
 
   <h2 id="decodeCursor"><code>decodeCursor(s string) (model.TransactionCursor, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>ทำกลับกับ <code>encodeCursor</code>: ถอด base64, แยกด้วย <code>|</code>, แปลงเวลาและ UUID ขั้นไหนพังก็คืน error ซึ่ง <code>bindTransactionFilter</code> แปลงเป็น <span class="err">400</span> <code>invalid cursor</code></p>
+  <p>ทำกลับกับ <code>encodeCursor</code>: ถอด base64, แยกด้วย <code>|</code>, แปลงเวลาและ UUID ขั้นไหนพังก็คืน error ซึ่ง <code>bindTransactionPage</code> แปลงเป็น <span class="err">400</span> <code>invalid cursor</code></p>
   <pre><code class="go">func decodeCursor(s string) (model.TransactionCursor, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil {
@@ -325,13 +330,13 @@ func encodeCursor(cur model.TransactionCursor) string {
 }</code></pre>
 
   <h2 id="bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>อ่าน query string ของ <code>GET /transactions</code> ทุก param ไม่บังคับ ค่าที่ผิดได้ <span class="err">400</span> พร้อมข้อความบอกว่าผิดตรงไหน</p>
+  <p>อ่าน filter จาก query string ที่ <code>GET /transactions</code> กับ <code>GET /transactions/summary</code> ใช้ร่วมกัน ได้แก่ <code>notebook_id</code>, <code>type</code>, <code>category_id</code>, <code>from</code>, <code>to</code> ทุก param ไม่บังคับ ค่าที่ผิดได้ <span class="err">400</span> พร้อมข้อความบอกว่าผิดตรงไหน ไม่ได้อ่าน <code>limit</code> และ <code>cursor</code> (ดู <code>bindTransactionPage</code>)</p>
   <div class="code">
-<div><span class="c">// bindTransactionFilter reads the query string of GET /transactions:</span></div>
-<div><span class="c">// notebook_id (repeatable), type, category_id, from, to (RFC 3339), limit, cursor.</span></div>
+<div><span class="c">// bindTransactionFilter reads the filters shared by GET /transactions and</span></div>
+<div><span class="c">// GET /transactions/summary: notebook_id (repeatable), type, category_id, from, to (RFC 3339).</span></div>
 <div>func bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error) {</div>
 <div class="s1">	q := c.QueryParams()</div>
-<div class="s1">	f := model.TransactionFilter{Limit: defaultPageSize}</div>
+<div class="s1">	var f model.TransactionFilter</div>
 <div class="s1"></div>
 <div class="s1">	seen := map[uuid.UUID]bool{}</div>
 <div class="s1">	for _, s := range q["notebook_id"] {</div>
@@ -369,20 +374,6 @@ func encodeCursor(cur model.TransactionCursor) string {
 <div class="s3">	if f.From != nil &amp;&amp; f.To != nil &amp;&amp; !f.From.Before(*f.To) {</div>
 <div class="s3">		return f, echo.NewHTTPError(http.StatusBadRequest, "from must be before to")</div>
 <div class="s3">	}</div>
-<div class="s4">	if s := q.Get("limit"); s != "" {</div>
-<div class="s4">		n, err := strconv.Atoi(s)</div>
-<div class="s4">		if err != nil || n &lt; 1 || n &gt; maxPageSize {</div>
-<div class="s4">			return f, echo.NewHTTPError(http.StatusBadRequest, "limit must be between 1 and 200")</div>
-<div class="s4">		}</div>
-<div class="s4">		f.Limit = n</div>
-<div class="s4">	}</div>
-<div class="s4">	if s := q.Get("cursor"); s != "" {</div>
-<div class="s4">		cur, err := decodeCursor(s)</div>
-<div class="s4">		if err != nil {</div>
-<div class="s4">			return f, echo.NewHTTPError(http.StatusBadRequest, "invalid cursor")</div>
-<div class="s4">		}</div>
-<div class="s4">		f.After = &amp;cur</div>
-<div class="s4">	}</div>
 <div class="s4">	return f, nil</div>
 <div>}</div>
 </div>
@@ -391,16 +382,57 @@ func encodeCursor(cur model.TransactionCursor) string {
     <li class="s1"><span class="badge">1</span><span><code>notebook_id</code> ใส่ซ้ำได้ อ่านด้วย <code>q["notebook_id"]</code> (ได้ทุกค่า) ไม่ใช่ UUID → <span class="err">400</span> <code>invalid notebook id</code> ส่ง id เดิมซ้ำนับครั้งเดียว</span></li>
     <li class="s2"><span class="badge">2</span><span><code>type</code> ไม่ใช่ income/expense → <span class="err">400</span> และ <code>category_id</code> ไม่ใช่ UUID → <span class="err">400</span></span></li>
     <li class="s3"><span class="badge">3</span><span><code>from</code> / <code>to</code> ต้องเป็น RFC 3339 มีเวลาและ timezone เช่น <code>2026-01-01T00:00:00+07:00</code> → ผิด <span class="err">400</span> ถ้าส่งทั้งคู่ <code>from</code> ต้องก่อน <code>to</code> → ไม่งั้น <span class="err">400</span> <code>from must be before to</code></span></li>
-    <li class="s4"><span class="badge">4</span><span><code>limit</code> 1–200 → นอกช่วง <span class="err">400</span> และ <code>cursor</code> ถอดไม่ได้ → <span class="err">400</span> <code>invalid cursor</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>คืน filter ที่ <code>After</code> กับ <code>Limit</code> ยังเป็นค่าว่าง</span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
     <tr><td><code>q</code></td><td>query string ทั้งหมด (<code>url.Values</code>)</td></tr>
-    <tr><td><code>f</code></td><td>filter ที่กำลังสร้าง เริ่มด้วย <code>Limit: defaultPageSize</code></td></tr>
+    <tr><td><code>f</code></td><td>filter ที่กำลังสร้าง เริ่มจากค่าว่าง (ไม่กรอง)</td></tr>
     <tr><td><code>seen</code></td><td>สมุดที่ใส่ไปแล้ว กันซ้ำ</td></tr>
     <tr><td><code>dst</code></td><td>pointer ไปที่ <code>f.From</code> หรือ <code>f.To</code> ให้ loop เดียวใช้ได้ทั้งสองตัว</td></tr>
   </table></div>
   <div class="note">ใน URL เครื่องหมาย <code>+</code> ของ timezone (<code>+07:00</code>) จะถูกอ่านเป็นช่องว่าง ต้องส่งเป็น <code>%2B07:00</code> หรือใช้ <code>Z</code> (UTC) แทน</div>
+
+  <h2 id="bindTransactionPage"><code>bindTransactionPage(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ใช้กับ <code>GET /transactions</code> อย่างเดียว: อ่าน filter ด้วย <code>bindTransactionFilter</code> แล้วอ่าน param ของการแบ่งหน้าเพิ่ม</p>
+  <div class="code">
+<div><span class="c">// bindTransactionPage reads the filters plus the paging params of GET /transactions: limit, cursor.</span></div>
+<div>func bindTransactionPage(c *echo.Context) (model.TransactionFilter, error) {</div>
+<div class="s1">	f, err := bindTransactionFilter(c)</div>
+<div class="s1">	if err != nil {</div>
+<div class="s1">		return f, err</div>
+<div class="s1">	}</div>
+<div class="s2">	q := c.QueryParams()</div>
+<div class="s2">	f.Limit = defaultPageSize</div>
+<div class="s2">	if s := q.Get("limit"); s != "" {</div>
+<div class="s2">		n, err := strconv.Atoi(s)</div>
+<div class="s2">		if err != nil || n &lt; 1 || n &gt; maxPageSize {</div>
+<div class="s2">			return f, echo.NewHTTPError(http.StatusBadRequest, "limit must be between 1 and 200")</div>
+<div class="s2">		}</div>
+<div class="s2">		f.Limit = n</div>
+<div class="s2">	}</div>
+<div class="s3">	if s := q.Get("cursor"); s != "" {</div>
+<div class="s3">		cur, err := decodeCursor(s)</div>
+<div class="s3">		if err != nil {</div>
+<div class="s3">			return f, echo.NewHTTPError(http.StatusBadRequest, "invalid cursor")</div>
+<div class="s3">		}</div>
+<div class="s3">		f.After = &amp;cur</div>
+<div class="s3">	}</div>
+<div>	return f, nil</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>อ่าน filter ด้วย <code>bindTransactionFilter</code> → <span class="err">400</span></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>limit</code> ไม่ส่งได้ <code>defaultPageSize</code> (50) ต้องอยู่ใน 1–200 → นอกช่วง <span class="err">400</span> <code>limit must be between 1 and 200</code></span></li>
+    <li class="s3"><span class="badge">3</span><span><code>cursor</code> (ถ้าส่งมา) ถอดด้วย <code>decodeCursor</code> ไม่ได้ → <span class="err">400</span> <code>invalid cursor</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>f</code></td><td>filter จาก <code>bindTransactionFilter</code> แล้วเติม <code>Limit</code> และ <code>After</code></td></tr>
+    <tr><td><code>n</code></td><td>ค่า <code>limit</code> ที่แปลงเป็นตัวเลขแล้ว</td></tr>
+    <tr><td><code>cur</code></td><td>cursor ที่ถอดแล้ว</td></tr>
+  </table></div>
 
   <h2 id="List"><code>(h *TransactionHandler) List(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>GET /transactions</code> คืนหนึ่งหน้าจากสมุดที่เลือก (ไม่เลือก = ทุกสมุด) เรียงใหม่สุดก่อน หน้าถัดไปให้ส่ง <code>next_cursor</code> กลับมาเป็น <code>?cursor=</code> <b>พร้อม filter ชุดเดิม</b></p>
@@ -409,7 +441,7 @@ func encodeCursor(cur model.TransactionCursor) string {
 <div><span class="c">// notebooks (all of them if none is given), newest first. Send next_cursor back as</span></div>
 <div><span class="c">// ?cursor= with the same filters to get the following page.</span></div>
 <div>func (h *TransactionHandler) List(c *echo.Context) error {</div>
-<div class="s1">	f, err := bindTransactionFilter(c)</div>
+<div class="s1">	f, err := bindTransactionPage(c)</div>
 <div class="s1">	if err != nil {</div>
 <div class="s1">		return err</div>
 <div class="s1">	}</div>
@@ -427,12 +459,37 @@ func encodeCursor(cur model.TransactionCursor) string {
 </div>
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span>อ่าน filter → <span class="err">400</span></span></li>
+    <li class="s1"><span class="badge">1</span><span>อ่าน filter และการแบ่งหน้าด้วย <code>bindTransactionPage</code> → <span class="err">400</span></span></li>
     <li class="s2"><span class="badge">2</span><span><code>svc.Search</code> → สมุดที่เลือกไม่ใช่ของ user <span class="err">404</span> <code>notebook not found</code></span></li>
     <li class="s3"><span class="badge">3</span><span>มีหน้าถัดไป → แปลง cursor เป็นข้อความด้วย <code>encodeCursor</code></span></li>
     <li class="s4"><span class="badge">4</span><span>ตอบ <code>200</code> <code>{"items": [...], "next_cursor": ...}</code></span></li>
   </ol>
   <div class="note">ถ้าเปลี่ยน filter ระหว่างเลื่อนหน้า cursor ยังใช้ได้ แต่จะได้ "หน้าถัดไปของ filter ใหม่" นับจากตำแหน่งเดิม เวลาเปลี่ยน filter ให้เริ่มใหม่โดยไม่ส่ง cursor</div>
+
+  <h2 id="Summary"><code>(h *TransactionHandler) Summary(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>GET /transactions/summary</code> คืนยอดรายรับ รายจ่าย คงเหลือ และจำนวนรายการ ของรายการที่ตรงกับ filter ชุดเดียวกับ <code>List</code> ยอดเป็นสตางค์ ใช้แสดงตัวเลขสรุปของสมุดหรือช่วงเวลาที่เลือก โดยไม่ต้องดึงทุกหน้ามาบวกเอง</p>
+  <div class="code">
+<div><span class="c">// Summary is GET /transactions/summary: income, expense, balance and count of the</span></div>
+<div><span class="c">// transactions matching the same filters as List (limit and cursor are ignored).</span></div>
+<div>func (h *TransactionHandler) Summary(c *echo.Context) error {</div>
+<div class="s1">	f, err := bindTransactionFilter(c)</div>
+<div class="s1">	if err != nil {</div>
+<div class="s1">		return err</div>
+<div class="s1">	}</div>
+<div class="s2">	s, err := h.svc.Summary(c.Request().Context(), middleware.UserID(c), f)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return transactionErr(err)</div>
+<div class="s2">	}</div>
+<div class="s3">	return c.JSON(http.StatusOK, s)</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>อ่าน filter ด้วย <code>bindTransactionFilter</code> → <span class="err">400</span></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>svc.Summary</code> → สมุดที่เลือกไม่ใช่ของ user <span class="err">404</span> <code>notebook not found</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>ตอบ <code>200</code> <code>{"income": ..., "expense": ..., "balance": ..., "count": ...}</code></span></li>
+  </ol>
+  <div class="note">ไม่ได้อ่าน <code>limit</code> กับ <code>cursor</code> ถ้าส่งมาก็ไม่สนใจ (ไม่ได้ตอบ 400) และนับทุกรายการที่ตรง filter ไม่ใช่แค่หน้าเดียว</div>
 
   <h2 id="Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>POST /notebooks/:id/transactions</code> <code>:id</code> คือ id ของสมุด</p>
@@ -512,7 +569,8 @@ func encodeCursor(cur model.TransactionCursor) string {
   <h3>ผูก route (<code>router/router.go</code>)</h3>
   <pre><code class="go">	notebooks.POST("/:id/transactions", tx.Create)</code></pre>
   <pre><code class="go">	transactions := e.Group("/transactions", appmw.JWT(jwtSecret))
-	transactions.GET("", tx.List) <span class="c">// ?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor=</span>
+	transactions.GET("", tx.List)            <span class="c">// ?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor=</span>
+	transactions.GET("/summary", tx.Summary) <span class="c">// same filters as above, without limit and cursor</span>
 	transactions.GET("/:id", tx.Get)
 	transactions.PUT("/:id", tx.Update)
 	transactions.DELETE("/:id", tx.Delete)</code></pre>
@@ -525,6 +583,10 @@ func encodeCursor(cur model.TransactionCursor) string {
 curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00&amp;limit=20&amp;cursor=MjAyNi0wMS0yOF..." \
   -H "Authorization: Bearer $TOKEN"
 # → ... until "next_cursor": null</code></pre>
+  <h3>ยอดรวมของเดือนมกราคมจากสองสมุดเดิม (filter เดียวกัน ไม่มี limit กับ cursor)</h3>
+<pre><code>curl "localhost:1323/transactions/summary?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \
+  -H "Authorization: Bearer $TOKEN"
+# → {"income": 4500000, "expense": 2873400, "balance": 1626600, "count": 96}</code></pre>
 </main>
 <script>
 // Tiny Go highlighter: wraps tokens of every Go snippet in t-* spans.
@@ -532,7 +594,7 @@ curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['maxTopicLen','maxDetailLen','defaultPageSize','maxPageSize','TransactionHandler','NewTransactionHandler','transactionRequest','bindTransaction','transactionID','transactionErr','transactionPage','encodeCursor','decodeCursor','bindTransactionFilter']);
+  const DOCUMENTED = new Set(['maxTopicLen','maxDetailLen','defaultPageSize','maxPageSize','TransactionHandler','NewTransactionHandler','transactionRequest','bindTransaction','transactionID','transactionErr','transactionPage','encodeCursor','decodeCursor','bindTransactionFilter','bindTransactionPage']);
   // package names used in the snippets
   const PKGS = new Set(['base64','errors','http','strconv','strings','time','utf8','uuid','echo','middleware','model','repository','service','handler','appmw']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)

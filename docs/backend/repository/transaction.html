@@ -91,7 +91,7 @@
 <main>
 <h1><code>repository/transaction.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/repository/transaction.go</code> · <a href="transaction.en.html">English</a></p>
-  <p>ชั้นที่คุยกับ Postgres ของตาราง <code>transactions</code>: list แบบกรองและแบ่งหน้า, get, create, update และ soft delete
+  <p>ชั้นที่คุยกับ Postgres ของตาราง <code>transactions</code>: list แบบกรองและแบ่งหน้า, ยอดรวม, get, create, update และ soft delete
     ถูกเรียกจาก <code>TransactionService</code> (และ <code>cmd/seed</code>)</p>
   <div class="note">ตาราง <code>transactions</code> ไม่มี <code>user_id</code> ทุก query จึง <code>JOIN notebooks</code> แล้วกรองด้วย <code>n.user_id</code> กับ <code>n.is_delete = FALSE</code> transaction ในสมุดของคนอื่นหรือสมุดที่ถูกลบจึงดูเหมือนไม่มีอยู่ (ได้ <code>ErrTransactionNotFound</code>) ยกเว้น <code>Create</code> ที่ service ต้องเช็คสมุดก่อนเรียก</div>
 
@@ -106,8 +106,12 @@
         <span class="desc">struct ที่ถือ connection pool และตัวสร้าง</span></li>
       <li><a href="#scanTransaction"><code>scanTransaction(row pgx.Row) (model.Transaction, error)</code></a>
         <span class="desc">อ่านหนึ่งแถวเป็น <code>model.Transaction</code></span></li>
+      <li><a href="#transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code></a>
+        <span class="desc">ประกอบ <code>WHERE</code> กับ parameter ตาม filter ใช้ร่วมกันระหว่าง <code>Search</code> และ <code>Summary</code></span></li>
       <li><a href="#Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code></a>
-        <span class="desc">ประกอบ <code>WHERE</code> ตาม filter เรียงใหม่สุดก่อน แบ่งหน้าแบบ keyset</span></li>
+        <span class="desc">หนึ่งหน้าของรายการที่ตรงกับ filter เรียงใหม่สุดก่อน แบ่งหน้าแบบ keyset</span></li>
+      <li><a href="#Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code></a>
+        <span class="desc">ยอดรายรับ รายจ่าย และจำนวนรายการที่ตรงกับ filter ใน query เดียว</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
         <span class="desc">transaction เดียว ถ้าอยู่ในสมุดของ user</span></li>
       <li><a href="#Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code></a>
@@ -156,13 +160,13 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
 	return t, err
 }</code></pre>
 
-  <h2 id="Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>คืน transaction ของ user ที่ตรงกับ <code>f</code> ไม่เกิน <code>f.Limit</code> แถว เรียง <code>occurred_at DESC, id DESC</code> เงื่อนไขที่ไม่ได้ตั้งไว้ใน filter จะไม่อยู่ใน SQL เลย ค่าทุกตัวส่งเป็น parameter (<code>$1</code>, <code>$2</code>…) ไม่ต่อเป็นข้อความ จึงไม่มี SQL injection</p>
+  <h2 id="transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ประกอบเงื่อนไข <code>WHERE</code> (ต่อกันด้วย <code>AND</code>) กับค่าของ parameter สำหรับรายการของ user ที่ตรงกับ <code>f</code> เงื่อนไขที่ไม่ได้ตั้งไว้ใน filter จะไม่อยู่ใน SQL เลย ค่าทุกตัวส่งเป็น parameter (<code>$1</code>, <code>$2</code>…) ไม่ต่อเป็นข้อความ จึงไม่มี SQL injection
+    <code>Search</code> กับ <code>Summary</code> ใช้ฟังก์ชันนี้ร่วมกัน สองตัวนี้จึงกรองเหมือนกันเสมอ</p>
   <div class="code">
-<div><span class="c">// Search returns up to f.Limit of the user's transactions matching f, newest first</span></div>
-<div><span class="c">// (occurred_at DESC, id DESC, so rows with the same time keep a fixed order and</span></div>
-<div><span class="c">// keyset paging with f.After never skips or repeats one).</span></div>
-<div>func (r *TransactionRepository) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error) {</div>
+<div><span class="c">// transactionWhere builds the WHERE conditions (joined with AND) and their arguments</span></div>
+<div><span class="c">// for the user's active transactions matching f. f.Limit is not used.</span></div>
+<div>func transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any) {</div>
 <div class="s1">	where := []string{"n.user_id = $1", "n.is_delete = FALSE", "t.is_delete = FALSE"}</div>
 <div class="s1">	args := []any{userID}</div>
 <div class="s2">	<span class="c">// add appends a condition whose %d placeholders get the next argument numbers</span></div>
@@ -192,47 +196,110 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
 <div class="s3">	if f.After != nil {</div>
 <div class="s3">		add("(t.occurred_at, t.id) &lt; ($%d, $%d)", f.After.OccurredAt, f.After.ID)</div>
 <div class="s3">	}</div>
-<div class="s3">	args = append(args, f.Limit)</div>
-<div></div>
-<div class="s4">	rows, err := r.db.Query(ctx,</div>
-<div class="s4">		`SELECT `+transactionColumns+` FROM transactions t JOIN notebooks n ON n.id = t.notebook_id</div>
-<div class="s4">		WHERE `+strings.Join(where, " AND ")+`</div>
-<div class="s4">		ORDER BY t.occurred_at DESC, t.id DESC</div>
-<div class="s4">		LIMIT $`+strconv.Itoa(len(args)),</div>
-<div class="s4">		args...,</div>
-<div class="s4">	)</div>
-<div class="s4">	if err != nil {</div>
-<div class="s4">		return nil, err</div>
-<div class="s4">	}</div>
-<div class="s4">	defer rows.Close()</div>
-<div class="s4"></div>
-<div class="s4">	transactions := []model.Transaction{} <span class="c">// non-nil so an empty list encodes as []</span></div>
-<div class="s4">	for rows.Next() {</div>
-<div class="s4">		t, err := scanTransaction(rows)</div>
-<div class="s4">		if err != nil {</div>
-<div class="s4">			return nil, err</div>
-<div class="s4">		}</div>
-<div class="s4">		transactions = append(transactions, t)</div>
-<div class="s4">	}</div>
-<div class="s4">	return transactions, rows.Err()</div>
+<div class="s4">	return strings.Join(where, " AND "), args</div>
 <div>}</div>
 </div>
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>เงื่อนไขที่มีเสมอ: สมุดเป็นของ user (<code>$1</code>), สมุดและรายการยังไม่ถูกลบ</span></li>
     <li class="s2"><span class="badge">2</span><span><code>add</code>: เพิ่มค่าเข้า <code>args</code> แล้วแทนเลข parameter ลงใน <code>%d</code> ทำให้ไม่ต้องนับเลข <code>$n</code> เอง ถึงเงื่อนไขจะมีหรือไม่มีก็ได้เลขต่อเนื่องเสมอ</span></li>
-    <li class="s3"><span class="badge">3</span><span>เพิ่มเงื่อนไขเฉพาะที่ตั้งไว้: สมุด (<code>= ANY($n)</code> รับเป็น array), type, category, ช่วงเวลา และ cursor <code>(t.occurred_at, t.id) &lt; ($n, $m)</code> (เทียบทีละคู่แบบ row comparison) สุดท้ายต่อ <code>Limit</code> เป็นค่าสุดท้าย</span></li>
-    <li class="s4"><span class="badge">4</span><span>รัน query (<code>LIMIT</code> ใช้เลข parameter สุดท้าย) แล้ว scan ทีละแถว slice เริ่มแบบ non-nil ให้ JSON เป็น <code>[]</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>เพิ่มเงื่อนไขเฉพาะที่ตั้งไว้: สมุด (<code>= ANY($n)</code> รับเป็น array), type, category, ช่วงเวลา และ cursor <code>(t.occurred_at, t.id) &lt; ($n, $m)</code> (เทียบทีละคู่แบบ row comparison)</span></li>
+    <li class="s4"><span class="badge">4</span><span>คืนเงื่อนไขที่ต่อกันแล้วกับ <code>args</code> caller จะต่อ parameter ของตัวเองท้าย <code>args</code> ได้อีก (เช่น <code>LIMIT</code> ใน <code>Search</code>)</span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
-    <tr><td><code>f</code></td><td>filter ที่ handler ตรวจแล้ว ส่วน <code>f.Limit</code> service บวกไปแล้ว 1</td></tr>
+    <tr><td><code>f</code></td><td>filter ที่ handler ตรวจแล้ว ไม่ได้ใช้ <code>f.Limit</code></td></tr>
     <tr><td><code>where</code></td><td>เงื่อนไขทั้งหมด เอามาต่อกันด้วย <code>" AND "</code></td></tr>
     <tr><td><code>args</code></td><td>ค่าของ parameter ตามลำดับ <code>$1</code>, <code>$2</code>…</td></tr>
     <tr><td><code>add</code></td><td>closure ที่เพิ่มเงื่อนไขพร้อมค่า</td></tr>
     <tr><td><code>nums</code></td><td>เลข parameter ของค่าที่เพิ่งเพิ่ม ใช้แทน <code>%d</code></td></tr>
   </table></div>
+  <div class="note">query ที่ใช้ผลนี้ต้องตั้ง alias เป็น <code>transactions t JOIN notebooks n</code> เพราะเงื่อนไขอ้างถึง <code>t.</code> และ <code>n.</code></div>
+
+  <h2 id="Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืน transaction ของ user ที่ตรงกับ <code>f</code> ไม่เกิน <code>f.Limit</code> แถว เรียง <code>occurred_at DESC, id DESC</code> แถวที่เวลาเท่ากันจึงมีลำดับตายตัว และการแบ่งหน้าด้วย <code>f.After</code> จะไม่ข้ามหรือซ้ำแถว</p>
+  <div class="code">
+<div><span class="c">// Search returns up to f.Limit of the user's transactions matching f, newest first</span></div>
+<div><span class="c">// (occurred_at DESC, id DESC, so rows with the same time keep a fixed order and</span></div>
+<div><span class="c">// keyset paging with f.After never skips or repeats one).</span></div>
+<div>func (r *TransactionRepository) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error) {</div>
+<div class="s1">	where, args := transactionWhere(userID, f)</div>
+<div class="s1">	args = append(args, f.Limit)</div>
+<div></div>
+<div class="s2">	rows, err := r.db.Query(ctx,</div>
+<div class="s2">		`SELECT `+transactionColumns+` FROM transactions t JOIN notebooks n ON n.id = t.notebook_id</div>
+<div class="s2">		WHERE `+where+`</div>
+<div class="s2">		ORDER BY t.occurred_at DESC, t.id DESC</div>
+<div class="s2">		LIMIT $`+strconv.Itoa(len(args)),</div>
+<div class="s2">		args...,</div>
+<div class="s2">	)</div>
+<div class="s3">	if err != nil {</div>
+<div class="s3">		return nil, err</div>
+<div class="s3">	}</div>
+<div class="s3">	defer rows.Close()</div>
+<div class="s3"></div>
+<div class="s3">	transactions := []model.Transaction{} <span class="c">// non-nil so an empty list encodes as []</span></div>
+<div class="s3">	for rows.Next() {</div>
+<div class="s3">		t, err := scanTransaction(rows)</div>
+<div class="s3">		if err != nil {</div>
+<div class="s3">			return nil, err</div>
+<div class="s3">		}</div>
+<div class="s3">		transactions = append(transactions, t)</div>
+<div class="s3">	}</div>
+<div class="s3">	return transactions, rows.Err()</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>เอาเงื่อนไขจาก <code>transactionWhere</code> แล้วต่อ <code>f.Limit</code> เป็น parameter ตัวสุดท้าย</span></li>
+    <li class="s2"><span class="badge">2</span><span>รัน query (<code>LIMIT</code> ใช้เลข parameter สุดท้าย คือ <code>len(args)</code>)</span></li>
+    <li class="s3"><span class="badge">3</span><span>scan ทีละแถว slice เริ่มแบบ non-nil ให้ JSON เป็น <code>[]</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>f</code></td><td>filter ที่ handler ตรวจแล้ว ส่วน <code>f.Limit</code> service บวกไปแล้ว 1</td></tr>
+    <tr><td><code>where</code>, <code>args</code></td><td>ผลของ <code>transactionWhere</code></td></tr>
+    <tr><td><code>transactions</code></td><td>ผลลัพธ์ที่สะสมทีละแถว</td></tr>
+  </table></div>
   <div class="note">index <code>(notebook_id, occurred_at DESC, id DESC) WHERE is_delete = FALSE</code> (migration 000008) เรียงลำดับตรงกับ <code>ORDER BY</code> และเงื่อนไข cursor ของ query นี้</div>
+
+  <h2 id="Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>รวมยอดรายการของ user ที่ตรงกับ <code>f</code> ใน query เดียว ไม่ได้ใช้ <code>f.After</code> และ <code>f.Limit</code> ไม่มีรายการเลยก็ไม่ error ได้ทุกยอดเป็น <code>0</code></p>
+  <div class="code">
+<div><span class="c">// Summary totals the user's transactions matching f (f.After and f.Limit are not used).</span></div>
+<div><span class="c">// SUM of a BIGINT is NUMERIC in Postgres, so it is cast back to BIGINT for int64.</span></div>
+<div>func (r *TransactionRepository) Summary(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error) {</div>
+<div class="s1">	where, args := transactionWhere(userID, f)</div>
+<div class="s1">	var s model.TransactionSummary</div>
+<div class="s2">	err := r.db.QueryRow(ctx,</div>
+<div class="s2">		`SELECT</div>
+<div class="s2">			COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'income'), 0)::bigint,</div>
+<div class="s2">			COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'expense'), 0)::bigint,</div>
+<div class="s2">			count(*)</div>
+<div class="s2">		FROM transactions t JOIN notebooks n ON n.id = t.notebook_id</div>
+<div class="s2">		WHERE `+where,</div>
+<div class="s2">		args...,</div>
+<div class="s2">	).Scan(&amp;s.Income, &amp;s.Expense, &amp;s.Count)</div>
+<div class="s3">	s.Balance = s.Income - s.Expense</div>
+<div class="s3">	return s, err</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>เอาเงื่อนไขจาก <code>transactionWhere</code> (ชุดเดียวกับ <code>Search</code>)</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>SUM(...) FILTER (WHERE t.type = ...)</code> แยกยอดรายรับกับรายจ่ายใน query เดียว <code>COALESCE(..., 0)</code> เปลี่ยน <code>NULL</code> (ไม่มีแถว) เป็น <code>0</code> แล้วนับจำนวนด้วย <code>count(*)</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>คำนวณ <code>Balance = Income - Expense</code> ใน Go แล้วคืนผล</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>where</code>, <code>args</code></td><td>ผลของ <code>transactionWhere</code></td></tr>
+    <tr><td><code>s</code></td><td>ยอดรวมที่ scan ได้</td></tr>
+  </table></div>
+  <div class="table-wrap"><table>
+    <tr><th>SQL</th><th>ทำอะไร</th></tr>
+    <tr><td><code>FILTER (WHERE ...)</code></td><td>ให้ aggregate นับเฉพาะแถวที่ตรงเงื่อนไข แทนการเขียน <code>SUM(CASE WHEN ... END)</code></td></tr>
+    <tr><td><code>::bigint</code></td><td><code>SUM</code> ของ <code>BIGINT</code> ใน Postgres ได้ผลเป็น <code>NUMERIC</code> จึงต้อง cast กลับเพื่อ scan ลง <code>int64</code></td></tr>
+  </table></div>
 
   <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>คืน transaction เดียวตาม <code>id</code> ถ้าอยู่ในสมุดของ <code>userID</code> และทั้งสมุดและรายการยังไม่ถูกลบ ไม่งั้นได้ <code>ErrTransactionNotFound</code></p>
@@ -315,11 +382,11 @@ func (r *TransactionRepository) Update(ctx context.Context, userID uuid.UUID, id
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>service เรียก <code>Search</code> แบบดึงเกิน 1 แถว (<code>service/transaction.go</code>)</h3>
-  <pre><code class="go">func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error) {
-	for _, id := range f.NotebookIDs {
-		if _, err := s.notebooks.GetByID(ctx, userID, id); err != nil {
-			return nil, nil, err
-		}
+  <pre><code class="go"><span class="c">// Search returns one page of transactions and the cursor of the next page (nil on the</span>
+<span class="c">// last page).</span>
+func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error) {
+	if err := s.checkNotebooks(ctx, userID, f.NotebookIDs); err != nil {
+		return nil, nil, err
 	}
 	<span class="c">// fetch one extra row: if it comes back, there is a next page</span>
 	limit := f.Limit
@@ -348,7 +415,7 @@ func (r *TransactionRepository) Update(ctx context.Context, userID uuid.UUID, id
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','Search','Create','Update','Delete']);
+  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','transactionWhere','Search','Summary','Create','Update','Delete']);
   // package names used in the snippets
   const PKGS = new Set(['context','errors','fmt','strconv','strings','uuid','pgx','pgxpool','model','repository','service']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)

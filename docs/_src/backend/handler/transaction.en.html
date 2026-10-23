@@ -1,12 +1,13 @@
-<!--config {"lang": "en", "title": "handler/transaction.go", "documented": ["maxTopicLen", "maxDetailLen", "defaultPageSize", "maxPageSize", "TransactionHandler", "NewTransactionHandler", "transactionRequest", "bindTransaction", "transactionID", "transactionErr", "transactionPage", "encodeCursor", "decodeCursor", "bindTransactionFilter"], "pkgs": ["base64", "errors", "http", "strconv", "strings", "time", "utf8", "uuid", "echo", "middleware", "model", "repository", "service", "handler", "appmw"]} -->
+<!--config {"lang": "en", "title": "handler/transaction.go", "documented": ["maxTopicLen", "maxDetailLen", "defaultPageSize", "maxPageSize", "TransactionHandler", "NewTransactionHandler", "transactionRequest", "bindTransaction", "transactionID", "transactionErr", "transactionPage", "encodeCursor", "decodeCursor", "bindTransactionFilter", "bindTransactionPage"], "pkgs": ["base64", "errors", "http", "strconv", "strings", "time", "utf8", "uuid", "echo", "middleware", "model", "repository", "service", "handler", "appmw"]} -->
   <h1><code>handler/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/handler/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
-  <p>HTTP handlers for transactions: read and check the body/query string, call <code>TransactionService</code>, and turn the result into JSON or an HTTP error. Also encodes and decodes the paging cursor.
+  <p>HTTP handlers for transactions: read and check the body/query string, call <code>TransactionService</code>, and turn the result into JSON or an HTTP error. Also encodes and decodes the paging cursor, and returns totals for a filter.
     Every route is behind <code>appmw.JWT</code>; the user id comes from the token (<code>middleware.UserID(c)</code>).</p>
 
   <div class="table-wrap"><table>
     <tr><th>Method / path</th><th>Handler</th><th>Success</th><th>Errors</th></tr>
     <tr><td><code>GET /transactions?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor=</code></td><td><a href="#List"><code>List</code></a></td><td>200 <code>{items, next_cursor}</code></td><td>400, 404</td></tr>
+    <tr><td><code>GET /transactions/summary?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="#Summary"><code>Summary</code></a></td><td>200 <code>{income, expense, balance, count}</code></td><td>400, 404</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions</code></td><td><a href="#Create"><code>Create</code></a></td><td>201 transaction</td><td>400, 404</td></tr>
     <tr><td><code>GET /transactions/:id</code></td><td><a href="#Get"><code>Get</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>PUT /transactions/:id</code></td><td><a href="#Update"><code>Update</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
@@ -35,9 +36,13 @@
       <li><a href="#decodeCursor"><code>decodeCursor(s string) (model.TransactionCursor, error)</code></a>
         <span class="desc">The <code>?cursor=</code> string → a cursor</span></li>
       <li><a href="#bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code></a>
-        <span class="desc">Reads and checks the query string of <code>GET /transactions</code></span></li>
+        <span class="desc">Reads and checks the filters shared by list and summary</span></li>
+      <li><a href="#bindTransactionPage"><code>bindTransactionPage(c *echo.Context) (model.TransactionFilter, error)</code></a>
+        <span class="desc">The filters + <code>limit</code> and <code>cursor</code> of <code>GET /transactions</code></span></li>
       <li><a href="#List"><code>(h *TransactionHandler) List(c *echo.Context) error</code></a>
         <span class="desc"><code>GET /transactions</code>: one page across notebooks, newest first</span></li>
+      <li><a href="#Summary"><code>(h *TransactionHandler) Summary(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /transactions/summary</code>: income, expense and balance for the same filters as list</span></li>
       <li><a href="#Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code></a>
         <span class="desc"><code>POST /notebooks/:id/transactions</code></span></li>
       <li><a href="#Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code></a>
@@ -47,7 +52,7 @@
       <li><a href="#Delete"><code>(h *TransactionHandler) Delete(c *echo.Context) error</code></a>
         <span class="desc"><code>DELETE /transactions/:id</code>, soft delete</span></li>
       <li><a href="#examples">Usage examples</a>
-        <span class="desc">Routes in <code>router.go</code>, and calling with curl including paging</span></li>
+        <span class="desc">Routes in <code>router.go</code>, and calling with curl including paging and totals</span></li>
     </ul>
   </nav>
 
@@ -59,7 +64,7 @@
     <tr><th>Name</th><th>Value</th><th>Used in</th></tr>
     <tr><td><code>maxTopicLen</code></td><td>100</td><td><code>bindTransaction</code></td></tr>
     <tr><td><code>maxDetailLen</code></td><td>1000</td><td><code>bindTransaction</code></td></tr>
-    <tr><td><code>defaultPageSize</code></td><td>50</td><td><code>bindTransactionFilter</code> when <code>limit</code> isn't sent</td></tr>
+    <tr><td><code>defaultPageSize</code></td><td>50</td><td><code>bindTransactionPage</code> when <code>limit</code> isn't sent</td></tr>
     <tr><td><code>maxPageSize</code></td><td>200</td><td><code>bindTransactionFilter</code>; above it gives 400</td></tr>
   </table></div>
 
@@ -123,43 +128,70 @@
   <div class="note">The cursor only marks a position; it is neither encrypted nor signed. A client can edit it, but that does no harm: the query still filters by owner, so an edited cursor only changes where the page starts.</div>
 
   <h2 id="decodeCursor"><code>decodeCursor(s string) (model.TransactionCursor, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The reverse of <code>encodeCursor</code>: decode base64, split on <code>|</code>, parse the time and the UUID. Any failing step returns an error, which <code>bindTransactionFilter</code> turns into <span class="err">400</span> <code>invalid cursor</code>.</p>
+  <p>The reverse of <code>encodeCursor</code>: decode base64, split on <code>|</code>, parse the time and the UUID. Any failing step returns an error, which <code>bindTransactionPage</code> turns into <span class="err">400</span> <code>invalid cursor</code>.</p>
   {{pre:backend/internal/handler/transaction.go:122-140}}
 
   <h2 id="bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Reads the query string of <code>GET /transactions</code>. Every param is optional; a bad value gives <span class="err">400</span> with a message saying what is wrong.</p>
-  {{code:backend/internal/handler/transaction.go:142-199:s1=145-158,s2=159-171,s3=172-183,s4=184-198}}
+  <p>Reads the filters shared by <code>GET /transactions</code> and <code>GET /transactions/summary</code> from the query string: <code>notebook_id</code>, <code>type</code>, <code>category_id</code>, <code>from</code>, <code>to</code>. Every param is optional; a bad value gives <span class="err">400</span> with a message saying what is wrong. It doesn't read <code>limit</code> or <code>cursor</code> (see <code>bindTransactionPage</code>).</p>
+  {{code:backend/internal/handler/transaction.go:142-185:s1=145-158,s2=159-171,s3=172-183,s4=184-184}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span><code>notebook_id</code> is repeatable, read with <code>q["notebook_id"]</code> (all values); not a UUID → <span class="err">400</span> <code>invalid notebook id</code>; the same id twice counts once</span></li>
     <li class="s2"><span class="badge">2</span><span><code>type</code> not income/expense → <span class="err">400</span>; <code>category_id</code> not a UUID → <span class="err">400</span></span></li>
     <li class="s3"><span class="badge">3</span><span><code>from</code> / <code>to</code> must be RFC 3339 with time and timezone, e.g. <code>2026-01-01T00:00:00+07:00</code> → otherwise <span class="err">400</span>; with both, <code>from</code> must be before <code>to</code> → otherwise <span class="err">400</span> <code>from must be before to</code></span></li>
-    <li class="s4"><span class="badge">4</span><span><code>limit</code> 1–200 → outside: <span class="err">400</span>; a <code>cursor</code> that can't be decoded → <span class="err">400</span> <code>invalid cursor</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>Return the filter, with <code>After</code> and <code>Limit</code> still empty</span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>
     <tr><td><code>q</code></td><td>The whole query string (<code>url.Values</code>)</td></tr>
-    <tr><td><code>f</code></td><td>The filter being built, starting with <code>Limit: defaultPageSize</code></td></tr>
+    <tr><td><code>f</code></td><td>The filter being built, starting empty (no filter)</td></tr>
     <tr><td><code>seen</code></td><td>Notebooks already added, to drop duplicates</td></tr>
     <tr><td><code>dst</code></td><td>Pointer to <code>f.From</code> or <code>f.To</code>, so one loop handles both</td></tr>
   </table></div>
   <div class="note">In a URL, the <code>+</code> of a timezone (<code>+07:00</code>) is read as a space. Send it as <code>%2B07:00</code>, or use <code>Z</code> (UTC).</div>
 
-  <h2 id="List"><code>(h *TransactionHandler) List(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p><code>GET /transactions</code> returns one page from the selected notebooks (none selected = all), newest first. For the next page, send <code>next_cursor</code> back as <code>?cursor=</code> <b>with the same filters</b>.</p>
-  {{code:backend/internal/handler/transaction.go:201-219:s1=205-208,s2=209-212,s3=213-217,s4=218-218}}
+  <h2 id="bindTransactionPage"><code>bindTransactionPage(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Only for <code>GET /transactions</code>: reads the filters with <code>bindTransactionFilter</code>, then the paging params.</p>
+  {{code:backend/internal/handler/transaction.go:187-210:s1=189-192,s2=193-201,s3=202-208}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span>Read the filter → <span class="err">400</span></span></li>
+    <li class="s1"><span class="badge">1</span><span>Read the filters with <code>bindTransactionFilter</code> → <span class="err">400</span></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>limit</code> defaults to <code>defaultPageSize</code> (50) and must be 1–200 → outside: <span class="err">400</span> <code>limit must be between 1 and 200</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>A <code>cursor</code> (if sent) that <code>decodeCursor</code> can't decode → <span class="err">400</span> <code>invalid cursor</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>f</code></td><td>The filter from <code>bindTransactionFilter</code>, with <code>Limit</code> and <code>After</code> filled in</td></tr>
+    <tr><td><code>n</code></td><td>The <code>limit</code> value as a number</td></tr>
+    <tr><td><code>cur</code></td><td>The decoded cursor</td></tr>
+  </table></div>
+
+  <h2 id="List"><code>(h *TransactionHandler) List(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p><code>GET /transactions</code> returns one page from the selected notebooks (none selected = all), newest first. For the next page, send <code>next_cursor</code> back as <code>?cursor=</code> <b>with the same filters</b>.</p>
+  {{code:backend/internal/handler/transaction.go:212-230:s1=216-219,s2=220-223,s3=224-228,s4=229-229}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Read the filters and paging with <code>bindTransactionPage</code> → <span class="err">400</span></span></li>
     <li class="s2"><span class="badge">2</span><span><code>svc.Search</code> → a selected notebook isn't the user's: <span class="err">404</span> <code>notebook not found</code></span></li>
     <li class="s3"><span class="badge">3</span><span>If there is a next page, turn the cursor into a string with <code>encodeCursor</code></span></li>
     <li class="s4"><span class="badge">4</span><span>Answer <code>200</code> <code>{"items": [...], "next_cursor": ...}</code></span></li>
   </ol>
   <div class="note">Changing the filters mid-way still accepts the cursor, but returns "the next page of the new filters" from the old position. When the filters change, start over without a cursor.</div>
 
+  <h2 id="Summary"><code>(h *TransactionHandler) Summary(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p><code>GET /transactions/summary</code> returns income, expense, balance and count of the transactions matching the same filters as <code>List</code>, in satang. Used to show the totals of the selected notebooks or time range without fetching and adding up every page.</p>
+  {{code:backend/internal/handler/transaction.go:232-244:s1=235-238,s2=239-242,s3=243-243}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Read the filters with <code>bindTransactionFilter</code> → <span class="err">400</span></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>svc.Summary</code> → a selected notebook isn't the user's: <span class="err">404</span> <code>notebook not found</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Answer <code>200</code> <code>{"income": ..., "expense": ..., "balance": ..., "count": ...}</code></span></li>
+  </ol>
+  <div class="note"><code>limit</code> and <code>cursor</code> are not read; if sent they are ignored (no 400), and every matching transaction is counted, not just one page.</div>
+
   <h2 id="Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>POST /notebooks/:id/transactions</code>; <code>:id</code> is the notebook id.</p>
-  {{code:backend/internal/handler/transaction.go:221-237:s1=224-227,s2=228-231,s3=232-235,s4=236-236}}
+  {{code:backend/internal/handler/transaction.go:246-262:s1=249-252,s2=253-256,s3=257-260,s4=261-261}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Parse the notebook id with <code>notebookID</code> (from <code>handler/notebook.go</code>) → <span class="err">400</span></span></li>
@@ -170,20 +202,20 @@
 
   <h2 id="Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>GET /transactions/:id</code>. Bad id: <span class="err">400</span>; missing or someone else's: <span class="err">404</span>.</p>
-  {{pre:backend/internal/handler/transaction.go:239-249}}
+  {{pre:backend/internal/handler/transaction.go:264-274}}
 
   <h2 id="Update"><code>(h *TransactionHandler) Update(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>PUT /transactions/:id</code> replaces every field, so send them all (a field left out, like <code>detail</code>, becomes <code>null</code>). A transaction can't move to another notebook.</p>
-  {{pre:backend/internal/handler/transaction.go:251-265}}
+  {{pre:backend/internal/handler/transaction.go:276-290}}
 
   <h2 id="Delete"><code>(h *TransactionHandler) Delete(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>DELETE /transactions/:id</code>, soft delete. Answers <code>204 No Content</code>; deleting again gives <span class="err">404</span>.</p>
-  {{pre:backend/internal/handler/transaction.go:267-276}}
+  {{pre:backend/internal/handler/transaction.go:292-301}}
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>Attach the routes (<code>router/router.go</code>)</h3>
   {{pre:backend/internal/router/router.go:31-31}}
-  {{pre:backend/internal/router/router.go:40-44}}
+  {{pre:backend/internal/router/router.go:40-45}}
   <h3>Call from a client: two notebooks, January expenses, then the next page</h3>
 <pre><code>curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00&amp;limit=20" \
   -H "Authorization: Bearer $TOKEN"
@@ -193,3 +225,7 @@
 curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00&amp;limit=20&amp;cursor=MjAyNi0wMS0yOF..." \
   -H "Authorization: Bearer $TOKEN"
 # → ... until "next_cursor": null</code></pre>
+  <h3>January totals for the same two notebooks (same filters, no limit or cursor)</h3>
+<pre><code>curl "localhost:1323/transactions/summary?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \
+  -H "Authorization: Bearer $TOKEN"
+# → {"income": 4500000, "expense": 2873400, "balance": 1626600, "count": 96}</code></pre>
