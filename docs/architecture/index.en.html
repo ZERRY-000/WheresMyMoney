@@ -147,7 +147,7 @@
   <div class="table-wrap"><table>
     <tr><th>Layer</th><th>Does</th><th>Does not</th></tr>
     <tr><td class="nw"><code>router</code></td><td>Maps paths to handlers, groups routes and puts the JWT middleware on a whole group</td><td>Contain logic</td></tr>
-    <tr><td class="nw"><code>middleware</code></td><td><code>RequestLogger</code>, <code>Recover</code>, <code>CORS</code>, <code>SameOriginWrites</code> (every route, before JWT, so a preflight never gets 401; POST/PUT/DELETE from another origin get 403) · <code>JWT</code> verifies the token from <code>Authorization: Bearer</code>, or from the <code>token</code> cookie when there is no header, and stores the user id in the context; handlers read it with <code>middleware.UserID(c)</code></td><td></td></tr>
+    <tr><td class="nw"><code>middleware</code></td><td><code>RequestLogger</code>, <code>Recover</code>, <code>BodyLimit</code> (64 KB), <code>CORS</code>, <code>SameOriginWrites</code> (every route, before JWT, so a preflight never gets 401; POST/PUT/DELETE from another origin get 403) · <code>JWT</code> verifies the token from <code>Authorization: Bearer</code>, or from the <code>token</code> cookie when there is no header, asks the DB that the user isn't deleted (<code>UserService.IsActive</code>), and stores the user id in the context; handlers read it with <code>middleware.UserID(c)</code> · <code>RateLimiter</code> on <code>/auth/register</code> and <code>/auth/login</code> only</td><td></td></tr>
     <tr><td class="nw"><code>handler</code></td><td>Binds JSON / query, validates (lengths, type, amount &gt; 0, RFC 3339…), turns errors into HTTP codes (e.g. <code>transactionErr</code>)</td><td>Write SQL</td></tr>
     <tr><td class="nw"><code>service</code></td><td>Business rules: hashing and checking passwords, issuing the JWT, checking that the notebook and category belong to the user, category type must match the transaction, fetching one extra row to know if there is a next page</td><td>Know about HTTP</td></tr>
     <tr><td class="nw"><code>repository</code></td><td>SQL through pgx. Every query is scoped to the user and filters <code>is_delete = FALSE</code>; transactions belong to a user through <code>JOIN notebooks</code> · turns <code>pgx.ErrNoRows</code> into <code>ErrXxxNotFound</code></td><td>Hold business rules</td></tr>
@@ -172,7 +172,7 @@
     <figcaption>diagrams/request-flow.drawio</figcaption>
   </figure>
   <ol>
-    <li><b>Middleware</b>: sent from another origin → <code>403</code> · no token (neither cookie nor header), or a wrong / expired one → <code>401</code></li>
+    <li><b>Middleware</b>: body over 64 KB → <code>413</code> · sent from another origin → <code>403</code> · no token (neither cookie nor header), a wrong / expired one, or a deleted user → <code>401</code></li>
     <li><b>Handler</b>: <code>:id</code> is not a UUID, body is not JSON, <code>type</code> is not income / expense, topic empty or over 100 characters, detail over 1000, amount ≤ 0 → <code>400</code></li>
     <li><b>Service</b>: notebook missing, deleted or someone else's → <code>404</code> (all three look the same) · category not the user's, or type mismatch → <code>400</code></li>
     <li><b>Repository</b>: makes a UUID v7 in Go, then <code>INSERT … RETURNING</code> → <code>201</code> with the transaction JSON</li>
@@ -236,7 +236,7 @@
     <tr><td><code>limit</code>, <code>cursor</code></td><td>List only · limit 1–200 (default 50) · send <code>next_cursor</code> back as <code>?cursor=</code> with the same filters</td></tr>
   </table></div>
   <h3>Error codes</h3>
-  <p><code>400</code> bad input · <code>401</code> missing / wrong / expired token, or failed login · <code>404</code> missing, deleted, or <b>someone else's</b> · <code>409</code> email or category name taken · <code>500</code> anything else</p>
+  <p><code>400</code> bad input · <code>401</code> missing / wrong / expired token, deleted user, or failed login · <code>404</code> missing, deleted, or <b>someone else's</b> · <code>409</code> email or category name taken · <code>413</code> body over 64 KB · <code>429</code> too many register / login attempts · <code>500</code> anything else</p>
 
   <!-- ===== Security ===== -->
   <h2 id="security">Security <a class="top" href="#top">↑ Contents</a></h2>
@@ -257,15 +257,16 @@
         <li><b>CORS whitelist</b> from <code>CORS_ORIGINS</code> (never <code>*</code>) · only GET/POST/PUT/DELETE and the <code>Authorization</code>, <code>Content-Type</code> headers · credentials allowed, so the cookie is sent · tested in <code>router_test.go</code> and <code>bruno/cors/</code></li>
         <li><b>Token in an httpOnly cookie</b>: JS can't read it, so an XSS bug can't steal the token for use elsewhere · <code>Secure</code> · <code>SameSite=Strict</code></li>
         <li><b>Two CSRF layers</b>: <code>SameSite=Strict</code> keeps other sites from sending the cookie, and <code>SameOriginWrites</code> returns <code>403</code> for POST/PUT/DELETE whose <code>Origin</code> isn't in <code>CORS_ORIGINS</code> (login included)</li>
+        <li><b>Rate limit</b> on <code>/auth/register</code> + <code>/auth/login</code>: one shared quota of 10 per minute per IP, <code>429</code> past it · the IP is <code>RemoteAddr</code>, so <code>X-Forwarded-For</code> can't fake it · tested in <code>router_test.go</code></li>
+        <li><b>64 KB body limit</b> (<code>413</code> past it) and server timeouts: ReadHeader 5s, Read 10s, Write 30s, Idle 60s (stops slowloris)</li>
+        <li><b>A deleted account's token stops working at once</b>: the JWT middleware checks <code>users.is_delete</code> on every request (one primary-key <code>EXISTS</code> query) · tested in <code>auth_test.go</code> and <code>bruno/users/getMeAfterDelete</code></li>
       </ul>
     </div>
     <div>
       <h3>Missing</h3>
       <ul class="todo-list">
-        <li><b>Rate limit</b> on <code>/auth/login</code> and <code>/auth/register</code>: unlimited brute force today</li>
-        <li><b>Body limit and server timeouts</b> (Read / Write / Idle): not set</li>
-        <li>After an account is deleted, <b>its token still works for up to 24 hours</b>: the middleware doesn't check <code>users.is_delete</code>, and notebooks / categories only filter by <code>user_id</code></li>
-        <li><b>Logout doesn't revoke the token</b>: it only removes the browser's cookie; a token leaked before that still works until it expires (same fix as above: revocation)</li>
+        <li><b>Logout doesn't revoke the token</b>: it only removes the browser's cookie; a token leaked before that still works until it expires (needs revocation, e.g. a token version stored in <code>users</code>)</li>
+        <li><b>The rate limit lives in memory</b> of one process, so several instances each get their own quota · behind a reverse proxy, set <code>e.IPExtractor</code> or everyone counts as the proxy's IP</li>
         <li><b>Frontend and API must be same-site</b> when deployed (e.g. <code>app.x.com</code> + <code>api.x.com</code>) because of <code>SameSite=Strict</code></li>
         <li>For deployment: HTTPS, a long random secret, a real DB password instead of <code>postgres/postgres</code>, don't expose port 5432</li>
       </ul>
@@ -309,7 +310,6 @@
   <h2 id="next">Next steps <a class="top" href="#top">↑ Contents</a></h2>
   <ol>
     <li><b>Frontend</b>: login, checkbox notebook picker, endless list (uses <code>next_cursor</code>) · every request uses <code>credentials: "include"</code>, no token handling in JS · if the dev server isn't on <code>:5173</code>, change <code>CORS_ORIGINS</code></li>
-    <li><b>Security hardening</b>: auth rate limit, body limit, timeouts, check for deleted users</li>
     <li><b>Google auth</b></li>
     <li><b>Unit tests</b> for handlers / services: refactor services to take interfaces first, then test DB failures → <code>500</code></li>
     <li><b>Import from files</b> (images, PDF, Excel) with an LLM extracting the data → <code>source = 'import'</code></li>

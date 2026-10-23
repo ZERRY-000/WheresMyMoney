@@ -1,0 +1,28 @@
+info:
+  name: getMeAfterDelete
+  type: http
+  seq: 6
+
+http:
+  method: GET
+  url: "{{URL}}/users/me"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        // the token from login is still signed and unexpired; only its user is gone
+        test("a deleted user's token gets 401", function () {
+          expect(res.status).to.equal(401);
+          expect(res.body.message).to.equal("user no longer exists");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

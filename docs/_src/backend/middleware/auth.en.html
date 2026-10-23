@@ -1,0 +1,119 @@
+<!--config {"lang": "en", "title": "middleware/auth.go", "documented": ["userIDKey", "TokenCookie", "tokenFrom", "UserChecker", "JWT", "UserID"], "pkgs": ["context", "http", "strings", "jwt", "uuid", "echo", "middleware", "appmw", "router"]} -->
+  <h1><code>middleware/auth.go</code></h1>
+  <p class="sub">File: <code>backend/internal/middleware/auth.go</code> · <a href="auth.html">ภาษาไทย</a></p>
+  <p>Verifies the JWT before routes that need a login, checks that the token's user hasn't been deleted, and stores the user id for handlers.
+    Used on the <code>/users/me</code>, <code>/notebooks</code>, <code>/categories</code> and <code>/transactions</code> groups in <code>router/router.go</code>.</p>
+
+  <nav class="toc" id="top">
+    <strong>Contents</strong>
+    <ul>
+      <li><a href="#userIDKey"><code>const userIDKey = "userID"</code> · <code>const TokenCookie = "token"</code></a>
+        <span class="desc">the context key of the user id, and the name of the cookie login sets for the browser</span></li>
+      <li><a href="#tokenFrom"><code>tokenFrom(c *echo.Context) (string, bool)</code></a>
+        <span class="desc">takes the token from <code>Authorization: Bearer</code>, or from the cookie when there is no header</span></li>
+      <li><a href="#UserChecker"><code>type UserChecker interface</code></a>
+        <span class="desc">what <code>JWT</code> asks whether the user still exists (that's <code>service.UserService</code>)</span></li>
+      <li><a href="#JWT"><code>JWT(secret string, users UserChecker) echo.MiddlewareFunc</code></a>
+        <span class="desc">middleware that checks the token and the user; on success stores the user id in the context, otherwise 401</span></li>
+      <li><a href="#UserID"><code>UserID(c *echo.Context) uuid.UUID</code></a>
+        <span class="desc">reads the user id stored by <code>JWT</code>, in handlers of routes behind <code>JWT</code></span></li>
+      <li><a href="#examples">Usage examples</a>
+        <span class="desc">attaching to route groups, passing <code>UserService</code> in, reading the user id in a handler, calling with curl</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="userIDKey">Constants <a id="TokenCookie"></a><a class="top" href="#top">↑ Contents</a></h2>
+{{legend}}
+{{pre:backend/internal/middleware/auth.go:13-16}}
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>userIDKey</code></td><td>the key (<code>"userID"</code>) the user id is stored under in <code>echo.Context</code>; links <code>JWT</code> (writes) and <code>UserID</code> (reads)</td></tr>
+    <tr><td><code>TokenCookie</code></td><td>the cookie name (<code>"token"</code>) that the login handler sets and logout clears; exported so <code>handler/auth.go</code> uses the same name</td></tr>
+  </table></div>
+
+  <h2 id="tokenFrom"><code>tokenFrom(c *echo.Context) (string, bool)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Returns the request's token and <code>true</code> if one was found. An <code>Authorization</code> header always wins (Bruno, curl) and must be <code>Bearer &lt;token&gt;</code>;
+    only without it is the <code>token</code> cookie read (the browser).</p>
+{{code:backend/internal/middleware/auth.go:18-30:s1=21-24,s2=25-29}}
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Header present: strip <code>"Bearer "</code>; without the prefix or with an empty token, return <code>false</code> (the cookie isn't tried)</span></li>
+    <li class="s2"><span class="badge">2</span><span>No header: read the <code>TokenCookie</code> cookie; missing or empty returns <code>false</code></span></li>
+  </ol>
+  <div class="note">The header always wins, so a malformed header isn't rescued by a good cookie (tested in <code>auth_test.go</code>).</div>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>c</code></td><td>the current request's context</td></tr>
+    <tr><td><code>header</code></td><td>the value of the <code>Authorization</code> header</td></tr>
+    <tr><td><code>tokenStr</code></td><td>the token with <code>"Bearer "</code> removed</td></tr>
+    <tr><td><code>ok</code></td><td><code>true</code> if the header starts with <code>"Bearer "</code></td></tr>
+    <tr><td><code>cookie</code></td><td>the <code>token</code> cookie sent by the browser</td></tr>
+  </table></div>
+
+  <h2 id="UserChecker"><code>type UserChecker interface</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>What <code>JWT</code> needs to check that the token's user still exists. At runtime it's <code>service.UserService</code>, which calls <code>UserRepository.IsActive</code>
+    (<code>SELECT EXISTS … WHERE id = $1 AND is_delete = FALSE</code>). An interface keeps the middleware from importing service, and lets tests pass a fake.</p>
+{{pre:backend/internal/middleware/auth.go:32-35}}
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>IsActive</code></td><td>returns <code>true</code> if the user exists and isn't deleted · returns an error if the DB fails</td></tr>
+  </table></div>
+
+  <h2 id="JWT"><code>JWT(secret string, users UserChecker) echo.MiddlewareFunc</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Builds a middleware that verifies the token (header or cookie) and asks the DB whether the user still exists.
+    On success it stores the user id in the context and moves on to the handler; otherwise it answers <code>401</code> right away.</p>
+{{code:backend/internal/middleware/auth.go:37-75:s1=43-46,s2=48-57,s3=59-70,s4=71-72}}
+  <p>Three nested functions: the outer one takes <code>secret</code> and <code>users</code> once when routes are set up, the middle one takes <code>next</code> when Echo builds the middleware chain, and the innermost one runs on every request.</p>
+
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Find the token with <code>tokenFrom</code>; none → <span class="err">401</span> <code>missing or malformed token</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>Check the signature with the secret, accept HS256 only, and require an unexpired <code>exp</code> → otherwise <span class="err">401</span> <code>invalid or expired token</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Parse <code>sub</code> as a UUID → fails <span class="err">401</span> <code>invalid token subject</code> · then ask <code>users.IsActive</code> → DB error <span class="err">500</span> · deleted user <span class="err">401</span> <code>user no longer exists</code></span></li>
+    <li class="s4"><span class="badge">4</span><span><code>c.Set(userIDKey, id)</code>, then call <code>next(c)</code></span></li>
+  </ol>
+  <div class="note">A signed token stays valid for 24 hours even after its user deletes the account, so step 3 asks the DB on every request (one primary-key query); a deleted user's token stops working at once.</div>
+
+  <h3>Variables inside</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>secret</code></td><td>the JWT secret from config (<code>cfg.JWTSecret</code>), the same one login signs with</td></tr>
+    <tr><td><code>users</code></td><td>the user checker (<code>UserService</code>), passed in by <code>router.NewServer</code></td></tr>
+    <tr><td><code>key</code></td><td><code>secret</code> as <code>[]byte</code>, converted once when the middleware is built instead of on every request</td></tr>
+    <tr><td><code>next</code></td><td>the next handler in the chain; called only when every step passes</td></tr>
+    <tr><td><code>c</code></td><td>the current request's context</td></tr>
+    <tr><td><code>tokenStr</code>, <code>ok</code></td><td>the token from <code>tokenFrom</code> and whether one was found</td></tr>
+    <tr><td><code>claims</code></td><td>the token's data (<code>sub</code>, <code>exp</code>, …) that <code>ParseWithClaims</code> fills in</td></tr>
+    <tr><td><code>id</code></td><td>the user id (UUID) from <code>claims.Subject</code></td></tr>
+    <tr><td><code>active</code></td><td>the result of <code>users.IsActive</code>: <code>false</code> if the user is gone or deleted</td></tr>
+  </table></div>
+
+  <h3>Options passed to <code>jwt.ParseWithClaims</code></h3>
+  <div class="table-wrap"><table>
+    <tr><th>Option</th><th>What it does</th></tr>
+    <tr><td><code>func(*jwt.Token) (any, error) { return key, nil }</code></td><td>tells the library to check the signature with <code>key</code></td></tr>
+    <tr><td><code>jwt.WithValidMethods([...HS256])</code></td><td>accepts HS256 only, so a token can't switch to another alg (e.g. <code>none</code>)</td></tr>
+    <tr><td><code>jwt.WithExpirationRequired()</code></td><td>a token without <code>exp</code> fails, so no token is valid forever</td></tr>
+  </table></div>
+
+  <h2 id="UserID"><code>UserID(c *echo.Context) uuid.UUID</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Reads the user id that <code>JWT</code> stored in the context; handlers call it as <code>middleware.UserID(c)</code>.</p>
+{{pre:backend/internal/middleware/auth.go:77-81}}
+  <div class="note">If nothing is stored (the route isn't behind <code>JWT</code>) it returns <code>uuid.Nil</code> instead of panicking, so only use it on routes behind <code>JWT</code>.</div>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>c</code></td><td>the current request's context</td></tr>
+    <tr><td><code>id</code></td><td><code>c.Get(userIDKey)</code> as a <code>uuid.UUID</code>; <code>uuid.Nil</code> if the assertion fails</td></tr>
+  </table></div>
+
+  <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
+  <h3>Build once and attach to every route group (<code>router/router.go</code>)</h3>
+{{pre:backend/internal/router/router.go:44-46}}
+  <h3>Pass <code>UserService</code> as the <code>UserChecker</code> (<code>cmd/api/main.go</code>)</h3>
+{{pre:backend/cmd/api/main.go:48-48}}
+  <h3>Read the user id in a handler (<code>handler/notebook.go</code>)</h3>
+{{pre:backend/internal/handler/notebook.go:62-68}}
+  <h3>Calling from a client</h3>
+<pre><code>curl localhost:1323/notebooks -H "Authorization: Bearer $TOKEN"
+
+# browser: no header needed, the token cookie goes along
+fetch("http://localhost:1323/notebooks", { credentials: "include" })</code></pre>

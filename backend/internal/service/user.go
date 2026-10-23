@@ -22,6 +22,10 @@ func (s *UserService) GetByID(ctx context.Context, id uuid.UUID) (model.User, er
 	return s.repo.GetByID(ctx, id)
 }
 
+func (s *UserService) IsActive(ctx context.Context, id uuid.UUID) (bool, error) {
+	return s.repo.IsActive(ctx, id)
+}
+
 func (s *UserService) GetByEmail(ctx context.Context, email string) (model.User, error) {
 	return s.repo.GetByEmail(ctx, email)
 }

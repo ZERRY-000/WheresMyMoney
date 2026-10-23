@@ -37,6 +37,16 @@ func (r *UserRepository) GetByID(ctx context.Context, id uuid.UUID) (model.User,
 	return u, err
 }
 
+// IsActive reports whether the user exists and isn't deleted; the JWT middleware calls it
+// on every request, so a deleted user's token stops working at once.
+func (r *UserRepository) IsActive(ctx context.Context, id uuid.UUID) (bool, error) {
+	var active bool
+	err := r.db.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND is_delete = FALSE)`, id,
+	).Scan(&active)
+	return active, err
+}
+
 // GetByEmail also loads PasswordHash, for login.
 func (r *UserRepository) GetByEmail(ctx context.Context, email string) (model.User, error) {
 	var u model.User

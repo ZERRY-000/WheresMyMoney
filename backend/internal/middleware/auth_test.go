@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -32,6 +34,16 @@ func makeTokenWithSubject(t *testing.T, secret, subject string) string {
 	})
 }
 
+// fakeUsers stands in for UserService: active and err are what IsActive returns.
+type fakeUsers struct {
+	active bool
+	err    error
+}
+
+func (f fakeUsers) IsActive(context.Context, uuid.UUID) (bool, error) {
+	return f.active, f.err
+}
+
 func signToken(t *testing.T, secret string, claims jwt.RegisteredClaims) string {
 	t.Helper()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -47,23 +59,29 @@ func TestJWT(t *testing.T) {
 
 	validToken := makeToken(t, secret, time.Now().Add(time.Hour))
 
+	activeUser := fakeUsers{active: true}
+
 	testCases := []struct {
 		name     string
 		header   string
-		cookie   string // value of the token cookie; empty = no cookie
+		cookie   string    // value of the token cookie; empty = no cookie
+		users    fakeUsers // zero value = deleted user; only reached by a valid token
 		wantPass bool
 	}{
-		{"valid token", "Bearer " + validToken, "", true},
-		{"no header", "", "", false},
-		{"missing Bearer prefix", validToken, "", false},
-		{"expired", "Bearer " + makeToken(t, secret, time.Now().Add(-time.Hour)), "", false},
-		{"non-UUID subject", "Bearer " + makeTokenWithSubject(t, secret, "42"), "", false},
-		{"wrong secret", "Bearer " + makeToken(t, "other", time.Now().Add(time.Hour)), "", false},
-		{"valid cookie, no header", "", validToken, true},
-		{"expired cookie", "", makeToken(t, secret, time.Now().Add(-time.Hour)), false},
-		{"garbage cookie", "", "not-a-jwt", false},
+		{"valid token", "Bearer " + validToken, "", activeUser, true},
+		{"no header", "", "", activeUser, false},
+		{"missing Bearer prefix", validToken, "", activeUser, false},
+		{"expired", "Bearer " + makeToken(t, secret, time.Now().Add(-time.Hour)), "", activeUser, false},
+		{"non-UUID subject", "Bearer " + makeTokenWithSubject(t, secret, "42"), "", activeUser, false},
+		{"wrong secret", "Bearer " + makeToken(t, "other", time.Now().Add(time.Hour)), "", activeUser, false},
+		{"valid cookie, no header", "", validToken, activeUser, true},
+		{"expired cookie", "", makeToken(t, secret, time.Now().Add(-time.Hour)), activeUser, false},
+		{"garbage cookie", "", "not-a-jwt", activeUser, false},
 		// the header wins, so a bad header isn't rescued by a good cookie
-		{"bad header with valid cookie", "Token " + validToken, validToken, false},
+		{"bad header with valid cookie", "Token " + validToken, validToken, activeUser, false},
+		// the token is still signed and unexpired, but its user was deleted
+		{"deleted user", "Bearer " + validToken, "", fakeUsers{}, false},
+		{"db error", "Bearer " + validToken, "", fakeUsers{err: errors.New("db down")}, false},
 	}
 
 	for _, testCase := range testCases {
@@ -78,7 +96,7 @@ func TestJWT(t *testing.T) {
 
 			handlerCalled := false
 			var gotUserID uuid.UUID
-			authMiddleware := JWT(secret)
+			authMiddleware := JWT(secret, testCase.users)
 
 			// stands in for a real handler like h.GetMe; records that it ran
 			fakeHandler := func(echoContext *echo.Context) error {
