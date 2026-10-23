@@ -1,0 +1,152 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="c4-component" name="C4 Component">
+    <mxGraphModel grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="b-api" parent="1" vertex="1" value="API [Container: Go, Echo v5]  ·  backend/internal" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#666666;dashed=1;dashPattern=8 4;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontSize=12;fontStyle=1;fontColor=#444444;">
+          <mxGeometry x="0" y="70" width="1060" height="620" as="geometry" />
+        </mxCell>
+        <mxCell id="client" parent="1" vertex="1" value="&lt;b&gt;Client&lt;/b&gt;  (Frontend / Bruno)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=20;fillColor=#f5f5f5;strokeColor=#999999;fontColor=#333333;fontSize=12;">
+          <mxGeometry x="20" y="0" width="200" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="router" parent="1" vertex="1" value="&lt;b&gt;router&lt;/b&gt;&lt;br&gt;NewServer: routes and groups" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#85BBF0;strokeColor=#5D99CF;fontColor=#000000;fontSize=12;spacing=8;">
+          <mxGeometry x="20" y="140" width="200" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="mw" parent="1" vertex="1" value="&lt;b&gt;middleware&lt;/b&gt;&lt;br&gt;&lt;br&gt;All routes: RequestLogger, Recover&lt;br&gt;&lt;br&gt;All except /auth/*: &lt;b&gt;JWT&lt;/b&gt; verifies the Bearer token and puts the user id in the context" style="rounded=1;whiteSpace=wrap;html=1;arcSize=6;fillColor=#85BBF0;strokeColor=#5D99CF;fontColor=#000000;fontSize=12;spacing=10;">
+          <mxGeometry x="20" y="260" width="200" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="main" parent="1" vertex="1" value="&lt;b&gt;cmd/api/main.go&lt;/b&gt;&lt;br&gt;&lt;br&gt;Loads config (DATABASE_URL, PORT, JWT_SECRET), opens the pgx pool, wires repository → service → handler, starts the server" style="rounded=1;whiteSpace=wrap;html=1;arcSize=6;fillColor=#f5f5f5;strokeColor=#999999;fontColor=#333333;fontSize=11;spacing=10;">
+          <mxGeometry x="20" y="500" width="200" height="150" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lh" parent="1" vertex="1" value="handler&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:10px&quot;&gt;bind + validate input, error → HTTP code&lt;/span&gt;" style="swimlane;startSize=40;html=1;whiteSpace=wrap;collapsible=0;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;fontSize=12;swimlaneFillColor=#f7faff;">
+          <mxGeometry x="260" y="100" width="220" height="380" as="geometry" />
+        </mxCell>
+        <mxCell id="h0" parent="lh" vertex="1" value="&lt;b&gt;AuthHandler&lt;/b&gt;&lt;br&gt;/auth/register, /auth/login" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;">
+          <mxGeometry x="10" y="50" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="h1" parent="lh" vertex="1" value="&lt;b&gt;UserHandler&lt;/b&gt;&lt;br&gt;/users/me" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;">
+          <mxGeometry x="10" y="116" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="h2" parent="lh" vertex="1" value="&lt;b&gt;NotebookHandler&lt;/b&gt;&lt;br&gt;/notebooks" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;">
+          <mxGeometry x="10" y="182" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="h3" parent="lh" vertex="1" value="&lt;b&gt;CategoryHandler&lt;/b&gt;&lt;br&gt;/categories" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;">
+          <mxGeometry x="10" y="248" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="h4" parent="lh" vertex="1" value="&lt;b&gt;TransactionHandler&lt;/b&gt;&lt;br&gt;/transactions: list, summary, export" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;">
+          <mxGeometry x="10" y="314" width="200" height="54" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ls" parent="1" vertex="1" value="service&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:10px&quot;&gt;business rules&lt;/span&gt;" style="swimlane;startSize=40;html=1;whiteSpace=wrap;collapsible=0;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;fontSize=12;swimlaneFillColor=#f8fcf7;">
+          <mxGeometry x="530" y="100" width="220" height="380" as="geometry" />
+        </mxCell>
+        <mxCell id="s0" parent="ls" vertex="1" value="&lt;b&gt;AuthService&lt;/b&gt;&lt;br&gt;bcrypt compare, signs JWT (HS256, 24h)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;">
+          <mxGeometry x="10" y="50" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="s1" parent="ls" vertex="1" value="&lt;b&gt;UserService&lt;/b&gt;&lt;br&gt;bcrypt hash on register" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;">
+          <mxGeometry x="10" y="116" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="s2" parent="ls" vertex="1" value="&lt;b&gt;NotebookService&lt;/b&gt;&lt;br&gt;passes through" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;">
+          <mxGeometry x="10" y="182" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="s3" parent="ls" vertex="1" value="&lt;b&gt;CategoryService&lt;/b&gt;&lt;br&gt;passes through" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;">
+          <mxGeometry x="10" y="248" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="s4" parent="ls" vertex="1" value="&lt;b&gt;TransactionService&lt;/b&gt;&lt;br&gt;ownership + type checks, paging" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;">
+          <mxGeometry x="10" y="314" width="200" height="54" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lr" parent="1" vertex="1" value="repository&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:10px&quot;&gt;SQL via pgx&lt;/span&gt;" style="swimlane;startSize=40;html=1;whiteSpace=wrap;collapsible=0;fillColor=#fff2cc;strokeColor=#d6b656;fontStyle=1;fontSize=12;swimlaneFillColor=#fffcf2;">
+          <mxGeometry x="800" y="100" width="220" height="380" as="geometry" />
+        </mxCell>
+        <mxCell id="rnote" parent="lr" vertex="1" value="every query is scoped to the user&lt;br&gt;and filters is_delete = FALSE" style="text;html=1;align=center;verticalAlign=middle;fontSize=11;fontStyle=2;fontColor=#7a6400;whiteSpace=wrap;">
+          <mxGeometry x="10" y="50" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="r1" parent="lr" vertex="1" value="&lt;b&gt;UserRepository&lt;/b&gt;&lt;br&gt;users" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;">
+          <mxGeometry x="10" y="116" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="r2" parent="lr" vertex="1" value="&lt;b&gt;NotebookRepository&lt;/b&gt;&lt;br&gt;notebooks" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;">
+          <mxGeometry x="10" y="182" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="r3" parent="lr" vertex="1" value="&lt;b&gt;CategoryRepository&lt;/b&gt;&lt;br&gt;categories" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;">
+          <mxGeometry x="10" y="248" width="200" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="r4" parent="lr" vertex="1" value="&lt;b&gt;TransactionRepository&lt;/b&gt;&lt;br&gt;transactions JOIN notebooks" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;">
+          <mxGeometry x="10" y="314" width="200" height="54" as="geometry" />
+        </mxCell>
+
+        <mxCell id="model" parent="1" vertex="1" value="&lt;b&gt;model&lt;/b&gt;: plain structs shared by every layer (User, Notebook, Category, Transaction, TransactionFilter, TransactionSummary …)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#000000;fontSize=12;spacing=8;">
+          <mxGeometry x="260" y="520" width="760" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="db" parent="1" vertex="1" value="&lt;b&gt;PostgreSQL 17&lt;/b&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#1168BD;strokeColor=#0B4884;fontColor=#ffffff;fontSize=12;">
+          <mxGeometry x="1110" y="220" width="140" height="150" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e-c-r" parent="1" edge="1" source="client" target="router" value="HTTP" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#707070;fontColor=#404040;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-r-mw" parent="1" edge="1" source="router" target="mw" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-mw-h" parent="1" edge="1" source="mw" target="lh" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e-h0" parent="1" edge="1" source="h0" target="s0" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-h1" parent="1" edge="1" source="h1" target="s1" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-h2" parent="1" edge="1" source="h2" target="s2" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-h3" parent="1" edge="1" source="h3" target="s3" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-h4" parent="1" edge="1" source="h4" target="s4" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-s0-s1" parent="1" edge="1" source="s0" target="s1" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-s1" parent="1" edge="1" source="s1" target="r1" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-s2" parent="1" edge="1" source="s2" target="r2" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-s3" parent="1" edge="1" source="s3" target="r3" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-s4" parent="1" edge="1" source="s4" target="r4" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-s4-r2" parent="1" edge="1" source="s4" target="r2" style="endArrow=block;endFill=1;html=1;strokeColor=#d79b00;dashed=1;exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-s4-r3" parent="1" edge="1" source="s4" target="r3" style="endArrow=block;endFill=1;html=1;strokeColor=#d79b00;dashed=1;exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-r1-db" parent="1" edge="1" source="r1" target="db" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-r2-db" parent="1" edge="1" source="r2" target="db" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-r3-db" parent="1" edge="1" source="r3" target="db" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-r4-db" parent="1" edge="1" source="r4" target="db" style="endArrow=block;endFill=1;html=1;strokeColor=#707070;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="legend" parent="1" vertex="1" value="arrow = calls &amp;nbsp;·&amp;nbsp; &lt;span style=&quot;color:#d79b00&quot;&gt;orange dashed&lt;/span&gt; = TransactionService also reads notebooks and categories to check ownership &amp;nbsp;·&amp;nbsp; AuthService → UserService for user lookup and creation" style="text;html=1;align=center;verticalAlign=middle;fontSize=11;fontColor=#707070;whiteSpace=wrap;">
+          <mxGeometry x="160" y="705" width="900" height="34" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WheresMyMoney Architecture</title>
+<style>
+  :root {
+    --bg: #fafaf9; --fg: #1c1917; --muted: #57534e; --border: #e7e5e4;
+    --card: #ffffff; --code-bg: #f5f5f4; --accent: #0f766e; --err: #b91c1c; --ok: #15803d; --warn: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --muted: #a8a29e; --border: #44403c;
+      --card: #292524; --code-bg: #0c0a09; --accent: #2dd4bf; --err: #f87171; --ok: #4ade80; --warn: #fbbf24;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.7rem; margin: 0 0 4px; }
+  h2 { font-size: 1.3rem; margin: 48px 0 8px; padding-top: 16px; border-top: 1px solid var(--border); scroll-margin-top: 16px; }
+  h3 { font-size: 1.05rem; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  code { font: 0.88em ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .table-wrap { overflow-x: auto; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td.nw { white-space: nowrap; }
+  ul, ol { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .m { display: inline-block; min-width: 4.2em; font: 600 0.78rem ui-monospace, Consolas, monospace; }
+  .m-get { color: var(--ok); } .m-post { color: var(--accent); } .m-put { color: var(--warn); } .m-delete { color: var(--err); }
+  .lock { color: var(--muted); font-size: 0.85rem; }
+  html { scroll-behavior: smooth; }
+  h2 .top { float: right; font-size: 0.8rem; font-weight: 400; text-decoration: none; }
+  .toc { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; margin: 16px 0; }
+  .toc strong { font-size: 0.85rem; color: var(--muted); }
+  .toc ol { margin: 4px 0 0; }
+  .toc a { text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc .desc { color: var(--muted); font-size: 0.9rem; }
+  .note { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+  .note.warn { border-left-color: var(--warn); }
+  /* draw.io SVGs are exported in the light theme, so they always sit on a white card */
+  figure.diagram { margin: 16px 0; background: #ffffff; border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
+  figure.diagram a { display: block; padding: 12px; }
+  figure.diagram img { display: block; width: 100%; min-width: 640px; height: auto; }
+  figure.diagram figcaption { padding: 8px 12px; font-size: 0.85rem; color: #57534e; border-top: 1px solid #e7e5e4; background: #fafaf9; }
+  .levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 12px 0; }
+  .levels div { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  .levels b { display: block; color: var(--accent); }
+  .levels span { color: var(--muted); font-size: 0.9rem; }
+  .cards { display: grid; gap: 12px; margin: 12px 0; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+  .card h3 { margin: 0 0 6px; }
+  .card dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
+  .card dt { color: var(--muted); font-size: 0.85rem; padding-top: 2px; }
+  .card dd { margin: 0; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .ok-list li::marker { content: "✓  "; color: var(--ok); }
+  .todo-list li::marker { content: "!  "; color: var(--warn); font-weight: 700; }
+  @media (max-width: 520px) { .card dl { grid-template-columns: 1fr; } .card dt { padding-top: 6px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>WheresMyMoney: Backend Architecture</h1>
+  <p class="sub">ภาพรวมสถาปัตยกรรม (Architecture Overview) · อัปเดต 2026-10-23 · <a href="index.en.html">English</a></p>
+  <p>WheresMyMoney เป็นแอปบันทึกรายรับรายจ่าย ผู้ใช้ 1 คนมีสมุด (notebook) ได้หลายเล่ม แต่ละเล่มเก็บรายการ (transaction) และติด category ได้ ตอนนี้มีแค่ backend: Go API (Echo v5 + pgx v5 + JWT) กับ PostgreSQL 17 ที่รันใน Docker ยังไม่ได้เริ่ม frontend</p>
+
+  <div class="note">
+    <strong>อ่านหน้านี้ยังไง: C4 model</strong>
+    <p>หน้านี้เล่าตาม <b>C4 model</b> คือซูมจากภาพใหญ่ไปภาพเล็ก เหมือนซูม Google Maps จากประเทศลงไปถึงบ้าน อ่านแค่ระดับ 1–2 ก็เห็นภาพรวมแล้ว ส่วนคนที่จะแก้โค้ดค่อยลงไประดับ 3–4</p>
+    <div class="levels">
+      <div><b>1. Context</b><span>ใครใช้ระบบ และระบบคุยกับอะไรข้างนอก</span></div>
+      <div><b>2. Container</b><span>ข้างในมีโปรแกรมอะไรรันแยกกันบ้าง (API, DB…)</span></div>
+      <div><b>3. Component</b><span>ข้างใน API แบ่งเป็นส่วนไหนบ้าง</span></div>
+      <div><b>4. Code</b><span>ทีละฟังก์ชัน ดูที่ <a href="../backend/middleware/auth.html">docs/backend/</a></span></div>
+    </div>
+    <p>คำว่า "Container" ใน C4 ไม่ได้หมายถึง Docker container แต่หมายถึงโปรแกรมหรือที่เก็บข้อมูลที่รันแยกกันเป็นตัวๆ</p>
+  </div>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ol>
+      <li><a href="#context">Level 1: Context</a> <span class="desc">ระบบกับคนที่ใช้</span></li>
+      <li><a href="#containers">Level 2: Containers</a> <span class="desc">API, Database, เครื่องมือ dev</span></li>
+      <li><a href="#components">Level 3: Components</a> <span class="desc">handler → service → repository</span></li>
+      <li><a href="#request-flow">ตัวอย่าง request หนึ่งตัว</a> <span class="desc">สร้าง transaction ตั้งแต่ต้นจนจบ</span></li>
+      <li><a href="#data-model">Data model</a> <span class="desc">ตาราง, index, constraint</span></li>
+      <li><a href="#api">API</a> <span class="desc">endpoint ทั้งหมด</span></li>
+      <li><a href="#security">Security</a> <span class="desc">มีอะไรแล้ว ยังขาดอะไร</span></li>
+      <li><a href="#decisions">Decisions</a> <span class="desc">ทำไมถึงเลือกแบบนี้</span></li>
+      <li><a href="#next">Next steps</a></li>
+    </ol>
+  </nav>
+
+  <!-- ===== Level 1 ===== -->
+  <h2 id="context">1. Context <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ซูมไกลสุด: มีผู้ใช้ประเภทเดียว คือคนที่จดรายรับรายจ่ายของตัวเอง ตอนนี้ระบบยังไม่ได้เรียกใช้บริการภายนอกเลย Google OAuth กับ LLM (ช่วยอ่านไฟล์) อยู่ใน <code>_script/idea.txt</code> และวาดเป็นเส้นประไว้</p>
+  <figure class="diagram">
+    <a href="diagrams/c4-context.svg"><img src="diagrams/c4-context.svg" alt="C4 Context: User ใช้ WheresMyMoney ส่วน Google OAuth และ LLM API ยังเป็นแผน"></a>
+    <figcaption>diagrams/c4-context.drawio · กดที่รูปเพื่อดูขนาดเต็ม</figcaption>
+  </figure>
+
+  <!-- ===== Level 2 ===== -->
+  <h2 id="containers">2. Containers <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ซูมเข้ามาในระบบ: ตอนนี้มี 2 ตัวที่รันจริง คือ <b>API</b> กับ <b>Database</b> ส่วน Frontend ยังเป็นแผน ระหว่างนี้ใช้ Bruno ยิง request แทน</p>
+  <figure class="diagram">
+    <a href="diagrams/c4-container.svg"><img src="diagrams/c4-container.svg" alt="C4 Container: Frontend (แผน) เรียก API ซึ่งต่อ PostgreSQL ส่วน Bruno, seed และ golang-migrate เป็นเครื่องมือ dev"></a>
+    <figcaption>diagrams/c4-container.drawio</figcaption>
+  </figure>
+  <div class="table-wrap"><table>
+    <tr><th>Container</th><th>Tech</th><th>อยู่ที่ / รันยังไง</th></tr>
+    <tr><td>API</td><td>Go, Echo v5, pgx v5 (pool), golang-jwt v5, bcrypt, excelize (XLSX)</td><td><code>backend/cmd/api</code> · <code>cd backend &amp;&amp; go run ./cmd/api</code> · port 1323</td></tr>
+    <tr><td>Database</td><td>PostgreSQL 17 (Docker image <code>postgres:17</code>)</td><td><code>docker-compose.yml</code> · <code>docker compose up -d</code> · port 5432, volume <code>pgdata</code></td></tr>
+    <tr><td>golang-migrate</td><td>CLI</td><td><code>backend/migrations/NNNNNN_name.{up,down}.sql</code></td></tr>
+    <tr><td>seed</td><td>Go CLI</td><td><code>backend/cmd/seed [-reset]</code> สร้าง <code>alice@seed.local</code> / <code>bob@seed.local</code></td></tr>
+    <tr><td>Bruno</td><td>API test collection (YAML)</td><td><code>bruno/</code> env เก็บแค่ <code>URL</code> ส่วน token เก็บเป็น runtime var</td></tr>
+  </table></div>
+  <h3>Config ของ API</h3>
+  <p><code>backend/config/config.go</code> อ่านจาก <code>.env</code> ก่อน (ถ้ามี) แต่ถ้ามี environment variable ตั้งไว้แล้ว ตัวนั้นจะชนะ</p>
+  <div class="table-wrap"><table>
+    <tr><th>ตัวแปร</th><th>ค่า default</th><th>หมายเหตุ</th></tr>
+    <tr><td><code>DATABASE_URL</code></td><td><code>postgres://postgres:postgres@localhost:5432/wheresmymoney</code></td><td></td></tr>
+    <tr><td><code>PORT</code></td><td><code>1323</code></td><td></td></tr>
+    <tr><td><code>JWT_SECRET</code></td><td>ไม่มี</td><td><b>บังคับต้องมี</b> ถ้าไม่มี server จะไม่ start · สร้างด้วย <code>openssl rand -base64 32</code></td></tr>
+  </table></div>
+
+  <!-- ===== Level 3 ===== -->
+  <h2 id="components">3. Components (ข้างใน API) <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ทุก request ไหลไปทางเดียวกันหมด: <b>router → middleware → handler → service → repository → DB</b> แต่ละ resource มีไฟล์ของตัวเองในทุกชั้น (<code>backend/internal/&lt;layer&gt;/&lt;resource&gt;.go</code>) โดยมี notebook เป็นแบบอย่างให้ resource ใหม่ทำตาม</p>
+  <figure class="diagram">
+    <a href="diagrams/c4-component.svg"><img src="diagrams/c4-component.svg" alt="C4 Component: router, middleware, ชั้น handler, service, repository และ model"></a>
+    <figcaption>diagrams/c4-component.drawio</figcaption>
+  </figure>
+  <div class="table-wrap"><table>
+    <tr><th>ชั้น</th><th>หน้าที่</th><th>ไม่ทำอะไร</th></tr>
+    <tr><td class="nw"><code>router</code></td><td>ผูก path เข้ากับ handler, จัดกลุ่ม route แล้วใส่ JWT middleware ให้ทั้งกลุ่ม</td><td>ไม่มี logic</td></tr>
+    <tr><td class="nw"><code>middleware</code></td><td><code>RequestLogger</code>, <code>Recover</code> (ทุก route) · <code>JWT</code> ตรวจ Bearer token แล้วเก็บ user id ไว้ใน context ให้ handler ดึงด้วย <code>middleware.UserID(c)</code></td><td></td></tr>
+    <tr><td class="nw"><code>handler</code></td><td>bind JSON / query, validate (ความยาว, type, amount &gt; 0, RFC 3339…), แปลง error เป็น HTTP code (เช่น <code>transactionErr</code>)</td><td>ไม่เขียน SQL</td></tr>
+    <tr><td class="nw"><code>service</code></td><td>กฎทางธุรกิจ: hash / ตรวจรหัสผ่าน, ออก JWT, เช็กว่า notebook และ category เป็นของ user, type ของ category ต้องตรงกับ transaction, ดึงเกินมา 1 แถวเพื่อรู้ว่ามีหน้าถัดไปไหม</td><td>ไม่รู้จัก HTTP</td></tr>
+    <tr><td class="nw"><code>repository</code></td><td>SQL ผ่าน pgx ทุก query กรองด้วย user และ <code>is_delete = FALSE</code> ส่วน transaction ผูกกับ user ผ่าน <code>JOIN notebooks</code> · แปลง <code>pgx.ErrNoRows</code> เป็น <code>ErrXxxNotFound</code></td><td>ไม่มีกฎธุรกิจ</td></tr>
+    <tr><td class="nw"><code>model</code></td><td>struct ธรรมดาที่ทุกชั้นใช้ร่วมกัน (รวมถึง JSON tag)</td><td></td></tr>
+  </table></div>
+  <p><b>การต่อสายทั้งหมด</b> อยู่ใน <code>backend/cmd/api/main.go</code>: โหลด config → เปิด <code>pgxpool</code> แล้ว ping → สร้าง repository → service → handler → <code>router.NewServer(...)</code> → start ไม่ได้ใช้ DI framework</p>
+
+  <h3>Level 4: Code (docs รายไฟล์)</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Resource</th><th>model</th><th>repository</th><th>service</th><th>handler</th></tr>
+    <tr><td>auth (JWT)</td><td colspan="4"><a href="../backend/middleware/auth.html">middleware/auth.go</a></td></tr>
+    <tr><td>category</td><td><a href="../backend/model/category.html">model</a></td><td><a href="../backend/repository/category.html">repository</a></td><td><a href="../backend/service/category.html">service</a></td><td><a href="../backend/handler/category.html">handler</a></td></tr>
+    <tr><td>transaction</td><td><a href="../backend/model/transaction.html">model</a></td><td><a href="../backend/repository/transaction.html">repository</a></td><td><a href="../backend/service/transaction.html">service</a></td><td><a href="../backend/handler/transaction.html">handler</a> · <a href="../backend/handler/transaction_export.html">export</a></td></tr>
+  </table></div>
+  <p class="sub">user, notebook, router, config ยังไม่มี docs รายไฟล์ (สร้างได้ด้วย skill <code>html-docs</code>)</p>
+
+  <!-- ===== Request flow ===== -->
+  <h2 id="request-flow">ตัวอย่าง request หนึ่งตัว: สร้าง transaction <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>POST /notebooks/:id/transactions</code> เป็นตัวอย่างที่ดี เพราะผ่านครบทุกชั้นและมีการเช็กสิทธิ์ 2 จุด ถ้าเช็กไม่ผ่านจะได้เส้นแดงกลับไปหา client ตรงจุดนั้นเลย</p>
+  <figure class="diagram">
+    <a href="diagrams/request-flow.svg"><img src="diagrams/request-flow.svg" alt="Sequence diagram ของการสร้าง transaction ตั้งแต่ JWT, handler, service, repository จนถึง PostgreSQL"></a>
+    <figcaption>diagrams/request-flow.drawio</figcaption>
+  </figure>
+  <ol>
+    <li><b>JWT middleware</b>: ไม่มี token หรือ token ผิด / หมดอายุ → <code>401</code></li>
+    <li><b>Handler</b>: <code>:id</code> ไม่ใช่ UUID, body ไม่ใช่ JSON, <code>type</code> ไม่ใช่ income / expense, topic ว่างหรือยาวเกิน 100 ตัวอักษร, detail ยาวเกิน 1000, amount ≤ 0 → <code>400</code></li>
+    <li><b>Service</b>: notebook ไม่มีอยู่, ถูกลบไปแล้ว หรือเป็นของคนอื่น → <code>404</code> (ทั้ง 3 กรณีตอบเหมือนกัน) · category ไม่ใช่ของเรา หรือ type ไม่ตรง → <code>400</code></li>
+    <li><b>Repository</b>: สร้าง UUID v7 ใน Go แล้ว <code>INSERT … RETURNING</code> → <code>201</code> พร้อม JSON ของ transaction</li>
+  </ol>
+
+  <!-- ===== Data model ===== -->
+  <h2 id="data-model">Data model <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>มี 4 ตาราง: user มีหลาย notebook และหลาย category ส่วน notebook มีหลาย transaction โดย transaction จะติด category หรือไม่ติดก็ได้ ความเป็นเจ้าของของ transaction ดูผ่าน notebook (ตาราง transactions ไม่มี <code>user_id</code>)</p>
+  <figure class="diagram">
+    <a href="diagrams/er-diagram.svg"><img src="diagrams/er-diagram.svg" alt="ER diagram: users, notebooks, transactions, categories"></a>
+    <figcaption>ต้นฉบับ: docs/er-diagram.drawio</figcaption>
+  </figure>
+  <h3>Index (เป็น partial index ทุกตัว: <code>WHERE is_delete = FALSE</code>)</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Index</th><th>Columns</th><th>ไว้ทำอะไร</th></tr>
+    <tr><td><code>users_email_active_key</code></td><td>UNIQUE (email)</td><td>ห้ามอีเมลซ้ำเฉพาะบัญชีที่ยังใช้งานอยู่ ลบบัญชีแล้วสมัครใหม่ด้วยอีเมลเดิมได้</td></tr>
+    <tr><td><code>notebooks_user_id_active_idx</code></td><td>(user_id)</td><td>ใช้ list สมุดของ user</td></tr>
+    <tr><td><code>categories_user_type_name_active_key</code></td><td>UNIQUE (user_id, type, name)</td><td>ห้ามชื่อ category ซ้ำใน type เดียวกัน ถ้าชนจะได้ <code>409</code></td></tr>
+    <tr><td><code>transactions_notebook_occurred_id_active_idx</code></td><td>(notebook_id, occurred_at DESC, id DESC)</td><td>ใช้ list และแบ่งหน้าแบบ cursor เรียงจากใหม่ไปเก่า</td></tr>
+  </table></div>
+  <h3>Constraint</h3>
+  <ul>
+    <li><code>type IN ('income', 'expense')</code> ทั้งใน categories และ transactions</li>
+    <li><code>amount BIGINT CHECK (amount &gt; 0)</code> หน่วยเป็นสตางค์ ส่วนรายจ่ายแยกด้วย <code>type</code> ไม่ได้ใช้เลขติดลบ</li>
+    <li><code>source IN ('manual', 'import')</code> ตอนนี้มีแค่ <code>manual</code> ส่วน <code>import</code> เผื่อไว้สำหรับนำเข้าไฟล์ในอนาคต</li>
+    <li>FK: <code>notebooks.user_id → users</code>, <code>categories.user_id → users</code>, <code>transactions.notebook_id → notebooks</code>, <code>transactions.category_id → categories</code> (nullable)</li>
+  </ul>
+  <div class="note">FK เช็กแค่ว่า category <i>มีอยู่จริง</i> ไม่ได้เช็กว่า<i>เป็นของใคร</i> เพราะแบบนั้น <code>TransactionService.checkCategory</code> จึงต้องเช็กเจ้าของซ้ำอีกครั้งในโค้ด</div>
+  <p class="sub">Migration: <code>backend/migrations/000001</code>–<code>000008</code> · ทุก up มี down · migration ที่ apply ไปแล้วห้ามแก้ ให้เพิ่มไฟล์ใหม่แทน</p>
+
+  <!-- ===== API ===== -->
+  <h2 id="api">API <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>JSON ทุกตัว ยกเว้น export · base URL ตอน dev: <code>http://localhost:1323</code> · 🔒 = ต้องส่ง <code>Authorization: Bearer &lt;token&gt;</code> ที่ได้จาก login (อายุ 24 ชั่วโมง)</p>
+  <div class="table-wrap"><table>
+    <tr><th>Endpoint</th><th>ทำอะไร</th></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/register</code></td><td>สมัคร (username, email, password 8–72 byte) → <code>201</code> user · อีเมลซ้ำ → <code>409</code></td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>→ <code>{"token": "..."}</code> · ผิด → <code>401</code> (ข้อความเดียวกันทั้งอีเมลผิดและรหัสผิด)</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/users/me</code> <span class="lock">🔒</span></td><td>ข้อมูลตัวเอง</td></tr>
+    <tr><td class="nw"><span class="m m-put">PUT</span><code>/users/me</code> <span class="lock">🔒</span></td><td>แก้ username และ/หรือ email (ส่งมาแค่ field ที่จะแก้)</td></tr>
+    <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/users/me</code> <span class="lock">🔒</span></td><td>ลบบัญชี (soft delete) → <code>204</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/notebooks</code> <span class="lock">🔒</span></td><td>สมุดทั้งหมดของเรา เรียงตามวันที่สร้าง</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks</code> <span class="lock">🔒</span></td><td>สร้างสมุด (name 1–100 ตัวอักษร)</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/notebooks/:id</code> <span class="lock">🔒</span></td><td>ดู / เปลี่ยนชื่อ / ลบ (soft) · ลบสมุดแล้ว transaction ในสมุดจะหายจาก list ไปด้วย</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions</code> <span class="lock">🔒</span></td><td>เพิ่มรายการลงในสมุด (ดู<a href="#request-flow">ตัวอย่าง</a>)</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/categories?type=</code> <span class="lock">🔒</span></td><td>category ของเรา กรองตาม type ได้</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/categories</code> <span class="lock">🔒</span></td><td>สร้าง (name, type) · ชื่อซ้ำใน type เดียวกัน → <code>409</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/categories/:id</code> <span class="lock">🔒</span></td><td>ดู / เปลี่ยนชื่อ (เปลี่ยน type ไม่ได้) / ลบ (soft)</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions</code> <span class="lock">🔒</span></td><td>list แบบแบ่งหน้า ข้ามได้หลายสมุด เรียงจากใหม่ไปเก่า → <code>{"items": [...], "next_cursor": "..." | null}</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/summary</code> <span class="lock">🔒</span></td><td>รวมยอด <code>{income, expense, balance, count}</code> ด้วย filter ชุดเดียวกัน</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/export</code> <span class="lock">🔒</span></td><td>ดาวน์โหลดไฟล์ <code>format=csv</code> (default, มี BOM ให้ Excel อ่านไทยได้) หรือ <code>xlsx</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/transactions/:id</code> <span class="lock">🔒</span></td><td>ดู / แก้ (PUT แทนที่ทุก field) / ลบ (soft)</td></tr>
+  </table></div>
+  <h3>Filter ที่ list, summary และ export ใช้ร่วมกัน</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Query</th><th>ความหมาย</th></tr>
+    <tr><td><code>notebook_id</code></td><td>ใส่ซ้ำได้ (<code>?notebook_id=A&amp;notebook_id=B</code>) ถ้าไม่ใส่ = ทุกสมุด · ถ้ามีเล่มไหนไม่ใช่ของเรา → <code>404</code> (ไม่ได้ข้ามไปเงียบๆ)</td></tr>
+    <tr><td><code>type</code></td><td><code>income</code> หรือ <code>expense</code></td></tr>
+    <tr><td><code>category_id</code></td><td>UUID</td></tr>
+    <tr><td><code>from</code>, <code>to</code></td><td>RFC 3339 เช่น <code>2026-01-01T00:00:00+07:00</code> · from นับรวม, to ไม่นับรวม · from ต้องมาก่อน to</td></tr>
+    <tr><td><code>limit</code>, <code>cursor</code></td><td>เฉพาะ list · limit 1–200 (default 50) · เอา <code>next_cursor</code> ส่งกลับมาเป็น <code>?cursor=</code> พร้อม filter ชุดเดิม</td></tr>
+  </table></div>
+  <h3>รหัส error ที่ใช้</h3>
+  <p><code>400</code> input ผิด · <code>401</code> token ไม่มี / ผิด / หมดอายุ หรือ login ผิด · <code>404</code> ไม่มี, ถูกลบแล้ว หรือ<b>เป็นของคนอื่น</b> · <code>409</code> อีเมลหรือชื่อ category ซ้ำ · <code>500</code> อื่นๆ</p>
+
+  <!-- ===== Security ===== -->
+  <h2 id="security">Security <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <div class="two">
+    <div>
+      <h3>มีแล้ว</h3>
+      <ul class="ok-list">
+        <li>JWT รับแค่ <b>HS256</b> (กันการปลอมแบบ <code>alg: none</code>) และต้องมี <code>exp</code> · อายุ 24 ชั่วโมง</li>
+        <li>รหัสผ่านใช้ <b>bcrypt</b> ยาว 8–72 byte (bcrypt รับได้ไม่เกิน 72) · <code>PasswordHash</code> มี tag <code>json:"-"</code> ไม่มีทางหลุดออกไปใน response</li>
+        <li>login ผิดได้ error ข้อความเดียวกันทุกกรณี เดาไม่ได้ว่าอีเมลไหนมีในระบบ</li>
+        <li><b>user id มาจาก JWT เท่านั้น</b> ไม่เคยรับจาก URL หรือ body</li>
+        <li>ทุก query กรองตาม user · ข้อมูลของคนอื่นได้ <code>404</code> · มีชุดเทส <code>bruno/crossUser/</code> (bob พยายามอ่าน/แก้/ลบของ alice)</li>
+        <li>ชุดเทส token ผิดแบบต่างๆ ใน <code>bruno/tokens/</code> และเทส token หมดอายุใน <code>auth_test.go</code></li>
+        <li>SQL เป็น parameterized ทั้งหมด (<code>$1</code>, <code>$2</code>…)</li>
+        <li>export กัน CSV / formula injection ด้วย <code>safeCell</code></li>
+        <li>จำกัดความยาว input ทุก field, limit ≤ 200, cursor ที่ผิดรูปแบบได้ <code>400</code></li>
+        <li><code>JWT_SECRET</code> บังคับต้องมี และไม่ได้ commit (<code>.env</code> อยู่ใน .gitignore)</li>
+      </ul>
+    </div>
+    <div>
+      <h3>ยังขาด</h3>
+      <ul class="todo-list">
+        <li><b>CORS</b>: ยังไม่มี ต้องทำก่อนเริ่ม frontend (หรือใช้ dev proxy ของ Vite ไปก่อน)</li>
+        <li><b>Rate limit</b> ที่ <code>/auth/login</code> และ <code>/auth/register</code>: ตอนนี้ brute-force ได้ไม่จำกัด</li>
+        <li><b>Body limit และ server timeout</b> (Read / Write / Idle): ยังไม่ได้ตั้ง</li>
+        <li>ลบบัญชีแล้ว <b>token เดิมยังใช้ได้อีกถึง 24 ชั่วโมง</b> เพราะ middleware ไม่ได้เช็ก <code>users.is_delete</code> และ notebook / category กรองแค่ <code>user_id</code></li>
+        <li>เก็บ token ฝั่ง frontend: ต้องเลือกระหว่าง localStorage กับ httpOnly cookie + CSRF</li>
+        <li>ตอน deploy: HTTPS, secret ที่ยาวและสุ่มจริง, เปลี่ยนรหัส DB จาก <code>postgres/postgres</code>, ไม่ต้องเปิด port 5432 ออกนอกเครื่อง</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ===== Decisions ===== -->
+  <h2 id="decisions">Decisions (ทำไมถึงเลือกแบบนี้) <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>เขียนแบบ <b>ADR</b> (Architecture Decision Record) ย่อๆ: ตัดสินใจอะไร ทำไม และต้องแลกกับอะไร</p>
+  <div class="cards">
+    <div class="card"><h3>ID เป็น UUID v7 ที่สร้างใน Go</h3><dl>
+      <dt>ทำไม</dt><dd>เดา id ถัดไปไม่ได้ (ต่างจาก SERIAL) และเรียงตามเวลา <code>ORDER BY id</code> เลยได้ลำดับตามวันที่สร้าง ซึ่งเป็นมิตรกับ B-tree index · ใช้ <code>uuid.NewV7()</code> เพราะ Postgres 17 ยังไม่มี <code>uuidv7()</code></dd>
+      <dt>แลกกับ</dt><dd>ใหญ่กว่า int (16 byte) · user ที่สร้างก่อน migration 000006 ได้ v4 ไป</dd></dl></div>
+    <div class="card"><h3>Soft delete (<code>is_delete</code>) + partial index</h3><dl>
+      <dt>ทำไม</dt><dd>กู้ข้อมูลคืนได้ ข้อมูลเงินไม่หาย · partial unique index ทำให้ชื่อหรืออีเมลที่ลบไปแล้วนำกลับมาใช้ใหม่ได้</dd>
+      <dt>แลกกับ</dt><dd>ทุก query ต้องจำไว้ว่าต้องใส่ <code>is_delete = FALSE</code> ถ้าลืมจะเห็นข้อมูลที่ลบไปแล้ว</dd></dl></div>
+    <div class="card"><h3>เงินเก็บเป็น BIGINT หน่วยสตางค์</h3><dl>
+      <dt>ทำไม</dt><dd>float ปัดเศษเพี้ยน (0.1 + 0.2 ≠ 0.3) · ใช้ integer ล้วน ตอน export ค่อยแปลงเป็นบาทด้วยการหารจำนวนเต็ม (<code>formatBaht</code>)</dd>
+      <dt>แลกกับ</dt><dd>frontend ต้องคูณและหาร 100 เอง</dd></dl></div>
+    <div class="card"><h3>user id มาจาก JWT เท่านั้น</h3><dl>
+      <dt>ทำไม</dt><dd>ถ้ารับ user id จาก URL หรือ body ก็แค่เปลี่ยนเลขเพื่อดูข้อมูลคนอื่นได้ (IDOR) · route ของ user จึงเป็น <code>/users/me</code></dd>
+      <dt>แลกกับ</dt><dd>ยังไม่มีทางให้ admin ดูข้อมูลของคนอื่น (ตอนนี้ก็ยังไม่ต้องการ)</dd></dl></div>
+    <div class="card"><h3>ของคนอื่นตอบ 404 ไม่ใช่ 403</h3><dl>
+      <dt>ทำไม</dt><dd>ถ้าตอบ 403 เท่ากับบอกว่า id นั้นมีอยู่จริง · query ใส่ <code>user_id</code> อยู่แล้ว "ไม่ใช่ของเรา" จึงหน้าตาเหมือน "ไม่มี" โดยอัตโนมัติ</dd>
+      <dt>แลกกับ</dt><dd>ตอน debug แยกไม่ออกว่าไม่มีจริงหรือเป็นของคนอื่น</dd></dl></div>
+    <div class="card"><h3>แบ่งหน้าแบบ cursor (keyset) ไม่ใช่ offset</h3><dl>
+      <dt>ทำไม</dt><dd>ถ้ามีรายการใหม่เข้ามาระหว่างเลื่อนดู offset จะแสดงซ้ำหรือข้ามแถว · cursor <code>(occurred_at, id)</code> ใช้ index ได้ตรงๆ ต่อให้ลึกแค่ไหนก็เร็วเท่าเดิม · ใส่ <code>id</code> ไว้ตัดสินกรณีเวลาเท่ากัน</dd>
+      <dt>แลกกับ</dt><dd>กระโดดไป "หน้าที่ 5" ไม่ได้ ได้แค่หน้าถัดไป (ซึ่งเหมาะกับ list ที่เลื่อนลงไปเรื่อยๆ อยู่แล้ว)</dd></dl></div>
+    <div class="card"><h3>handler → service → repository</h3><dl>
+      <dt>ทำไม</dt><dd>แยก HTTP, กฎธุรกิจ และ SQL ออกจากกัน แต่ละชั้นอ่านง่าย · resource ใหม่ทำตามแบบ notebook</dd>
+      <dt>แลกกับ</dt><dd>service ส่วนใหญ่แค่ส่งต่อ · ตอนนี้ service รับ struct ตรงๆ ไม่ใช่ interface เลยเขียน unit test ที่ mock DB ยังไม่ได้</dd></dl></div>
+    <div class="card"><h3>export ใช้เขตเวลา ICT (UTC+7) แบบตายตัว</h3><dl>
+      <dt>ทำไม</dt><dd>ไทยไม่มี daylight saving · <code>time.FixedZone</code> ไม่ต้องพึ่ง tzdata ซึ่งบน Windows ไม่มี</dd>
+      <dt>แลกกับ</dt><dd>ถ้ามีผู้ใช้ต่างประเทศต้องส่ง timezone เข้ามาเพิ่ม</dd></dl></div>
+  </div>
+
+  <!-- ===== Next ===== -->
+  <h2 id="next">Next steps <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <ol>
+    <li><b>Frontend</b>: login, เลือกสมุดแบบ checkbox, list ที่เลื่อนลงไปเรื่อยๆ ได้ (ใช้ <code>next_cursor</code>) · ทำ CORS หรือ dev proxy ก่อน</li>
+    <li><b>Security hardening</b>: rate limit ที่ auth, body limit, timeout, เช็ก user ที่ถูกลบ</li>
+    <li><b>Google auth</b></li>
+    <li><b>Unit test</b> handler / service: ต้อง refactor ให้ service รับ interface ก่อน แล้วค่อยเทสเคส DB พังได้ <code>500</code></li>
+    <li><b>นำเข้าจากไฟล์</b> (รูป, PDF, Excel) ให้ LLM ช่วยดึงข้อมูล → ใช้ <code>source = 'import'</code></li>
+  </ol>
+  <p class="sub">ที่มา: <code>_script/next-task.txt</code>, <code>_script/idea.txt</code></p>
+
+  <h3>แก้ diagram ยังไง</h3>
+  <p>เปิดไฟล์ <code>docs/architecture/diagrams/*.drawio</code> (หรือ <code>docs/er-diagram.drawio</code>) ใน draw.io แก้แล้ว save จากนั้นรัน <code>bash docs/architecture/export-diagrams.sh</code> เพื่อสร้าง SVG ใหม่ แล้ว commit ทั้ง <code>.drawio</code> และ <code>.svg</code></p>
+</main>
+</body>
+</html>
