@@ -14,6 +14,10 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	e := echo.New()
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.Recover())
+	// every endpoint takes small JSON, so a bigger body gets 413 before it's read.
+	// A future file upload route: skip it here (BodyLimitWithConfig + Skipper) and give
+	// that route its own larger BodyLimit, so the rest stay at 64 KB.
+	e.Use(middleware.BodyLimit(64 * 1024))
 	// before the JWT groups, so a preflight (OPTIONS, no token) gets 204 instead of 401,
 	// and error responses like 401 still carry the CORS headers the browser needs to read them
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{

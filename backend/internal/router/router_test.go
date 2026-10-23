@@ -104,3 +104,17 @@ func TestAuthRateLimit(t *testing.T) {
 		t.Fatalf("other IP: status = %d, want %d", got, http.StatusBadRequest)
 	}
 }
+
+func TestBodyLimit(t *testing.T) {
+	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, "test-secret", []string{allowedOrigin})
+
+	body := `{"username":"` + strings.Repeat("a", 65*1024) + `"}`
+	request := httptest.NewRequest(http.MethodPost, "/auth/register", strings.NewReader(body))
+	request.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusRequestEntityTooLarge)
+	}
+}
