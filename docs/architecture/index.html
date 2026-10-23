@@ -147,7 +147,7 @@
   <div class="table-wrap"><table>
     <tr><th>ชั้น</th><th>หน้าที่</th><th>ไม่ทำอะไร</th></tr>
     <tr><td class="nw"><code>router</code></td><td>ผูก path เข้ากับ handler, จัดกลุ่ม route แล้วใส่ JWT middleware ให้ทั้งกลุ่ม</td><td>ไม่มี logic</td></tr>
-    <tr><td class="nw"><code>middleware</code></td><td><code>RequestLogger</code>, <code>Recover</code>, <code>CORS</code>, <code>SameOriginWrites</code> (ทุก route อยู่ก่อน JWT preflight เลยไม่โดน 401 ส่วน POST/PUT/DELETE จาก origin อื่นได้ 403) · <code>JWT</code> ตรวจ token จาก header <code>Authorization: Bearer</code> ก่อน ถ้าไม่มี header ค่อยอ่านจาก cookie <code>token</code> แล้วเก็บ user id ไว้ใน context ให้ handler ดึงด้วย <code>middleware.UserID(c)</code></td><td></td></tr>
+    <tr><td class="nw"><code>middleware</code></td><td><code>RequestLogger</code>, <code>Recover</code>, <code>BodyLimit</code> (64 KB), <code>CORS</code>, <code>SameOriginWrites</code> (ทุก route อยู่ก่อน JWT preflight เลยไม่โดน 401 ส่วน POST/PUT/DELETE จาก origin อื่นได้ 403) · <code>JWT</code> ตรวจ token จาก header <code>Authorization: Bearer</code> ก่อน ถ้าไม่มี header ค่อยอ่านจาก cookie <code>token</code> แล้วถาม DB ว่า user ยังไม่ถูกลบ (<code>UserService.IsActive</code>) แล้วเก็บ user id ไว้ใน context ให้ handler ดึงด้วย <code>middleware.UserID(c)</code> · <code>RateLimiter</code> เฉพาะ <code>/auth/register</code> กับ <code>/auth/login</code></td><td></td></tr>
     <tr><td class="nw"><code>handler</code></td><td>bind JSON / query, validate (ความยาว, type, amount &gt; 0, RFC 3339…), แปลง error เป็น HTTP code (เช่น <code>transactionErr</code>)</td><td>ไม่เขียน SQL</td></tr>
     <tr><td class="nw"><code>service</code></td><td>กฎทางธุรกิจ: hash / ตรวจรหัสผ่าน, ออก JWT, เช็กว่า notebook และ category เป็นของ user, type ของ category ต้องตรงกับ transaction, ดึงเกินมา 1 แถวเพื่อรู้ว่ามีหน้าถัดไปไหม</td><td>ไม่รู้จัก HTTP</td></tr>
     <tr><td class="nw"><code>repository</code></td><td>SQL ผ่าน pgx ทุก query กรองด้วย user และ <code>is_delete = FALSE</code> ส่วน transaction ผูกกับ user ผ่าน <code>JOIN notebooks</code> · แปลง <code>pgx.ErrNoRows</code> เป็น <code>ErrXxxNotFound</code></td><td>ไม่มีกฎธุรกิจ</td></tr>
@@ -172,7 +172,7 @@
     <figcaption>diagrams/request-flow.drawio</figcaption>
   </figure>
   <ol>
-    <li><b>Middleware</b>: ส่งมาจาก origin อื่น → <code>403</code> · ไม่มี token (ทั้ง cookie และ header) หรือ token ผิด / หมดอายุ → <code>401</code></li>
+    <li><b>Middleware</b>: body เกิน 64 KB → <code>413</code> · ส่งมาจาก origin อื่น → <code>403</code> · ไม่มี token (ทั้ง cookie และ header), token ผิด / หมดอายุ หรือ user ถูกลบไปแล้ว → <code>401</code></li>
     <li><b>Handler</b>: <code>:id</code> ไม่ใช่ UUID, body ไม่ใช่ JSON, <code>type</code> ไม่ใช่ income / expense, topic ว่างหรือยาวเกิน 100 ตัวอักษร, detail ยาวเกิน 1000, amount ≤ 0 → <code>400</code></li>
     <li><b>Service</b>: notebook ไม่มีอยู่, ถูกลบไปแล้ว หรือเป็นของคนอื่น → <code>404</code> (ทั้ง 3 กรณีตอบเหมือนกัน) · category ไม่ใช่ของเรา หรือ type ไม่ตรง → <code>400</code></li>
     <li><b>Repository</b>: สร้าง UUID v7 ใน Go แล้ว <code>INSERT … RETURNING</code> → <code>201</code> พร้อม JSON ของ transaction</li>
@@ -236,7 +236,7 @@
     <tr><td><code>limit</code>, <code>cursor</code></td><td>เฉพาะ list · limit 1–200 (default 50) · เอา <code>next_cursor</code> ส่งกลับมาเป็น <code>?cursor=</code> พร้อม filter ชุดเดิม</td></tr>
   </table></div>
   <h3>รหัส error ที่ใช้</h3>
-  <p><code>400</code> input ผิด · <code>401</code> token ไม่มี / ผิด / หมดอายุ หรือ login ผิด · <code>404</code> ไม่มี, ถูกลบแล้ว หรือ<b>เป็นของคนอื่น</b> · <code>409</code> อีเมลหรือชื่อ category ซ้ำ · <code>500</code> อื่นๆ</p>
+  <p><code>400</code> input ผิด · <code>401</code> token ไม่มี / ผิด / หมดอายุ, user ถูกลบแล้ว หรือ login ผิด · <code>404</code> ไม่มี, ถูกลบแล้ว หรือ<b>เป็นของคนอื่น</b> · <code>409</code> อีเมลหรือชื่อ category ซ้ำ · <code>413</code> body เกิน 64 KB · <code>429</code> register / login ถี่เกิน · <code>500</code> อื่นๆ</p>
 
   <!-- ===== Security ===== -->
   <h2 id="security">Security <a class="top" href="#top">↑ สารบัญ</a></h2>
@@ -257,15 +257,16 @@
         <li><b>CORS แบบ whitelist</b> จาก <code>CORS_ORIGINS</code> (ไม่ใช้ <code>*</code>) · อนุญาตแค่ GET/POST/PUT/DELETE กับ header <code>Authorization</code>, <code>Content-Type</code> · เปิด credentials ไว้ให้ cookie ส่งไปได้ · เทสใน <code>router_test.go</code> และ <code>bruno/cors/</code></li>
         <li><b>token อยู่ใน httpOnly cookie</b>: JS อ่านไม่ได้ ถ้าโดน XSS ก็ขโมย token ไปใช้ที่อื่นไม่ได้ · <code>Secure</code> · <code>SameSite=Strict</code></li>
         <li><b>กัน CSRF 2 ชั้น</b>: <code>SameSite=Strict</code> ทำให้เว็บอื่นส่ง cookie มาไม่ได้ และ <code>SameOriginWrites</code> ตอบ <code>403</code> ให้ POST/PUT/DELETE ที่ <code>Origin</code> ไม่อยู่ใน <code>CORS_ORIGINS</code> (รวมถึง login ด้วย)</li>
+        <li><b>Rate limit</b> ที่ <code>/auth/register</code> + <code>/auth/login</code>: ใช้โควตาเดียวกัน 10 ครั้ง/นาทีต่อ IP เกินได้ <code>429</code> · IP มาจาก <code>RemoteAddr</code> ปลอมด้วย <code>X-Forwarded-For</code> ไม่ได้ · เทสใน <code>router_test.go</code></li>
+        <li><b>Body limit 64 KB</b> (เกินได้ <code>413</code>) และ server timeout: ReadHeader 5s, Read 10s, Write 30s, Idle 60s (กัน slowloris)</li>
+        <li><b>ลบบัญชีแล้ว token ใช้ต่อไม่ได้ทันที</b>: JWT middleware เช็ก <code>users.is_delete</code> ทุก request (query <code>EXISTS</code> ด้วย primary key 1 ครั้ง) · เทสใน <code>auth_test.go</code> และ <code>bruno/users/getMeAfterDelete</code></li>
       </ul>
     </div>
     <div>
       <h3>ยังขาด</h3>
       <ul class="todo-list">
-        <li><b>Rate limit</b> ที่ <code>/auth/login</code> และ <code>/auth/register</code>: ตอนนี้ brute-force ได้ไม่จำกัด</li>
-        <li><b>Body limit และ server timeout</b> (Read / Write / Idle): ยังไม่ได้ตั้ง</li>
-        <li>ลบบัญชีแล้ว <b>token เดิมยังใช้ได้อีกถึง 24 ชั่วโมง</b> เพราะ middleware ไม่ได้เช็ก <code>users.is_delete</code> และ notebook / category กรองแค่ <code>user_id</code></li>
-        <li><b>Logout ไม่ได้ยกเลิก token จริง</b>: แค่ลบ cookie ออกจาก browser ถ้า token หลุดไปก่อนหน้านั้น ก็ยังใช้ได้จนหมดอายุ (ใช้ทางแก้เดียวกับข้อบน คือต้องมี revocation)</li>
+        <li><b>Logout ไม่ได้ยกเลิก token จริง</b>: แค่ลบ cookie ออกจาก browser ถ้า token หลุดไปก่อนหน้านั้น ก็ยังใช้ได้จนหมดอายุ (ต้องมี revocation เช่นเก็บ token version ไว้ใน <code>users</code>)</li>
+        <li><b>Rate limit อยู่ใน memory</b> ของ process เดียว รันหลาย instance แล้วโควตาจะแยกกัน · ถ้าวางหลัง reverse proxy ต้องตั้ง <code>e.IPExtractor</code> ไม่งั้นทุกคนนับเป็น IP ของ proxy</li>
         <li><b>Frontend กับ API ต้องอยู่ site เดียวกัน</b> ตอน deploy (เช่น <code>app.x.com</code> + <code>api.x.com</code>) เพราะ <code>SameSite=Strict</code></li>
         <li>ตอน deploy: HTTPS, secret ที่ยาวและสุ่มจริง, เปลี่ยนรหัส DB จาก <code>postgres/postgres</code>, ไม่ต้องเปิด port 5432 ออกนอกเครื่อง</li>
       </ul>
@@ -309,7 +310,6 @@
   <h2 id="next">Next steps <a class="top" href="#top">↑ สารบัญ</a></h2>
   <ol>
     <li><b>Frontend</b>: login, เลือกสมุดแบบ checkbox, list ที่เลื่อนลงไปเรื่อยๆ ได้ (ใช้ <code>next_cursor</code>) · ทุก request ใช้ <code>credentials: "include"</code> และไม่ต้องเก็บ token เอง · ถ้า dev server ไม่ได้อยู่ที่ <code>:5173</code> ให้แก้ <code>CORS_ORIGINS</code></li>
-    <li><b>Security hardening</b>: rate limit ที่ auth, body limit, timeout, เช็ก user ที่ถูกลบ</li>
     <li><b>Google auth</b></li>
     <li><b>Unit test</b> handler / service: ต้อง refactor ให้ service รับ interface ก่อน แล้วค่อยเทสเคส DB พังได้ <code>500</code></li>
     <li><b>นำเข้าจากไฟล์</b> (รูป, PDF, Excel) ให้ LLM ช่วยดึงข้อมูล → ใช้ <code>source = 'import'</code></li>

@@ -1,0 +1,119 @@
+<!--config {"lang": "th", "title": "middleware/auth.go", "documented": ["userIDKey", "TokenCookie", "tokenFrom", "UserChecker", "JWT", "UserID"], "pkgs": ["context", "http", "strings", "jwt", "uuid", "echo", "middleware", "appmw", "router"]} -->
+  <h1><code>middleware/auth.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/middleware/auth.go</code> · <a href="auth.en.html">English</a></p>
+  <p>ตรวจ JWT ก่อนเข้า route ที่ต้อง login, เช็กว่า user เจ้าของ token ยังไม่ถูกลบ แล้วเก็บ user id ไว้ให้ handler ใช้
+    ใช้กับ group <code>/users/me</code>, <code>/notebooks</code>, <code>/categories</code>, <code>/transactions</code> ใน <code>router/router.go</code></p>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#userIDKey"><code>const userIDKey = "userID"</code> · <code>const TokenCookie = "token"</code></a>
+        <span class="desc">key ของ user id ใน context และชื่อ cookie ที่ login ตั้งให้ browser</span></li>
+      <li><a href="#tokenFrom"><code>tokenFrom(c *echo.Context) (string, bool)</code></a>
+        <span class="desc">ดึง token จาก header <code>Authorization: Bearer</code> ก่อน ถ้าไม่มี header ค่อยอ่านจาก cookie</span></li>
+      <li><a href="#UserChecker"><code>type UserChecker interface</code></a>
+        <span class="desc">สิ่งที่ <code>JWT</code> ใช้ถามว่า user ยังอยู่ไหม (คือ <code>service.UserService</code>)</span></li>
+      <li><a href="#JWT"><code>JWT(secret string, users UserChecker) echo.MiddlewareFunc</code></a>
+        <span class="desc">middleware ตรวจ token และ user ถ้าผ่านเก็บ user id ไว้ใน context ถ้าไม่ผ่านตอบ 401</span></li>
+      <li><a href="#UserID"><code>UserID(c *echo.Context) uuid.UUID</code></a>
+        <span class="desc">อ่าน user id ที่ <code>JWT</code> เก็บไว้ ใช้ใน handler ของ route ที่อยู่หลัง <code>JWT</code></span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">ผูกกับ route group, ส่ง <code>UserService</code> เข้าไป, อ่าน user id ใน handler และเรียกจาก curl</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="userIDKey">ค่าคงที่ <a id="TokenCookie"></a><a class="top" href="#top">↑ สารบัญ</a></h2>
+{{legend}}
+{{pre:backend/internal/middleware/auth.go:13-16}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>userIDKey</code></td><td>ชื่อ key (<code>"userID"</code>) ที่ใช้เก็บ user id ไว้ใน <code>echo.Context</code> เป็นตัวกลางระหว่าง <code>JWT</code> (เขียน) กับ <code>UserID</code> (อ่าน)</td></tr>
+    <tr><td><code>TokenCookie</code></td><td>ชื่อ cookie (<code>"token"</code>) ที่ handler login ตั้งและ logout ลบ export ไว้ให้ <code>handler/auth.go</code> ใช้ชื่อเดียวกัน</td></tr>
+  </table></div>
+
+  <h2 id="tokenFrom"><code>tokenFrom(c *echo.Context) (string, bool)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืน token ของ request และ <code>true</code> ถ้าหาเจอ ถ้ามี header <code>Authorization</code> จะใช้ header เสมอ (Bruno, curl) และต้องเป็น <code>Bearer &lt;token&gt;</code>
+    ถ้าไม่มี header ค่อยอ่านจาก cookie <code>token</code> (browser)</p>
+{{code:backend/internal/middleware/auth.go:18-30:s1=21-24,s2=25-29}}
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>มี header: ตัด <code>"Bearer "</code> ออก ถ้าไม่มี prefix หรือ token ว่าง คืน <code>false</code> (ไม่ไปดู cookie ต่อ)</span></li>
+    <li class="s2"><span class="badge">2</span><span>ไม่มี header: อ่าน cookie <code>TokenCookie</code> ถ้าไม่มีหรือค่าว่าง คืน <code>false</code></span></li>
+  </ol>
+  <div class="note">header ชนะ cookie เสมอ ดังนั้น header ที่ผิดรูปแบบจะไม่ถูก "ช่วย" ด้วย cookie ที่ถูก (มีเทสใน <code>auth_test.go</code>)</div>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>c</code></td><td>context ของ request ปัจจุบัน</td></tr>
+    <tr><td><code>header</code></td><td>ค่าของ header <code>Authorization</code></td></tr>
+    <tr><td><code>tokenStr</code></td><td>token ที่ตัด <code>"Bearer "</code> ออกแล้ว</td></tr>
+    <tr><td><code>ok</code></td><td><code>true</code> ถ้า header ขึ้นต้นด้วย <code>"Bearer "</code></td></tr>
+    <tr><td><code>cookie</code></td><td>cookie <code>token</code> ที่ browser ส่งมา</td></tr>
+  </table></div>
+
+  <h2 id="UserChecker"><code>type UserChecker interface</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>สิ่งที่ <code>JWT</code> ต้องการเพื่อเช็กว่า user ของ token ยังอยู่ ตอนรันจริงคือ <code>service.UserService</code> ซึ่งเรียก <code>UserRepository.IsActive</code>
+    (<code>SELECT EXISTS … WHERE id = $1 AND is_delete = FALSE</code>) ใช้ interface เพื่อให้ middleware ไม่ต้อง import service และเทสส่งของปลอมได้</p>
+{{pre:backend/internal/middleware/auth.go:32-35}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>IsActive</code></td><td>คืน <code>true</code> ถ้ามี user นี้และยังไม่ถูกลบ · คืน error ถ้า DB มีปัญหา</td></tr>
+  </table></div>
+
+  <h2 id="JWT"><code>JWT(secret string, users UserChecker) echo.MiddlewareFunc</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>สร้าง middleware ที่ตรวจ token (จาก header หรือ cookie) แล้วถาม DB ว่า user ยังอยู่
+    ถ้าผ่าน จะเก็บ user id ไว้ใน context แล้วไปต่อที่ handler ถ้าไม่ผ่านตอบ <code>401</code> ทันที</p>
+{{code:backend/internal/middleware/auth.go:37-75:s1=43-46,s2=48-57,s3=59-70,s4=71-72}}
+  <p>ฟังก์ชันซ้อนกัน 3 ชั้น: ชั้นนอกรับ <code>secret</code> และ <code>users</code> ครั้งเดียวตอนตั้ง route, ชั้นกลางรับ <code>next</code> ตอน Echo ประกอบสาย middleware, ชั้นในสุดคือโค้ดที่รันทุก request</p>
+
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>หา token ด้วย <code>tokenFrom</code> ไม่เจอ → <span class="err">401</span> <code>missing or malformed token</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>ตรวจลายเซ็นด้วย secret, ยอมรับเฉพาะ HS256 และ token ต้องมีวันหมดอายุ (<code>exp</code>) และยังไม่หมด → ไม่ผ่านได้ <span class="err">401</span> <code>invalid or expired token</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>แปลง <code>sub</code> เป็น UUID → แปลงไม่ได้ <span class="err">401</span> <code>invalid token subject</code> · แล้วถาม <code>users.IsActive</code> → DB error ได้ <span class="err">500</span> · user ถูกลบแล้ว <span class="err">401</span> <code>user no longer exists</code></span></li>
+    <li class="s4"><span class="badge">4</span><span><code>c.Set(userIDKey, id)</code> แล้วเรียก <code>next(c)</code></span></li>
+  </ol>
+  <div class="note">token ที่เซ็นแล้วใช้ได้ 24 ชม. แม้ user จะลบบัญชีไปแล้ว ขั้นที่ 3 จึงต้องถาม DB ทุก request (1 query ด้วย primary key) เพื่อให้ token ของ user ที่ลบแล้วใช้ไม่ได้ทันที</div>
+
+  <h3>ตัวแปรข้างใน</h3>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>secret</code></td><td>JWT secret จาก config (<code>cfg.JWTSecret</code>) ตัวเดียวกับที่ใช้เซ็นตอน login</td></tr>
+    <tr><td><code>users</code></td><td>ตัวเช็ก user (<code>UserService</code>) ส่งมาจาก <code>router.NewServer</code></td></tr>
+    <tr><td><code>key</code></td><td><code>secret</code> แปลงเป็น <code>[]byte</code> ทำครั้งเดียวตอนสร้าง middleware ไม่ต้องแปลงใหม่ทุก request</td></tr>
+    <tr><td><code>next</code></td><td>handler ตัวถัดไปในสาย ถูกเรียกเมื่อผ่านทุกขั้นเท่านั้น</td></tr>
+    <tr><td><code>c</code></td><td>context ของ request ปัจจุบัน</td></tr>
+    <tr><td><code>tokenStr</code>, <code>ok</code></td><td>token ที่ได้จาก <code>tokenFrom</code> และว่าหาเจอไหม</td></tr>
+    <tr><td><code>claims</code></td><td>ข้อมูลใน token (<code>sub</code>, <code>exp</code> ฯลฯ) ที่ <code>ParseWithClaims</code> อ่านออกมาให้</td></tr>
+    <tr><td><code>id</code></td><td>user id (UUID) ที่ได้จาก <code>claims.Subject</code></td></tr>
+    <tr><td><code>active</code></td><td>ผลจาก <code>users.IsActive</code>: <code>false</code> ถ้า user ไม่มีแล้วหรือถูกลบ</td></tr>
+  </table></div>
+
+  <h3>ตัวเลือกที่ส่งให้ <code>jwt.ParseWithClaims</code></h3>
+  <div class="table-wrap"><table>
+    <tr><th>ตัวเลือก</th><th>ทำอะไร</th></tr>
+    <tr><td><code>func(*jwt.Token) (any, error) { return key, nil }</code></td><td>บอก library ว่าใช้ <code>key</code> ตรวจลายเซ็น</td></tr>
+    <tr><td><code>jwt.WithValidMethods([...HS256])</code></td><td>รับเฉพาะ HS256 กัน token ที่แอบเปลี่ยน alg เป็นแบบอื่น (เช่น <code>none</code>)</td></tr>
+    <tr><td><code>jwt.WithExpirationRequired()</code></td><td>token ที่ไม่มี <code>exp</code> ถือว่าไม่ผ่าน กัน token ที่ใช้ได้ตลอดไป</td></tr>
+  </table></div>
+
+  <h2 id="UserID"><code>UserID(c *echo.Context) uuid.UUID</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>อ่าน user id ที่ <code>JWT</code> เก็บไว้ใน context ใช้ใน handler เช่น <code>middleware.UserID(c)</code></p>
+{{pre:backend/internal/middleware/auth.go:77-81}}
+  <div class="note">ถ้าไม่มีค่า (route ไม่ได้อยู่หลัง <code>JWT</code>) จะได้ <code>uuid.Nil</code> กลับมาแทนที่จะ panic ดังนั้นใช้ได้เฉพาะ route ที่อยู่หลัง <code>JWT</code> เท่านั้น</div>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>c</code></td><td>context ของ request ปัจจุบัน</td></tr>
+    <tr><td><code>id</code></td><td>ค่าที่ได้จาก <code>c.Get(userIDKey)</code> แปลงเป็น <code>uuid.UUID</code> ถ้าแปลงไม่ได้จะเป็น <code>uuid.Nil</code></td></tr>
+  </table></div>
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>สร้างครั้งเดียวแล้วผูกกับทุก route group (<code>router/router.go</code>)</h3>
+{{pre:backend/internal/router/router.go:44-46}}
+  <h3>ส่ง <code>UserService</code> เป็น <code>UserChecker</code> (<code>cmd/api/main.go</code>)</h3>
+{{pre:backend/cmd/api/main.go:48-48}}
+  <h3>อ่าน user id ใน handler (<code>handler/notebook.go</code>)</h3>
+{{pre:backend/internal/handler/notebook.go:62-68}}
+  <h3>เรียกจาก client</h3>
+<pre><code>curl localhost:1323/notebooks -H "Authorization: Bearer $TOKEN"
+
+# browser: ไม่ต้องใส่ header เพราะ cookie token ไปเอง
+fetch("http://localhost:1323/notebooks", { credentials: "include" })</code></pre>
