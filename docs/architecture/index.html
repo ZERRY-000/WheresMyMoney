@@ -258,7 +258,7 @@
         <li><b>token อยู่ใน httpOnly cookie</b>: JS อ่านไม่ได้ ถ้าโดน XSS ก็ขโมย token ไปใช้ที่อื่นไม่ได้ · <code>Secure</code> · <code>SameSite=Strict</code></li>
         <li><b>กัน CSRF 2 ชั้น</b>: <code>SameSite=Strict</code> ทำให้เว็บอื่นส่ง cookie มาไม่ได้ และ <code>SameOriginWrites</code> ตอบ <code>403</code> ให้ POST/PUT/DELETE ที่ <code>Origin</code> ไม่อยู่ใน <code>CORS_ORIGINS</code> (รวมถึง login ด้วย)</li>
         <li><b>Rate limit</b> ที่ <code>/auth/register</code> + <code>/auth/login</code>: ใช้โควตาเดียวกัน 10 ครั้ง/นาทีต่อ IP เกินได้ <code>429</code> · IP มาจาก <code>RemoteAddr</code> ปลอมด้วย <code>X-Forwarded-For</code> ไม่ได้ · เทสใน <code>router_test.go</code></li>
-        <li><b>Body limit 64 KB</b> (เกินได้ <code>413</code>) และ server timeout: ReadHeader 5s, Read 10s, Write 30s, Idle 60s (กัน slowloris)</li>
+        <li><b>Body limit 64 KB</b> (เกินได้ <code>413</code>) และ server timeout: ReadHeader 5s, Read 10s, Write 30s, Idle 60s (กัน slowloris) · กด Ctrl+C หรือได้ SIGTERM แล้ว server หยุดรับ connection ใหม่และรอ request ที่ค้างอยู่ให้เสร็จก่อนปิด (สูงสุด 30s)</li>
         <li><b>ลบบัญชีแล้ว token ใช้ต่อไม่ได้ทันที</b>: JWT middleware เช็ก <code>users.is_delete</code> ทุก request (query <code>EXISTS</code> ด้วย primary key 1 ครั้ง) · เทสใน <code>auth_test.go</code> และ <code>bruno/users/getMeAfterDelete</code></li>
       </ul>
     </div>

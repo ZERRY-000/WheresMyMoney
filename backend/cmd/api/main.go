@@ -4,6 +4,9 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,14 +26,19 @@ func main() {
 		return
 	}
 
+	// Ctrl+C or SIGTERM (docker stop) cancels ctx; Start then stops taking new connections and
+	// waits for in-flight requests, and the deferred pool.Close runs on the way out
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	// connect to postgres
-	pool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		slog.Error("failed to create db pool", "error", err)
 		return
 	}
 	defer pool.Close()
-	if err := pool.Ping(context.Background()); err != nil {
+	if err := pool.Ping(ctx); err != nil {
 		slog.Error("failed to connect to db", "error", err)
 		return
 	}
@@ -50,7 +58,8 @@ func main() {
 	// Start server. Without timeouts a slow client (e.g. slowloris sending headers a byte at a time)
 	// holds a connection open forever.
 	sc := echo.StartConfig{
-		Address: ":" + cfg.Port,
+		Address:         ":" + cfg.Port,
+		GracefulTimeout: 30 * time.Second, // same as WriteTimeout, so a running export can finish
 		BeforeServeFunc: func(s *http.Server) error {
 			s.ReadHeaderTimeout = 5 * time.Second
 			s.ReadTimeout = 10 * time.Second
@@ -59,7 +68,9 @@ func main() {
 			return nil
 		},
 	}
-	if err := sc.Start(context.Background(), e); err != nil {
+	if err := sc.Start(ctx, e); err != nil {
 		e.Logger.Error("failed to start server", "error", err)
+		return
 	}
+	e.Logger.Info("server stopped")
 }
