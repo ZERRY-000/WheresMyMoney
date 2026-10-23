@@ -37,7 +37,7 @@ func main() {
 	svc := service.NewUserService(repo)
 	h := handler.NewUserHandler(svc)
 	authSvc := service.NewAuthService(svc, cfg.JWTSecret)
-	authH := handler.NewAuthHandler(authSvc)
+	authH := handler.NewAuthHandler(authSvc, cfg.CookieSecure)
 	nbRepo := repository.NewNotebookRepository(pool)
 	catRepo := repository.NewCategoryRepository(pool)
 	nbH := handler.NewNotebookHandler(service.NewNotebookService(nbRepo))

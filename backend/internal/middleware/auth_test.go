@@ -45,17 +45,25 @@ func signToken(t *testing.T, secret string, claims jwt.RegisteredClaims) string 
 func TestJWT(t *testing.T) {
 	const secret = "test-secret"
 
+	validToken := makeToken(t, secret, time.Now().Add(time.Hour))
+
 	testCases := []struct {
 		name     string
 		header   string
+		cookie   string // value of the token cookie; empty = no cookie
 		wantPass bool
 	}{
-		{"valid token", "Bearer " + makeToken(t, secret, time.Now().Add(time.Hour)), true},
-		{"no header", "", false},
-		{"missing Bearer prefix", makeToken(t, secret, time.Now().Add(time.Hour)), false},
-		{"expired", "Bearer " + makeToken(t, secret, time.Now().Add(-time.Hour)), false},
-		{"non-UUID subject", "Bearer " + makeTokenWithSubject(t, secret, "42"), false},
-		{"wrong secret", "Bearer " + makeToken(t, "other", time.Now().Add(time.Hour)), false},
+		{"valid token", "Bearer " + validToken, "", true},
+		{"no header", "", "", false},
+		{"missing Bearer prefix", validToken, "", false},
+		{"expired", "Bearer " + makeToken(t, secret, time.Now().Add(-time.Hour)), "", false},
+		{"non-UUID subject", "Bearer " + makeTokenWithSubject(t, secret, "42"), "", false},
+		{"wrong secret", "Bearer " + makeToken(t, "other", time.Now().Add(time.Hour)), "", false},
+		{"valid cookie, no header", "", validToken, true},
+		{"expired cookie", "", makeToken(t, secret, time.Now().Add(-time.Hour)), false},
+		{"garbage cookie", "", "not-a-jwt", false},
+		// the header wins, so a bad header isn't rescued by a good cookie
+		{"bad header with valid cookie", "Token " + validToken, validToken, false},
 	}
 
 	for _, testCase := range testCases {
@@ -63,6 +71,9 @@ func TestJWT(t *testing.T) {
 			echoServer := echo.New()
 			request := httptest.NewRequest(http.MethodGet, "/", nil)
 			request.Header.Set("Authorization", testCase.header)
+			if testCase.cookie != "" {
+				request.AddCookie(&http.Cookie{Name: TokenCookie, Value: testCase.cookie})
+			}
 			echoContext := echoServer.NewContext(request, httptest.NewRecorder())
 
 			handlerCalled := false

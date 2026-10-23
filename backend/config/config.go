@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/joho/godotenv"
@@ -22,6 +23,9 @@ type Config struct {
 	Port        string
 	JWTSecret   string
 	CORSOrigins []string // origins allowed to call the API from a browser
+	// CookieSecure sets Secure on the token cookie. Chrome and Firefox accept Secure cookies
+	// on http://localhost, so it stays true in dev; set COOKIE_SECURE=false only for Safari.
+	CookieSecure bool
 }
 
 func Load() (*Config, error) {
@@ -32,11 +36,16 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	cookieSecure, err := parseBool("COOKIE_SECURE", getEnv("COOKIE_SECURE", "true"))
+	if err != nil {
+		return nil, err
+	}
 	cfg := &Config{
-		DatabaseURL: getEnv("DATABASE_URL", defaultDatabaseURL),
-		Port:        getEnv("PORT", defaultPort),
-		JWTSecret:   os.Getenv("JWT_SECRET"),
-		CORSOrigins: origins,
+		DatabaseURL:  getEnv("DATABASE_URL", defaultDatabaseURL),
+		Port:         getEnv("PORT", defaultPort),
+		JWTSecret:    os.Getenv("JWT_SECRET"),
+		CORSOrigins:  origins,
+		CookieSecure: cookieSecure,
 	}
 	if cfg.JWTSecret == "" {
 		return nil, errors.New("JWT_SECRET is required")
@@ -68,6 +77,16 @@ func parseOrigins(s string) ([]string, error) {
 		return nil, errors.New("CORS_ORIGINS must list at least one origin")
 	}
 	return origins, nil
+}
+
+// parseBool accepts what strconv.ParseBool does (true/false, 1/0, t/f …) and names the
+// variable in the error, so a typo like "ture" stops startup instead of picking a default.
+func parseBool(key, s string) (bool, error) {
+	b, err := strconv.ParseBool(strings.TrimSpace(s))
+	if err != nil {
+		return false, fmt.Errorf("%s: %q is not true or false", key, s)
+	}
+	return b, nil
 }
 
 func getEnv(key, fallback string) string {

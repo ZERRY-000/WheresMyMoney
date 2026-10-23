@@ -34,7 +34,7 @@
         <mxCell id="e-user-fe" parent="1" edge="1" source="user" target="fe" value="Uses" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#999999;fontColor=#555555;labelBackgroundColor=#ffffff;dashed=1;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e-fe-api" parent="1" edge="1" source="fe" target="api" value="JSON / HTTP&lt;br&gt;Bearer JWT" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#999999;fontColor=#555555;labelBackgroundColor=#ffffff;dashed=1;">
+        <mxCell id="e-fe-api" parent="1" edge="1" source="fe" target="api" value="JSON / HTTP&lt;br&gt;JWT in httpOnly cookie" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#999999;fontColor=#555555;labelBackgroundColor=#ffffff;dashed=1;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e-api-db" parent="1" edge="1" source="api" target="db" value="SQL&lt;br&gt;pgx pool, :5432" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#707070;fontColor=#404040;labelBackgroundColor=#ffffff;">

@@ -1,0 +1,37 @@
+info:
+  name: writeFromAllowedOrigin
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks"
+  headers:
+    - name: Origin
+      value: http://localhost:5173
+  body:
+    type: json
+    data: |-
+      {
+        "name": ""
+      }
+  auth:
+    type: bearer
+    token: "{{corsToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        // empty name: passes the origin check, then fails validation, so nothing is created
+        test("the frontend origin gets past the origin check", function () {
+          expect(res.status).to.equal(400);
+          expect(res.body.message).to.equal("name is required");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

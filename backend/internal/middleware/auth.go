@@ -11,13 +11,30 @@ import (
 
 const userIDKey = "userID"
 
-// JWT verifies the Bearer token and stores the user id in the context.
+// TokenCookie is the name of the httpOnly cookie that login sets for the browser.
+const TokenCookie = "token"
+
+// tokenFrom returns the JWT of the request. An Authorization header wins and must be
+// "Bearer <token>" (Bruno, curl); only without it is the cookie used (the browser).
+func tokenFrom(c *echo.Context) (string, bool) {
+	if header := c.Request().Header.Get("Authorization"); header != "" {
+		tokenStr, ok := strings.CutPrefix(header, "Bearer ")
+		return tokenStr, ok && tokenStr != ""
+	}
+	cookie, err := c.Cookie(TokenCookie)
+	if err != nil || cookie.Value == "" {
+		return "", false
+	}
+	return cookie.Value, true
+}
+
+// JWT verifies the token (Bearer header or cookie) and stores the user id in the context.
 func JWT(secret string) echo.MiddlewareFunc {
 	key := []byte(secret)
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
-			tokenStr, ok := strings.CutPrefix(c.Request().Header.Get("Authorization"), "Bearer ")
-			if !ok || tokenStr == "" {
+			tokenStr, ok := tokenFrom(c)
+			if !ok {
 				return echo.NewHTTPError(http.StatusUnauthorized, "missing or malformed token")
 			}
 

@@ -28,6 +28,9 @@ func TestCORS(t *testing.T) {
 		{"preflight from other origin", http.MethodOptions, "/notebooks", "https://evil.example", http.MethodPost, http.StatusNoContent, ""},
 		{"401 is readable by allowed origin", http.MethodGet, "/users/me", allowedOrigin, "", http.StatusUnauthorized, allowedOrigin},
 		{"401 to other origin has no CORS header", http.MethodGet, "/users/me", "https://evil.example", "", http.StatusUnauthorized, ""},
+		// CSRF guard runs before any handler, so even login from another site's page is refused
+		{"login from other origin is 403", http.MethodPost, "/auth/login", "https://evil.example", "", http.StatusForbidden, ""},
+		{"logout from other origin is 403", http.MethodPost, "/auth/logout", "https://evil.example", "", http.StatusForbidden, ""},
 	}
 
 	for _, testCase := range testCases {
@@ -53,9 +56,10 @@ func TestCORS(t *testing.T) {
 			}
 			// an allowed preflight also lists what the real request may send
 			for name, want := range map[string]string{
-				echo.HeaderAccessControlAllowMethods: "GET,POST,PUT,DELETE",
-				echo.HeaderAccessControlAllowHeaders: "Authorization,Content-Type",
-				echo.HeaderAccessControlMaxAge:       "600",
+				echo.HeaderAccessControlAllowMethods:     "GET,POST,PUT,DELETE",
+				echo.HeaderAccessControlAllowHeaders:     "Authorization,Content-Type",
+				echo.HeaderAccessControlMaxAge:           "600",
+				echo.HeaderAccessControlAllowCredentials: "true",
 			} {
 				if got := header.Get(name); got != want {
 					t.Errorf("%s = %q, want %q", name, got, want)

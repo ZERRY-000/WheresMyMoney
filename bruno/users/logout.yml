@@ -1,0 +1,32 @@
+info:
+  name: logout
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{URL}}/auth/logout"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        const setCookie = [].concat(res.headers["set-cookie"] || []).join("; ");
+
+        test("returns 204 without a token", function () {
+          expect(res.status).to.equal(204);
+        });
+
+        test("clears the token cookie", function () {
+          expect(setCookie).to.match(/^token=;/);
+          expect(setCookie).to.include("Max-Age=0");
+          expect(setCookie).to.include("HttpOnly");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
