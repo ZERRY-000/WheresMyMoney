@@ -53,6 +53,13 @@ type TransactionSummary struct {
 	Count   int   `json:"count"`
 }
 
+// TransactionExportRow is a transaction with its notebook and category names, for export.
+type TransactionExportRow struct {
+	Transaction
+	NotebookName string
+	CategoryName *string // nil when the transaction has no category
+}
+
 // TransactionInput is the part of a transaction the user sets on create and update.
 type TransactionInput struct {
 	CategoryID *uuid.UUID

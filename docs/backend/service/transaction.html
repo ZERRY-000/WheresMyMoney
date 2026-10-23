@@ -91,7 +91,7 @@
 <main>
 <h1><code>service/transaction.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/service/transaction.go</code> · <a href="transaction.en.html">English</a></p>
-  <p>กฎของ transaction ที่ DB ไม่ได้บังคับให้: สมุดและ category ต้องเป็นของ user, type ของรายการต้องตรงกับ type ของ category การแบ่งหน้า (ดึงเกิน 1 แถวเพื่อรู้ว่ามีหน้าถัดไปไหม) และยอดรวมตาม filter เดียวกัน
+  <p>กฎของ transaction ที่ DB ไม่ได้บังคับให้: สมุดและ category ต้องเป็นของ user, type ของรายการต้องตรงกับ type ของ category การแบ่งหน้า (ดึงเกิน 1 แถวเพื่อรู้ว่ามีหน้าถัดไปไหม) ยอดรวม และ export ตาม filter เดียวกัน
     อยู่ระหว่าง <code>TransactionHandler</code> กับ repository สามตัว คือ transaction, notebook และ category</p>
 
   <nav class="toc" id="top">
@@ -109,6 +109,8 @@
         <span class="desc">หนึ่งหน้า + cursor ของหน้าถัดไป (<code>nil</code> = หน้าสุดท้าย)</span></li>
       <li><a href="#Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code></a>
         <span class="desc">ยอดรวมของรายการที่ตรงกับ filter ชุดเดียวกับ <code>Search</code></span></li>
+      <li><a href="#Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code></a>
+        <span class="desc">ทุกรายการที่ตรงกับ filter ชุดเดียวกับ <code>Search</code> สำหรับ export เป็นไฟล์</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
         <span class="desc">transaction เดียว</span></li>
       <li><a href="#Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
@@ -190,7 +192,7 @@ func NewTransactionService(repo *repository.TransactionRepository, notebooks *re
   <div class="note">เช็คก่อนเขียน DB จึงมีช่องว่างเล็กๆ ถ้า category ถูกลบพอดีระหว่างเช็คกับ insert รายการจะชี้ไป category ที่ถูกลบ ยอมรับได้สำหรับแอปที่ user ใช้คนเดียว</div>
 
   <h2 id="checkNotebooks"><code>checkNotebooks(ctx, userID uuid.UUID, ids []uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>เช็คว่าทุกสมุดใน <code>ids</code> เป็นของ user และยังไม่ถูกลบ ถ้ามีสักเล่มที่ไม่ใช่ จะคืน <code>repository.ErrNotebookNotFound</code> (handler ตอบ <span class="err">404</span>) แทนที่จะปล่อยให้ query ตัดสมุดนั้นทิ้งเงียบๆ <code>ids</code> ว่าง (ไม่ได้เลือกสมุด) ผ่านเสมอ ใช้ร่วมกันระหว่าง <code>Search</code> และ <code>Summary</code></p>
+  <p>เช็คว่าทุกสมุดใน <code>ids</code> เป็นของ user และยังไม่ถูกลบ ถ้ามีสักเล่มที่ไม่ใช่ จะคืน <code>repository.ErrNotebookNotFound</code> (handler ตอบ <span class="err">404</span>) แทนที่จะปล่อยให้ query ตัดสมุดนั้นทิ้งเงียบๆ <code>ids</code> ว่าง (ไม่ได้เลือกสมุด) ผ่านเสมอ ใช้ร่วมกันระหว่าง <code>Search</code>, <code>Summary</code> และ <code>Export</code></p>
   <pre><code class="go"><span class="c">// checkNotebooks returns ErrNotebookNotFound if any selected notebook isn't the user's,</span>
 <span class="c">// rather than letting the query silently leave it out.</span>
 func (s *TransactionService) checkNotebooks(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) error {
@@ -250,6 +252,16 @@ func (s *TransactionService) Summary(ctx context.Context, userID uuid.UUID, f mo
 		return model.TransactionSummary{}, err
 	}
 	return s.repo.Summary(ctx, userID, f)
+}</code></pre>
+
+  <h2 id="Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ทุกรายการที่ตรงกับ filter ชุดเดียวกับ <code>Search</code> พร้อมชื่อสมุดและ category ให้ handler เขียนเป็นไฟล์ CSV / XLSX ทำแบบเดียวกับ <code>Summary</code>: เช็คสมุดด้วย <code>checkNotebooks</code> ก่อน (ไม่ใช่ของ user → <span class="err">404</span>) แล้วให้ repository ดึงทุกแถว ไม่แบ่งหน้า</p>
+  <pre><code class="go"><span class="c">// Export returns every transaction matching the same filter as Search, for a file download.</span>
+func (s *TransactionService) Export(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error) {
+	if err := s.checkNotebooks(ctx, userID, f.NotebookIDs); err != nil {
+		return nil, err
+	}
+	return s.repo.Export(ctx, userID, f)
 }</code></pre>
 
   <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>

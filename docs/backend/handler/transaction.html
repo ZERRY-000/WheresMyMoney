@@ -98,6 +98,7 @@
     <tr><th>Method / path</th><th>Handler</th><th>สำเร็จ</th><th>error</th></tr>
     <tr><td><code>GET /transactions?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor=</code></td><td><a href="#List"><code>List</code></a></td><td>200 <code>{items, next_cursor}</code></td><td>400, 404</td></tr>
     <tr><td><code>GET /transactions/summary?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="#Summary"><code>Summary</code></a></td><td>200 <code>{income, expense, balance, count}</code></td><td>400, 404</td></tr>
+    <tr><td><code>GET /transactions/export?format=csv|xlsx&amp;notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="transaction_export.html#Export"><code>Export</code></a> (<code>transaction_export.go</code>)</td><td>200 ไฟล์ CSV / XLSX</td><td>400, 404</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions</code></td><td><a href="#Create"><code>Create</code></a></td><td>201 transaction</td><td>400, 404</td></tr>
     <tr><td><code>GET /transactions/:id</code></td><td><a href="#Get"><code>Get</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>PUT /transactions/:id</code></td><td><a href="#Update"><code>Update</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
@@ -126,7 +127,7 @@
       <li><a href="#decodeCursor"><code>decodeCursor(s string) (model.TransactionCursor, error)</code></a>
         <span class="desc">ข้อความจาก <code>?cursor=</code> → cursor</span></li>
       <li><a href="#bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code></a>
-        <span class="desc">อ่านและตรวจ filter ที่ list กับ summary ใช้ร่วมกัน</span></li>
+        <span class="desc">อ่านและตรวจ filter ที่ list, summary และ export ใช้ร่วมกัน</span></li>
       <li><a href="#bindTransactionPage"><code>bindTransactionPage(c *echo.Context) (model.TransactionFilter, error)</code></a>
         <span class="desc">filter + <code>limit</code> กับ <code>cursor</code> ของ <code>GET /transactions</code></span></li>
       <li><a href="#List"><code>(h *TransactionHandler) List(c *echo.Context) error</code></a>
@@ -330,7 +331,7 @@ func encodeCursor(cur model.TransactionCursor) string {
 }</code></pre>
 
   <h2 id="bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>อ่าน filter จาก query string ที่ <code>GET /transactions</code> กับ <code>GET /transactions/summary</code> ใช้ร่วมกัน ได้แก่ <code>notebook_id</code>, <code>type</code>, <code>category_id</code>, <code>from</code>, <code>to</code> ทุก param ไม่บังคับ ค่าที่ผิดได้ <span class="err">400</span> พร้อมข้อความบอกว่าผิดตรงไหน ไม่ได้อ่าน <code>limit</code> และ <code>cursor</code> (ดู <code>bindTransactionPage</code>)</p>
+  <p>อ่าน filter จาก query string ที่ <code>GET /transactions</code>, <code>GET /transactions/summary</code> และ <code>GET /transactions/export</code> ใช้ร่วมกัน ได้แก่ <code>notebook_id</code>, <code>type</code>, <code>category_id</code>, <code>from</code>, <code>to</code> ทุก param ไม่บังคับ ค่าที่ผิดได้ <span class="err">400</span> พร้อมข้อความบอกว่าผิดตรงไหน ไม่ได้อ่าน <code>limit</code> และ <code>cursor</code> (ดู <code>bindTransactionPage</code>)</p>
   <div class="code">
 <div><span class="c">// bindTransactionFilter reads the filters shared by GET /transactions and</span></div>
 <div><span class="c">// GET /transactions/summary: notebook_id (repeatable), type, category_id, from, to (RFC 3339).</span></div>
@@ -571,6 +572,7 @@ func encodeCursor(cur model.TransactionCursor) string {
   <pre><code class="go">	transactions := e.Group("/transactions", appmw.JWT(jwtSecret))
 	transactions.GET("", tx.List)            <span class="c">// ?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor=</span>
 	transactions.GET("/summary", tx.Summary) <span class="c">// same filters as above, without limit and cursor</span>
+	transactions.GET("/export", tx.Export)   <span class="c">// same filters as summary, plus format=csv|xlsx</span>
 	transactions.GET("/:id", tx.Get)
 	transactions.PUT("/:id", tx.Update)
 	transactions.DELETE("/:id", tx.Delete)</code></pre>

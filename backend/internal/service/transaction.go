@@ -85,6 +85,14 @@ func (s *TransactionService) Summary(ctx context.Context, userID uuid.UUID, f mo
 	}
 	return s.repo.Summary(ctx, userID, f)
 }
+
+// Export returns every transaction matching the same filter as Search, for a file download.
+func (s *TransactionService) Export(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error) {
+	if err := s.checkNotebooks(ctx, userID, f.NotebookIDs); err != nil {
+		return nil, err
+	}
+	return s.repo.Export(ctx, userID, f)
+}
 func (s *TransactionService) GetByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (model.Transaction, error) {
 	return s.repo.GetByID(ctx, userID, id)
 }

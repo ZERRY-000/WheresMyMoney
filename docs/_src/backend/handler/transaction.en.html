@@ -8,6 +8,7 @@
     <tr><th>Method / path</th><th>Handler</th><th>Success</th><th>Errors</th></tr>
     <tr><td><code>GET /transactions?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor=</code></td><td><a href="#List"><code>List</code></a></td><td>200 <code>{items, next_cursor}</code></td><td>400, 404</td></tr>
     <tr><td><code>GET /transactions/summary?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="#Summary"><code>Summary</code></a></td><td>200 <code>{income, expense, balance, count}</code></td><td>400, 404</td></tr>
+    <tr><td><code>GET /transactions/export?format=csv|xlsx&amp;notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="transaction_export.en.html#Export"><code>Export</code></a> (<code>transaction_export.go</code>)</td><td>200 CSV / XLSX file</td><td>400, 404</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions</code></td><td><a href="#Create"><code>Create</code></a></td><td>201 transaction</td><td>400, 404</td></tr>
     <tr><td><code>GET /transactions/:id</code></td><td><a href="#Get"><code>Get</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>PUT /transactions/:id</code></td><td><a href="#Update"><code>Update</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
@@ -36,7 +37,7 @@
       <li><a href="#decodeCursor"><code>decodeCursor(s string) (model.TransactionCursor, error)</code></a>
         <span class="desc">The <code>?cursor=</code> string → a cursor</span></li>
       <li><a href="#bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code></a>
-        <span class="desc">Reads and checks the filters shared by list and summary</span></li>
+        <span class="desc">Reads and checks the filters shared by list, summary and export</span></li>
       <li><a href="#bindTransactionPage"><code>bindTransactionPage(c *echo.Context) (model.TransactionFilter, error)</code></a>
         <span class="desc">The filters + <code>limit</code> and <code>cursor</code> of <code>GET /transactions</code></span></li>
       <li><a href="#List"><code>(h *TransactionHandler) List(c *echo.Context) error</code></a>
@@ -132,7 +133,7 @@
   {{pre:backend/internal/handler/transaction.go:122-140}}
 
   <h2 id="bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Reads the filters shared by <code>GET /transactions</code> and <code>GET /transactions/summary</code> from the query string: <code>notebook_id</code>, <code>type</code>, <code>category_id</code>, <code>from</code>, <code>to</code>. Every param is optional; a bad value gives <span class="err">400</span> with a message saying what is wrong. It doesn't read <code>limit</code> or <code>cursor</code> (see <code>bindTransactionPage</code>).</p>
+  <p>Reads the filters shared by <code>GET /transactions</code>, <code>GET /transactions/summary</code> and <code>GET /transactions/export</code> from the query string: <code>notebook_id</code>, <code>type</code>, <code>category_id</code>, <code>from</code>, <code>to</code>. Every param is optional; a bad value gives <span class="err">400</span> with a message saying what is wrong. It doesn't read <code>limit</code> or <code>cursor</code> (see <code>bindTransactionPage</code>).</p>
   {{code:backend/internal/handler/transaction.go:142-185:s1=145-158,s2=159-171,s3=172-183,s4=184-184}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
@@ -215,7 +216,7 @@
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>Attach the routes (<code>router/router.go</code>)</h3>
   {{pre:backend/internal/router/router.go:31-31}}
-  {{pre:backend/internal/router/router.go:40-45}}
+  {{pre:backend/internal/router/router.go:40-46}}
   <h3>Call from a client: two notebooks, January expenses, then the next page</h3>
 <pre><code>curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00&amp;limit=20" \
   -H "Authorization: Bearer $TOKEN"

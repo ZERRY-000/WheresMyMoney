@@ -106,6 +106,37 @@ func (r *TransactionRepository) Search(ctx context.Context, userID uuid.UUID, f 
 	return transactions, rows.Err()
 }
 
+// Export returns every one of the user's transactions matching f (f.Limit is not used),
+// in the same order as Search, with notebook and category names. A deleted category
+// still shows its name, since the transaction still points to it.
+func (r *TransactionRepository) Export(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error) {
+	where, args := transactionWhere(userID, f)
+	rows, err := r.db.Query(ctx,
+		`SELECT `+transactionColumns+`, n.name, c.name
+		FROM transactions t JOIN notebooks n ON n.id = t.notebook_id
+		LEFT JOIN categories c ON c.id = t.category_id
+		WHERE `+where+`
+		ORDER BY t.occurred_at DESC, t.id DESC`,
+		args...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []model.TransactionExportRow{}
+	for rows.Next() {
+		var r model.TransactionExportRow
+		t := &r.Transaction
+		if err := rows.Scan(&t.ID, &t.NotebookID, &t.CategoryID, &t.Type, &t.Topic, &t.Detail, &t.Amount,
+			&t.OccurredAt, &t.Source, &t.IsDelete, &t.CreatedAt, &t.UpdatedAt, &r.NotebookName, &r.CategoryName); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // Summary totals the user's transactions matching f (f.After and f.Limit are not used).
 // SUM of a BIGINT is NUMERIC in Postgres, so it is cast back to BIGINT for int64.
 func (r *TransactionRepository) Summary(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error) {

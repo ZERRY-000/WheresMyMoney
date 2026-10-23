@@ -1,7 +1,7 @@
-<!--config {"lang": "th", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionSummary", "TransactionInput"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
+<!--config {"lang": "th", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionSummary", "TransactionExportRow", "TransactionInput"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
   <h1><code>model/transaction.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/model/transaction.go</code> · <a href="transaction.en.html">English</a></p>
-  <p>struct ของ transaction: หนึ่งแถวในตาราง <code>transactions</code> (<code>Transaction</code>), ข้อมูลที่ user ส่งมาตอนสร้าง/แก้ (<code>TransactionInput</code>) เงื่อนไขกับตำแหน่งของ list แบบแบ่งหน้า (<code>TransactionFilter</code>, <code>TransactionCursor</code>) และยอดรวม (<code>TransactionSummary</code>)
+  <p>struct ของ transaction: หนึ่งแถวในตาราง <code>transactions</code> (<code>Transaction</code>), ข้อมูลที่ user ส่งมาตอนสร้าง/แก้ (<code>TransactionInput</code>) เงื่อนไขกับตำแหน่งของ list แบบแบ่งหน้า (<code>TransactionFilter</code>, <code>TransactionCursor</code>) ยอดรวม (<code>TransactionSummary</code>) และแถวของไฟล์ export (<code>TransactionExportRow</code>)
     ใช้ร่วมกันทั้ง handler, service และ repository</p>
 
   <nav class="toc" id="top">
@@ -17,6 +17,8 @@
         <span class="desc">ตำแหน่งของแถวสุดท้ายในหน้า หน้าถัดไปเริ่มต่อจากตรงนี้</span></li>
       <li><a href="#TransactionSummary"><code>type TransactionSummary struct</code></a>
         <span class="desc">ยอดรายรับ รายจ่าย คงเหลือ และจำนวนรายการ ที่ <code>GET /transactions/summary</code> ตอบกลับ</span></li>
+      <li><a href="#TransactionExportRow"><code>type TransactionExportRow struct</code></a>
+        <span class="desc">transaction + ชื่อสมุดและชื่อ category หนึ่งแถวของไฟล์ export</span></li>
       <li><a href="#TransactionInput"><code>type TransactionInput struct</code></a>
         <span class="desc">field ที่ user ตั้งเองได้ตอน create และ update</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
@@ -90,16 +92,26 @@
   </table></div>
   <div class="note">ถ้าไม่มีรายการเลย ทุก field เป็น <code>0</code> ไม่ใช่ <code>null</code> (repository ใช้ <code>COALESCE(..., 0)</code>) ถ้ากรอง <code>type=income</code> ค่า <code>expense</code> จะเป็น <code>0</code> และ <code>balance</code> เท่ากับ <code>income</code></div>
 
+  <h2 id="TransactionExportRow"><code>type TransactionExportRow struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>หนึ่งแถวของ <code>GET /transactions/export</code>: transaction ทั้งตัว บวกชื่อสมุดกับชื่อ category ที่ repository join มา เพราะในไฟล์ต้องแสดงชื่อ ไม่ใช่ UUID ไม่มี JSON tag เพราะไม่ได้ส่งเป็น JSON (handler เขียนเป็น CSV / XLSX เอง)</p>
+  {{pre:backend/internal/model/transaction.go:56-61}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>คืออะไร</th></tr>
+    <tr><td><code>Transaction</code></td><td>embed ทั้ง struct เข้าไป เรียก <code>r.Topic</code>, <code>r.Amount</code> ได้ตรงๆ ไม่ต้องผ่าน <code>r.Transaction</code></td></tr>
+    <tr><td><code>NotebookName</code></td><td>ชื่อสมุด (<code>notebooks.name</code>) มีเสมอ</td></tr>
+    <tr><td><code>CategoryName</code></td><td>ชื่อ category <code>nil</code> ถ้ารายการไม่มี category ถ้า category ถูกลบไปแล้วยังได้ชื่อเดิม</td></tr>
+  </table></div>
+
   <h2 id="TransactionInput"><code>type TransactionInput struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>field ที่ user ตั้งได้ handler ตรวจแล้วสร้าง struct นี้ (<code>bindTransaction</code>) ใช้ทั้งตอน create และ update ไม่มี <code>ID</code>, <code>NotebookID</code>, <code>Source</code> และเวลา เพราะ server เป็นคนกำหนดเอง</p>
-  {{pre:backend/internal/model/transaction.go:56-64}}
+  {{pre:backend/internal/model/transaction.go:63-71}}
   <div class="note">update ใช้ struct เดียวกันทั้งก้อน <code>PUT /transactions/:id</code> จึงแทนที่ทุก field ถ้าไม่ส่ง <code>detail</code> มา detail เดิมจะกลายเป็น <code>null</code></div>
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>handler สร้าง filter จาก query string (<code>handler/transaction.go</code>)</h3>
   {{pre:backend/internal/handler/transaction.go:144-158}}
   <h3>repository ใช้ input ตอน insert (<code>repository/transaction.go</code>)</h3>
-  {{pre:backend/internal/repository/transaction.go:137-147}}
+  {{pre:backend/internal/repository/transaction.go:168-178}}
   <h3>JSON ที่ <code>GET /transactions?limit=1</code> ตอบกลับ</h3>
 <pre><code>{
   "items": [

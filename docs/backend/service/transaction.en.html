@@ -91,7 +91,7 @@
 <main>
 <h1><code>service/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/service/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
-  <p>The transaction rules the DB doesn't enforce: the notebook and category must be the user's, a transaction's type must match its category's type, paging (fetching one extra row to know whether there is a next page), and totals over the same filter.
+  <p>The transaction rules the DB doesn't enforce: the notebook and category must be the user's, a transaction's type must match its category's type, paging (fetching one extra row to know whether there is a next page), and totals and export over the same filter.
     Sits between <code>TransactionHandler</code> and three repositories: transaction, notebook and category.</p>
 
   <nav class="toc" id="top">
@@ -109,6 +109,8 @@
         <span class="desc">One page + the cursor of the next page (<code>nil</code> = last page)</span></li>
       <li><a href="#Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code></a>
         <span class="desc">Totals of the transactions matching the same filter as <code>Search</code></span></li>
+      <li><a href="#Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code></a>
+        <span class="desc">Every transaction matching the same filter as <code>Search</code>, for a file export</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
         <span class="desc">One transaction</span></li>
       <li><a href="#Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
@@ -190,7 +192,7 @@ func NewTransactionService(repo *repository.TransactionRepository, notebooks *re
   <div class="note">It checks before writing, so there is a small gap: if the category is deleted right between the check and the insert, the transaction points at a deleted category. Acceptable for a single-user app.</div>
 
   <h2 id="checkNotebooks"><code>checkNotebooks(ctx, userID uuid.UUID, ids []uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Checks that every notebook in <code>ids</code> is the user's and not deleted. If one isn't, it returns <code>repository.ErrNotebookNotFound</code> (the handler answers <span class="err">404</span>) instead of letting the query silently drop that notebook. Empty <code>ids</code> (no notebook selected) always passes. Shared by <code>Search</code> and <code>Summary</code>.</p>
+  <p>Checks that every notebook in <code>ids</code> is the user's and not deleted. If one isn't, it returns <code>repository.ErrNotebookNotFound</code> (the handler answers <span class="err">404</span>) instead of letting the query silently drop that notebook. Empty <code>ids</code> (no notebook selected) always passes. Shared by <code>Search</code>, <code>Summary</code> and <code>Export</code>.</p>
   <pre><code class="go"><span class="c">// checkNotebooks returns ErrNotebookNotFound if any selected notebook isn't the user's,</span>
 <span class="c">// rather than letting the query silently leave it out.</span>
 func (s *TransactionService) checkNotebooks(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) error {
@@ -250,6 +252,16 @@ func (s *TransactionService) Summary(ctx context.Context, userID uuid.UUID, f mo
 		return model.TransactionSummary{}, err
 	}
 	return s.repo.Summary(ctx, userID, f)
+}</code></pre>
+
+  <h2 id="Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Every transaction matching the same filter as <code>Search</code>, with notebook and category names, for the handler to write as a CSV / XLSX file. Works like <code>Summary</code>: checks the notebooks with <code>checkNotebooks</code> first (not the user's → <span class="err">404</span>), then lets the repository fetch every row; no paging.</p>
+  <pre><code class="go"><span class="c">// Export returns every transaction matching the same filter as Search, for a file download.</span>
+func (s *TransactionService) Export(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error) {
+	if err := s.checkNotebooks(ctx, userID, f.NotebookIDs); err != nil {
+		return nil, err
+	}
+	return s.repo.Export(ctx, userID, f)
 }</code></pre>
 
   <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
