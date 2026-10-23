@@ -22,6 +22,26 @@ runtime:
         if (res.status === 200 && res.body.token) {
           bru.setVar("token", res.body.token);
         }
+    - type: tests
+      code: |-
+        // set-cookie may come back as an array; join to one string to search it
+        const setCookie = [].concat(res.headers["set-cookie"] || []).join("; ");
+
+        test("returns 200 with a token in the body", function () {
+          expect(res.status).to.equal(200);
+          expect(res.body.token).to.be.a("string");
+        });
+
+        test("sets the token cookie for the browser", function () {
+          expect(setCookie).to.include("token=" + res.body.token);
+        });
+
+        test("cookie is HttpOnly, Secure, SameSite=Strict and lasts 24h", function () {
+          expect(setCookie).to.include("HttpOnly");
+          expect(setCookie).to.include("Secure");
+          expect(setCookie).to.include("SameSite=Strict");
+          expect(setCookie).to.include("Max-Age=86400");
+        });
 
 settings:
   encodeUrl: true

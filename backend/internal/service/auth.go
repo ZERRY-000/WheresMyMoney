@@ -16,7 +16,8 @@ import (
 // callers can't tell which emails are registered.
 var ErrInvalidCredentials = errors.New("invalid email or password")
 
-const tokenTTL = 24 * time.Hour
+// TokenTTL is how long a login lasts; the handler also uses it as the cookie's Max-Age.
+const TokenTTL = 24 * time.Hour
 
 type AuthService struct {
 	users     *UserService
@@ -48,7 +49,7 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
 		Subject:   u.ID.String(),
 		IssuedAt:  jwt.NewNumericDate(now),
-		ExpiresAt: jwt.NewNumericDate(now.Add(tokenTTL)),
+		ExpiresAt: jwt.NewNumericDate(now.Add(TokenTTL)),
 	})
 	return token.SignedString(s.jwtSecret)
 }

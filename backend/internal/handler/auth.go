@@ -8,16 +8,34 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"wheresmymoney/internal/middleware"
 	"wheresmymoney/internal/repository"
 	"wheresmymoney/internal/service"
 )
 
 type AuthHandler struct {
-	svc *service.AuthService
+	svc          *service.AuthService
+	cookieSecure bool // Secure flag of the token cookie (config COOKIE_SECURE)
 }
 
-func NewAuthHandler(svc *service.AuthService) *AuthHandler {
-	return &AuthHandler{svc: svc}
+func NewAuthHandler(svc *service.AuthService, cookieSecure bool) *AuthHandler {
+	return &AuthHandler{svc: svc, cookieSecure: cookieSecure}
+}
+
+// tokenCookie builds the token cookie; login and logout share it so the attributes match
+// (a browser only replaces a cookie with the same name, path and domain).
+// HttpOnly keeps it away from JS (XSS can't read it); SameSite=Strict keeps other sites'
+// pages from sending it, so the frontend and the API must be on the same site.
+func (h *AuthHandler) tokenCookie(value string, maxAge int) *http.Cookie {
+	return &http.Cookie{
+		Name:     middleware.TokenCookie,
+		Value:    value,
+		Path:     "/",
+		MaxAge:   maxAge, // seconds; negative deletes the cookie
+		HttpOnly: true,
+		Secure:   h.cookieSecure,
+		SameSite: http.SameSiteStrictMode,
+	}
 }
 
 type registerRequest struct {
@@ -79,5 +97,14 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
+	// the browser keeps the cookie; the token in the body is for non-browser clients (Bruno, curl)
+	c.SetCookie(h.tokenCookie(token, int(service.TokenTTL.Seconds())))
 	return c.JSON(http.StatusOK, map[string]string{"token": token})
+}
+
+// Logout clears the token cookie. It needs no token and always succeeds. The JWT itself
+// stays valid until it expires (it is stateless); this only removes the browser's copy.
+func (h *AuthHandler) Logout(c *echo.Context) error {
+	c.SetCookie(h.tokenCookie("", -1))
+	return c.NoContent(http.StatusNoContent)
 }

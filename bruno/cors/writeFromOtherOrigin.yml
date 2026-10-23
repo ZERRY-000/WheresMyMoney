@@ -1,0 +1,36 @@
+info:
+  name: writeFromOtherOrigin
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks"
+  headers:
+    - name: Origin
+      value: https://evil.example
+  body:
+    type: json
+    data: |-
+      {
+        "name": ""
+      }
+  auth:
+    type: bearer
+    token: "{{corsToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("a write from another site is refused before the handler", function () {
+          expect(res.status).to.equal(403);
+          expect(res.body.message).to.equal("origin not allowed");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

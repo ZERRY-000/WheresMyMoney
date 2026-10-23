@@ -38,3 +38,32 @@ func TestParseOrigins(t *testing.T) {
 		})
 	}
 }
+
+func TestParseBool(t *testing.T) {
+	testCases := []struct {
+		input   string
+		want    bool
+		wantErr bool
+	}{
+		{"true", true, false},
+		{"false", false, false},
+		{" FALSE ", false, false},
+		{"1", true, false},
+		{"0", false, false},
+		{"ture", false, true},
+		{"yes", false, true},
+		{"", false, true},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.input, func(t *testing.T) {
+			got, err := parseBool("COOKIE_SECURE", testCase.input)
+			if (err != nil) != testCase.wantErr {
+				t.Fatalf("err = %v, want error = %v", err, testCase.wantErr)
+			}
+			if got != testCase.want {
+				t.Errorf("got %v, want %v", got, testCase.want)
+			}
+		})
+	}
+}

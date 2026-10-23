@@ -17,15 +17,19 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	// before the JWT groups, so a preflight (OPTIONS, no token) gets 204 instead of 401,
 	// and error responses like 401 still carry the CORS headers the browser needs to read them
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
-		AllowOrigins:  corsOrigins,
-		AllowMethods:  []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete},
-		AllowHeaders:  []string{echo.HeaderAuthorization, echo.HeaderContentType},
-		ExposeHeaders: []string{echo.HeaderContentDisposition}, // export filename
-		MaxAge:        600,                                     // seconds the browser may cache a preflight
+		AllowOrigins:     corsOrigins,
+		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete},
+		AllowHeaders:     []string{echo.HeaderAuthorization, echo.HeaderContentType},
+		ExposeHeaders:    []string{echo.HeaderContentDisposition}, // export filename
+		AllowCredentials: true,                                    // the token is a cookie; the frontend fetches with credentials: "include"
+		MaxAge:           600,                                     // seconds the browser may cache a preflight
 	}))
+	// CSRF guard for the cookie: writes from other origins get 403 (login included)
+	e.Use(appmw.SameOriginWrites(corsOrigins))
 
 	e.POST("/auth/register", auth.Register)
 	e.POST("/auth/login", auth.Login)
+	e.POST("/auth/logout", auth.Logout)
 
 	// routes below require a valid token; the user id comes from it
 	me := e.Group("/users/me", appmw.JWT(jwtSecret))
