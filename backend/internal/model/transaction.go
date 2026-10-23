@@ -45,6 +45,14 @@ type TransactionCursor struct {
 	ID         uuid.UUID
 }
 
+// TransactionSummary is the total of the transactions matching a filter, in satang.
+type TransactionSummary struct {
+	Income  int64 `json:"income"`
+	Expense int64 `json:"expense"`
+	Balance int64 `json:"balance"` // Income - Expense; negative when spending more than earned
+	Count   int   `json:"count"`
+}
+
 // TransactionInput is the part of a transaction the user sets on create and update.
 type TransactionInput struct {
 	CategoryID *uuid.UUID

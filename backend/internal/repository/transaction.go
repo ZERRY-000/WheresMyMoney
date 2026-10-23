@@ -41,10 +41,9 @@ func scanTransaction(row pgx.Row) (model.Transaction, error) {
 // filters by its user_id, so a transaction in someone else's (or a deleted)
 // notebook looks the same as a missing one.
 
-// Search returns up to f.Limit of the user's transactions matching f, newest first
-// (occurred_at DESC, id DESC, so rows with the same time keep a fixed order and
-// keyset paging with f.After never skips or repeats one).
-func (r *TransactionRepository) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error) {
+// transactionWhere builds the WHERE conditions (joined with AND) and their arguments
+// for the user's active transactions matching f. f.Limit is not used.
+func transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any) {
 	where := []string{"n.user_id = $1", "n.is_delete = FALSE", "t.is_delete = FALSE"}
 	args := []any{userID}
 	// add appends a condition whose %d placeholders get the next argument numbers
@@ -74,11 +73,19 @@ func (r *TransactionRepository) Search(ctx context.Context, userID uuid.UUID, f 
 	if f.After != nil {
 		add("(t.occurred_at, t.id) < ($%d, $%d)", f.After.OccurredAt, f.After.ID)
 	}
+	return strings.Join(where, " AND "), args
+}
+
+// Search returns up to f.Limit of the user's transactions matching f, newest first
+// (occurred_at DESC, id DESC, so rows with the same time keep a fixed order and
+// keyset paging with f.After never skips or repeats one).
+func (r *TransactionRepository) Search(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error) {
+	where, args := transactionWhere(userID, f)
 	args = append(args, f.Limit)
 
 	rows, err := r.db.Query(ctx,
 		`SELECT `+transactionColumns+` FROM transactions t JOIN notebooks n ON n.id = t.notebook_id
-		WHERE `+strings.Join(where, " AND ")+`
+		WHERE `+where+`
 		ORDER BY t.occurred_at DESC, t.id DESC
 		LIMIT $`+strconv.Itoa(len(args)),
 		args...,
@@ -97,6 +104,24 @@ func (r *TransactionRepository) Search(ctx context.Context, userID uuid.UUID, f 
 		transactions = append(transactions, t)
 	}
 	return transactions, rows.Err()
+}
+
+// Summary totals the user's transactions matching f (f.After and f.Limit are not used).
+// SUM of a BIGINT is NUMERIC in Postgres, so it is cast back to BIGINT for int64.
+func (r *TransactionRepository) Summary(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error) {
+	where, args := transactionWhere(userID, f)
+	var s model.TransactionSummary
+	err := r.db.QueryRow(ctx,
+		`SELECT
+			COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'income'), 0)::bigint,
+			COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'expense'), 0)::bigint,
+			count(*)
+		FROM transactions t JOIN notebooks n ON n.id = t.notebook_id
+		WHERE `+where,
+		args...,
+	).Scan(&s.Income, &s.Expense, &s.Count)
+	s.Balance = s.Income - s.Expense
+	return s, err
 }
 
 func (r *TransactionRepository) GetByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (model.Transaction, error) {

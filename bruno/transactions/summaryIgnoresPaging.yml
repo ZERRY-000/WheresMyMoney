@@ -1,0 +1,30 @@
+info:
+  name: summaryIgnoresPaging
+  type: http
+  seq: 41
+
+http:
+  method: GET
+  url: "{{URL}}/transactions/summary?notebook_id={{txNotebookId}}&limit=1&cursor=not-a-cursor"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("limit and cursor are ignored", function () {
+          expect(res.status).to.equal(200);
+        });
+
+        test("counts every transaction, not one page", function () {
+          expect(res.body.count).to.equal(bru.getVar("listCount"));
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

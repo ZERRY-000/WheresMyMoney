@@ -16,6 +16,7 @@ runtime:
       code: |-
         if (res.status === 200 && res.body.items.length) {
           bru.setVar("bobTransactionId", res.body.items[0].id);
+          bru.setVar("bobCount", res.body.items.length);
         }
     - type: tests
       code: |-
