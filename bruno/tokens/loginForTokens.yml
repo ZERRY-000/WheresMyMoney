@@ -1,0 +1,36 @@
+info:
+  name: loginForTokens
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{URL}}/auth/login"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "alice@seed.local",
+        "password": "password123"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 200 && res.body.token) {
+          bru.setVar("validToken", res.body.token);
+        }
+    - type: tests
+      code: |-
+        test("alice logs in (run `go run ./cmd/seed` first if this fails)", function () {
+          expect(res.status).to.equal(200);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

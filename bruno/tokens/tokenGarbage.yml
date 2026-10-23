@@ -1,0 +1,30 @@
+info:
+  name: tokenGarbage
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{URL}}/users/me"
+  auth:
+    type: bearer
+    token: not-a-jwt
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 401", function () {
+          expect(res.status).to.equal(401);
+        });
+
+        test("says invalid or expired token", function () {
+          expect(res.body.message).to.equal("invalid or expired token");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
