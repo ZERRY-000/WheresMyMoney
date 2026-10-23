@@ -7,6 +7,7 @@ Expense tracker: Go backend (Echo v5, pgx v5, JWT), Postgres 17 in Docker. Front
 - `backend/migrations`: SQL migrations. `docs/er-diagram.drawio`: ER diagram of the schema.
 - `bruno/`: Bruno API test collection (YAML). Env file holds only `URL`; scripts use `bru.setVar`, never `setEnvVar`, so no token is written to git.
 - `docs/backend/<package>/`: HTML docs per Go file, built from `docs/_src/` by the `html-docs` skill.
+- `docs/architecture/`: architecture overview (C4 levels 1–3, `index.html` + `index.en.html`). Diagrams are `diagrams/*.drawio`; after editing one (or `docs/er-diagram.drawio`), run `bash docs/architecture/export-diagrams.sh` and commit the regenerated SVGs.
 - `_script/`: personal notes. `commands/` (how to run things, one file per topic: docker, database, backend, bruno), `idea.txt` (feature ideas), `next-task.txt` (todo list).
 
 ## Conventions

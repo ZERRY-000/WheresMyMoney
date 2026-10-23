@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WheresMyMoney Architecture</title>
+<style>
+  :root {
+    --bg: #fafaf9; --fg: #1c1917; --muted: #57534e; --border: #e7e5e4;
+    --card: #ffffff; --code-bg: #f5f5f4; --accent: #0f766e; --err: #b91c1c; --ok: #15803d; --warn: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --muted: #a8a29e; --border: #44403c;
+      --card: #292524; --code-bg: #0c0a09; --accent: #2dd4bf; --err: #f87171; --ok: #4ade80; --warn: #fbbf24;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.7rem; margin: 0 0 4px; }
+  h2 { font-size: 1.3rem; margin: 48px 0 8px; padding-top: 16px; border-top: 1px solid var(--border); scroll-margin-top: 16px; }
+  h3 { font-size: 1.05rem; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  code { font: 0.88em ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .table-wrap { overflow-x: auto; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td.nw { white-space: nowrap; }
+  ul, ol { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .m { display: inline-block; min-width: 4.2em; font: 600 0.78rem ui-monospace, Consolas, monospace; }
+  .m-get { color: var(--ok); } .m-post { color: var(--accent); } .m-put { color: var(--warn); } .m-delete { color: var(--err); }
+  .lock { color: var(--muted); font-size: 0.85rem; }
+  html { scroll-behavior: smooth; }
+  h2 .top { float: right; font-size: 0.8rem; font-weight: 400; text-decoration: none; }
+  .toc { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; margin: 16px 0; }
+  .toc strong { font-size: 0.85rem; color: var(--muted); }
+  .toc ol { margin: 4px 0 0; }
+  .toc a { text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc .desc { color: var(--muted); font-size: 0.9rem; }
+  .note { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+  .note.warn { border-left-color: var(--warn); }
+  /* draw.io SVGs are exported in the light theme, so they always sit on a white card */
+  figure.diagram { margin: 16px 0; background: #ffffff; border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
+  figure.diagram a { display: block; padding: 12px; }
+  figure.diagram img { display: block; width: 100%; min-width: 640px; height: auto; }
+  figure.diagram figcaption { padding: 8px 12px; font-size: 0.85rem; color: #57534e; border-top: 1px solid #e7e5e4; background: #fafaf9; }
+  .levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 12px 0; }
+  .levels div { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  .levels b { display: block; color: var(--accent); }
+  .levels span { color: var(--muted); font-size: 0.9rem; }
+  .cards { display: grid; gap: 12px; margin: 12px 0; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+  .card h3 { margin: 0 0 6px; }
+  .card dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
+  .card dt { color: var(--muted); font-size: 0.85rem; padding-top: 2px; }
+  .card dd { margin: 0; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .ok-list li::marker { content: "✓  "; color: var(--ok); }
+  .todo-list li::marker { content: "!  "; color: var(--warn); font-weight: 700; }
+  @media (max-width: 520px) { .card dl { grid-template-columns: 1fr; } .card dt { padding-top: 6px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>WheresMyMoney: Backend Architecture</h1>
+  <p class="sub">Architecture Overview · updated 2026-10-23 · <a href="index.html">ภาษาไทย</a></p>
+  <p>WheresMyMoney is an income and expense tracker. One user has several notebooks; each notebook holds transactions, which can be tagged with a category. Only the backend exists so far: a Go API (Echo v5 + pgx v5 + JWT) and PostgreSQL 17 running in Docker. The frontend has not been started.</p>
+
+  <div class="note">
+    <strong>How to read this page: the C4 model</strong>
+    <p>This page follows the <b>C4 model</b>: it zooms from the big picture into the details, like zooming Google Maps from a country down to a house. Levels 1–2 are enough for an overview; read levels 3–4 before changing code.</p>
+    <div class="levels">
+      <div><b>1. Context</b><span>Who uses the system and what outside systems it talks to</span></div>
+      <div><b>2. Container</b><span>The separately running programs inside it (API, DB…)</span></div>
+      <div><b>3. Component</b><span>The parts inside the API</span></div>
+      <div><b>4. Code</b><span>Function by function, in <a href="../backend/middleware/auth.en.html">docs/backend/</a></span></div>
+    </div>
+    <p>A C4 "Container" is not a Docker container. It means any separately running program or data store.</p>
+  </div>
+
+  <nav class="toc" id="top">
+    <strong>Contents</strong>
+    <ol>
+      <li><a href="#context">Level 1: Context</a> <span class="desc">the system and its users</span></li>
+      <li><a href="#containers">Level 2: Containers</a> <span class="desc">API, database, dev tools</span></li>
+      <li><a href="#components">Level 3: Components</a> <span class="desc">handler → service → repository</span></li>
+      <li><a href="#request-flow">One request, end to end</a> <span class="desc">creating a transaction</span></li>
+      <li><a href="#data-model">Data model</a> <span class="desc">tables, indexes, constraints</span></li>
+      <li><a href="#api">API</a> <span class="desc">every endpoint</span></li>
+      <li><a href="#security">Security</a> <span class="desc">what is in place and what is missing</span></li>
+      <li><a href="#decisions">Decisions</a> <span class="desc">why things are the way they are</span></li>
+      <li><a href="#next">Next steps</a></li>
+    </ol>
+  </nav>
+
+  <!-- ===== Level 1 ===== -->
+  <h2 id="context">1. Context <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Fully zoomed out, there is one kind of user: someone recording their own income and expenses. The system does not call any outside service yet. Google OAuth and an LLM for reading files are ideas in <code>_script/idea.txt</code>, drawn dashed.</p>
+  <figure class="diagram">
+    <a href="diagrams/c4-context.svg"><img src="diagrams/c4-context.svg" alt="C4 Context: a User uses WheresMyMoney; Google OAuth and an LLM API are planned"></a>
+    <figcaption>diagrams/c4-context.drawio · click the image for full size</figcaption>
+  </figure>
+
+  <!-- ===== Level 2 ===== -->
+  <h2 id="containers">2. Containers <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Zoomed into the system, two things actually run today: the <b>API</b> and the <b>Database</b>. The frontend is planned; until then, Bruno sends the requests.</p>
+  <figure class="diagram">
+    <a href="diagrams/c4-container.svg"><img src="diagrams/c4-container.svg" alt="C4 Container: a planned Frontend calls the API, which uses PostgreSQL; Bruno, seed and golang-migrate are dev tools"></a>
+    <figcaption>diagrams/c4-container.drawio</figcaption>
+  </figure>
+  <div class="table-wrap"><table>
+    <tr><th>Container</th><th>Tech</th><th>Where / how to run</th></tr>
+    <tr><td>API</td><td>Go, Echo v5, pgx v5 (pool), golang-jwt v5, bcrypt, excelize (XLSX)</td><td><code>backend/cmd/api</code> · <code>cd backend &amp;&amp; go run ./cmd/api</code> · port 1323</td></tr>
+    <tr><td>Database</td><td>PostgreSQL 17 (Docker image <code>postgres:17</code>)</td><td><code>docker-compose.yml</code> · <code>docker compose up -d</code> · port 5432, volume <code>pgdata</code></td></tr>
+    <tr><td>golang-migrate</td><td>CLI</td><td><code>backend/migrations/NNNNNN_name.{up,down}.sql</code></td></tr>
+    <tr><td>seed</td><td>Go CLI</td><td><code>backend/cmd/seed [-reset]</code> creates <code>alice@seed.local</code> / <code>bob@seed.local</code></td></tr>
+    <tr><td>Bruno</td><td>API test collection (YAML)</td><td><code>bruno/</code> · the env holds only <code>URL</code>; tokens are runtime vars</td></tr>
+  </table></div>
+  <h3>API config</h3>
+  <p><code>backend/config/config.go</code> loads <code>.env</code> first if it exists; variables already set in the environment win.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Variable</th><th>Default</th><th>Note</th></tr>
+    <tr><td><code>DATABASE_URL</code></td><td><code>postgres://postgres:postgres@localhost:5432/wheresmymoney</code></td><td></td></tr>
+    <tr><td><code>PORT</code></td><td><code>1323</code></td><td></td></tr>
+    <tr><td><code>JWT_SECRET</code></td><td>none</td><td><b>Required</b>: the server will not start without it · generate with <code>openssl rand -base64 32</code></td></tr>
+  </table></div>
+
+  <!-- ===== Level 3 ===== -->
+  <h2 id="components">3. Components (inside the API) <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Every request takes the same path: <b>router → middleware → handler → service → repository → DB</b>. Each resource has its own file in every layer (<code>backend/internal/&lt;layer&gt;/&lt;resource&gt;.go</code>), and notebook is the pattern new resources follow.</p>
+  <figure class="diagram">
+    <a href="diagrams/c4-component.svg"><img src="diagrams/c4-component.svg" alt="C4 Component: router, middleware, the handler, service and repository layers, and model"></a>
+    <figcaption>diagrams/c4-component.drawio</figcaption>
+  </figure>
+  <div class="table-wrap"><table>
+    <tr><th>Layer</th><th>Does</th><th>Does not</th></tr>
+    <tr><td class="nw"><code>router</code></td><td>Maps paths to handlers, groups routes and puts the JWT middleware on a whole group</td><td>Contain logic</td></tr>
+    <tr><td class="nw"><code>middleware</code></td><td><code>RequestLogger</code>, <code>Recover</code> (every route) · <code>JWT</code> verifies the Bearer token and stores the user id in the context; handlers read it with <code>middleware.UserID(c)</code></td><td></td></tr>
+    <tr><td class="nw"><code>handler</code></td><td>Binds JSON / query, validates (lengths, type, amount &gt; 0, RFC 3339…), turns errors into HTTP codes (e.g. <code>transactionErr</code>)</td><td>Write SQL</td></tr>
+    <tr><td class="nw"><code>service</code></td><td>Business rules: hashing and checking passwords, issuing the JWT, checking that the notebook and category belong to the user, category type must match the transaction, fetching one extra row to know if there is a next page</td><td>Know about HTTP</td></tr>
+    <tr><td class="nw"><code>repository</code></td><td>SQL through pgx. Every query is scoped to the user and filters <code>is_delete = FALSE</code>; transactions belong to a user through <code>JOIN notebooks</code> · turns <code>pgx.ErrNoRows</code> into <code>ErrXxxNotFound</code></td><td>Hold business rules</td></tr>
+    <tr><td class="nw"><code>model</code></td><td>Plain structs shared by every layer (including the JSON tags)</td><td></td></tr>
+  </table></div>
+  <p><b>Wiring</b> lives in <code>backend/cmd/api/main.go</code>: load config → open the <code>pgxpool</code> and ping it → build repository → service → handler → <code>router.NewServer(...)</code> → start. No DI framework.</p>
+
+  <h3>Level 4: Code (per-file docs)</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Resource</th><th>model</th><th>repository</th><th>service</th><th>handler</th></tr>
+    <tr><td>auth (JWT)</td><td colspan="4"><a href="../backend/middleware/auth.en.html">middleware/auth.go</a></td></tr>
+    <tr><td>category</td><td><a href="../backend/model/category.en.html">model</a></td><td><a href="../backend/repository/category.en.html">repository</a></td><td><a href="../backend/service/category.en.html">service</a></td><td><a href="../backend/handler/category.en.html">handler</a></td></tr>
+    <tr><td>transaction</td><td><a href="../backend/model/transaction.en.html">model</a></td><td><a href="../backend/repository/transaction.en.html">repository</a></td><td><a href="../backend/service/transaction.en.html">service</a></td><td><a href="../backend/handler/transaction.en.html">handler</a> · <a href="../backend/handler/transaction_export.en.html">export</a></td></tr>
+  </table></div>
+  <p class="sub">user, notebook, router and config have no per-file docs yet (the <code>html-docs</code> skill can make them).</p>
+
+  <!-- ===== Request flow ===== -->
+  <h2 id="request-flow">One request, end to end: creating a transaction <a class="top" href="#top">↑ Contents</a></h2>
+  <p><code>POST /notebooks/:id/transactions</code> is a good example: it goes through every layer and checks ownership twice. Each failed check sends a red line straight back to the client.</p>
+  <figure class="diagram">
+    <a href="diagrams/request-flow.svg"><img src="diagrams/request-flow.svg" alt="Sequence diagram of creating a transaction through JWT, handler, service, repositories and PostgreSQL"></a>
+    <figcaption>diagrams/request-flow.drawio</figcaption>
+  </figure>
+  <ol>
+    <li><b>JWT middleware</b>: missing, wrong or expired token → <code>401</code></li>
+    <li><b>Handler</b>: <code>:id</code> is not a UUID, body is not JSON, <code>type</code> is not income / expense, topic empty or over 100 characters, detail over 1000, amount ≤ 0 → <code>400</code></li>
+    <li><b>Service</b>: notebook missing, deleted or someone else's → <code>404</code> (all three look the same) · category not the user's, or type mismatch → <code>400</code></li>
+    <li><b>Repository</b>: makes a UUID v7 in Go, then <code>INSERT … RETURNING</code> → <code>201</code> with the transaction JSON</li>
+  </ol>
+
+  <!-- ===== Data model ===== -->
+  <h2 id="data-model">Data model <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Four tables. A user has many notebooks and many categories; a notebook has many transactions; a transaction has zero or one category. A transaction's owner is found through its notebook (transactions has no <code>user_id</code>).</p>
+  <figure class="diagram">
+    <a href="diagrams/er-diagram.svg"><img src="diagrams/er-diagram.svg" alt="ER diagram: users, notebooks, transactions, categories"></a>
+    <figcaption>Source: docs/er-diagram.drawio</figcaption>
+  </figure>
+  <h3>Indexes (all partial: <code>WHERE is_delete = FALSE</code>)</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Index</th><th>Columns</th><th>Purpose</th></tr>
+    <tr><td><code>users_email_active_key</code></td><td>UNIQUE (email)</td><td>No duplicate email among active accounts; a deleted account's email can register again</td></tr>
+    <tr><td><code>notebooks_user_id_active_idx</code></td><td>(user_id)</td><td>Listing a user's notebooks</td></tr>
+    <tr><td><code>categories_user_type_name_active_key</code></td><td>UNIQUE (user_id, type, name)</td><td>No duplicate category name within a type; a clash returns <code>409</code></td></tr>
+    <tr><td><code>transactions_notebook_occurred_id_active_idx</code></td><td>(notebook_id, occurred_at DESC, id DESC)</td><td>Listing and cursor paging, newest first</td></tr>
+  </table></div>
+  <h3>Constraints</h3>
+  <ul>
+    <li><code>type IN ('income', 'expense')</code> on both categories and transactions</li>
+    <li><code>amount BIGINT CHECK (amount &gt; 0)</code> in satang; expenses are marked by <code>type</code>, not by a negative number</li>
+    <li><code>source IN ('manual', 'import')</code>: only <code>manual</code> today; <code>import</code> is reserved for file import</li>
+    <li>FKs: <code>notebooks.user_id → users</code>, <code>categories.user_id → users</code>, <code>transactions.notebook_id → notebooks</code>, <code>transactions.category_id → categories</code> (nullable)</li>
+  </ul>
+  <div class="note">The FK only checks that a category <i>exists</i>, not <i>whose</i> it is. That is why <code>TransactionService.checkCategory</code> checks the owner again in code.</div>
+  <p class="sub">Migrations: <code>backend/migrations/000001</code>–<code>000008</code> · every up has a down · never edit an applied migration; add a new one.</p>
+
+  <!-- ===== API ===== -->
+  <h2 id="api">API <a class="top" href="#top">↑ Contents</a></h2>
+  <p>JSON everywhere except export · dev base URL: <code>http://localhost:1323</code> · 🔒 = needs <code>Authorization: Bearer &lt;token&gt;</code> from login (valid for 24 hours)</p>
+  <div class="table-wrap"><table>
+    <tr><th>Endpoint</th><th>What it does</th></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/register</code></td><td>Sign up (username, email, password 8–72 bytes) → <code>201</code> user · email taken → <code>409</code></td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>→ <code>{"token": "..."}</code> · wrong → <code>401</code> (same message for unknown email and wrong password)</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/users/me</code> <span class="lock">🔒</span></td><td>Own profile</td></tr>
+    <tr><td class="nw"><span class="m m-put">PUT</span><code>/users/me</code> <span class="lock">🔒</span></td><td>Change username and/or email (send only what changes)</td></tr>
+    <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/users/me</code> <span class="lock">🔒</span></td><td>Delete the account (soft) → <code>204</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/notebooks</code> <span class="lock">🔒</span></td><td>All own notebooks, in creation order</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks</code> <span class="lock">🔒</span></td><td>Create (name 1–100 characters)</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/notebooks/:id</code> <span class="lock">🔒</span></td><td>Get / rename / delete (soft) · a deleted notebook's transactions disappear from lists too</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions</code> <span class="lock">🔒</span></td><td>Add a transaction to the notebook (see the <a href="#request-flow">example</a>)</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/categories?type=</code> <span class="lock">🔒</span></td><td>Own categories, optionally by type</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/categories</code> <span class="lock">🔒</span></td><td>Create (name, type) · same name within a type → <code>409</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/categories/:id</code> <span class="lock">🔒</span></td><td>Get / rename (type can't change) / delete (soft)</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions</code> <span class="lock">🔒</span></td><td>Paged list across notebooks, newest first → <code>{"items": [...], "next_cursor": "..." | null}</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/summary</code> <span class="lock">🔒</span></td><td>Totals <code>{income, expense, balance, count}</code> for the same filters</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/export</code> <span class="lock">🔒</span></td><td>File download: <code>format=csv</code> (default, with a BOM so Excel reads Thai) or <code>xlsx</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/transactions/:id</code> <span class="lock">🔒</span></td><td>Get / update (PUT replaces every field) / delete (soft)</td></tr>
+  </table></div>
+  <h3>Filters shared by list, summary and export</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Query</th><th>Meaning</th></tr>
+    <tr><td><code>notebook_id</code></td><td>Repeatable (<code>?notebook_id=A&amp;notebook_id=B</code>); none = all notebooks · any notebook that isn't the user's → <code>404</code> (not silently skipped)</td></tr>
+    <tr><td><code>type</code></td><td><code>income</code> or <code>expense</code></td></tr>
+    <tr><td><code>category_id</code></td><td>UUID</td></tr>
+    <tr><td><code>from</code>, <code>to</code></td><td>RFC 3339, e.g. <code>2026-01-01T00:00:00+07:00</code> · from inclusive, to exclusive · from must be before to</td></tr>
+    <tr><td><code>limit</code>, <code>cursor</code></td><td>List only · limit 1–200 (default 50) · send <code>next_cursor</code> back as <code>?cursor=</code> with the same filters</td></tr>
+  </table></div>
+  <h3>Error codes</h3>
+  <p><code>400</code> bad input · <code>401</code> missing / wrong / expired token, or failed login · <code>404</code> missing, deleted, or <b>someone else's</b> · <code>409</code> email or category name taken · <code>500</code> anything else</p>
+
+  <!-- ===== Security ===== -->
+  <h2 id="security">Security <a class="top" href="#top">↑ Contents</a></h2>
+  <div class="two">
+    <div>
+      <h3>In place</h3>
+      <ul class="ok-list">
+        <li>JWT accepts <b>HS256</b> only (blocks <code>alg: none</code> forgeries) and requires <code>exp</code> · 24-hour lifetime</li>
+        <li>Passwords use <b>bcrypt</b>, 8–72 bytes (bcrypt's limit is 72) · <code>PasswordHash</code> is tagged <code>json:"-"</code>, so it never leaves in a response</li>
+        <li>Failed login has one message for every case, so registered emails can't be guessed</li>
+        <li><b>User id comes from the JWT only</b>, never from the URL or body</li>
+        <li>Every query is scoped to the user · other users' data returns <code>404</code> · covered by <code>bruno/crossUser/</code> (bob tries to read, change and delete alice's data)</li>
+        <li>Bad-token cases in <code>bruno/tokens/</code>, expired token in <code>auth_test.go</code></li>
+        <li>All SQL is parameterized (<code>$1</code>, <code>$2</code>…)</li>
+        <li>Export guards against CSV / formula injection with <code>safeCell</code></li>
+        <li>Every input field has a length limit, limit ≤ 200, a malformed cursor returns <code>400</code></li>
+        <li><code>JWT_SECRET</code> is required and not committed (<code>.env</code> is in .gitignore)</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Missing</h3>
+      <ul class="todo-list">
+        <li><b>CORS</b>: not set up; needed before the frontend (or use Vite's dev proxy for now)</li>
+        <li><b>Rate limit</b> on <code>/auth/login</code> and <code>/auth/register</code>: unlimited brute force today</li>
+        <li><b>Body limit and server timeouts</b> (Read / Write / Idle): not set</li>
+        <li>After an account is deleted, <b>its token still works for up to 24 hours</b>: the middleware doesn't check <code>users.is_delete</code>, and notebooks / categories only filter by <code>user_id</code></li>
+        <li>Token storage in the frontend: choose between localStorage and an httpOnly cookie + CSRF</li>
+        <li>For deployment: HTTPS, a long random secret, a real DB password instead of <code>postgres/postgres</code>, don't expose port 5432</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ===== Decisions ===== -->
+  <h2 id="decisions">Decisions <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Short <b>ADR</b>-style (Architecture Decision Record) notes: what was decided, why, and the trade-off.</p>
+  <div class="cards">
+    <div class="card"><h3>IDs are UUID v7, generated in Go</h3><dl>
+      <dt>Why</dt><dd>Not guessable like SERIAL, and time-ordered, so <code>ORDER BY id</code> gives creation order and B-tree inserts stay cheap · <code>uuid.NewV7()</code> because Postgres 17 has no <code>uuidv7()</code></dd>
+      <dt>Trade-off</dt><dd>Bigger than an int (16 bytes) · users created before migration 000006 got a v4</dd></dl></div>
+    <div class="card"><h3>Soft delete (<code>is_delete</code>) + partial indexes</h3><dl>
+      <dt>Why</dt><dd>Data can be recovered and money records are never lost · partial unique indexes let a deleted name or email be reused</dd>
+      <dt>Trade-off</dt><dd>Every query must remember <code>is_delete = FALSE</code>; forgetting it shows deleted data</dd></dl></div>
+    <div class="card"><h3>Money is BIGINT satang</h3><dl>
+      <dt>Why</dt><dd>Floats round wrong (0.1 + 0.2 ≠ 0.3) · integers only; export converts to baht with integer math (<code>formatBaht</code>)</dd>
+      <dt>Trade-off</dt><dd>The frontend must multiply and divide by 100</dd></dl></div>
+    <div class="card"><h3>User id only from the JWT</h3><dl>
+      <dt>Why</dt><dd>A user id in the URL or body could be changed to read someone else's data (IDOR) · hence <code>/users/me</code></dd>
+      <dt>Trade-off</dt><dd>No admin view of other users (not needed yet)</dd></dl></div>
+    <div class="card"><h3>Someone else's data is 404, not 403</h3><dl>
+      <dt>Why</dt><dd>403 would confirm that the id exists · queries already include <code>user_id</code>, so "not yours" looks exactly like "not found"</dd>
+      <dt>Trade-off</dt><dd>When debugging, you can't tell missing from not-yours</dd></dl></div>
+    <div class="card"><h3>Cursor (keyset) paging, not offset</h3><dl>
+      <dt>Why</dt><dd>With offset, rows added while scrolling cause repeats or skips · the <code>(occurred_at, id)</code> cursor uses the index directly and stays fast at any depth · <code>id</code> breaks ties between equal times</dd>
+      <dt>Trade-off</dt><dd>No jumping to "page 5", only the next page (fine for an endless scrolling list)</dd></dl></div>
+    <div class="card"><h3>handler → service → repository</h3><dl>
+      <dt>Why</dt><dd>Keeps HTTP, business rules and SQL apart, so each layer is easy to read · new resources copy notebook</dd>
+      <dt>Trade-off</dt><dd>Most services only pass through · services take concrete structs, not interfaces, so unit tests can't mock the DB yet</dd></dl></div>
+    <div class="card"><h3>Export uses a fixed ICT (UTC+7) zone</h3><dl>
+      <dt>Why</dt><dd>Thailand has no daylight saving · <code>time.FixedZone</code> needs no tzdata, which Windows lacks</dd>
+      <dt>Trade-off</dt><dd>Users abroad would need a timezone parameter</dd></dl></div>
+  </div>
+
+  <!-- ===== Next ===== -->
+  <h2 id="next">Next steps <a class="top" href="#top">↑ Contents</a></h2>
+  <ol>
+    <li><b>Frontend</b>: login, checkbox notebook picker, endless list (uses <code>next_cursor</code>) · set up CORS or a dev proxy first</li>
+    <li><b>Security hardening</b>: auth rate limit, body limit, timeouts, check for deleted users</li>
+    <li><b>Google auth</b></li>
+    <li><b>Unit tests</b> for handlers / services: refactor services to take interfaces first, then test DB failures → <code>500</code></li>
+    <li><b>Import from files</b> (images, PDF, Excel) with an LLM extracting the data → <code>source = 'import'</code></li>
+  </ol>
+  <p class="sub">Sources: <code>_script/next-task.txt</code>, <code>_script/idea.txt</code></p>
+
+  <h3>Editing the diagrams</h3>
+  <p>Open <code>docs/architecture/diagrams/*.drawio</code> (or <code>docs/er-diagram.drawio</code>) in draw.io, edit and save, then run <code>bash docs/architecture/export-diagrams.sh</code> to regenerate the SVGs. Commit both the <code>.drawio</code> and the <code>.svg</code> files.</p>
+</main>
+</body>
+</html>
