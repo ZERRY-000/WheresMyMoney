@@ -13,7 +13,7 @@
         <mxCell id="router" parent="1" vertex="1" value="&lt;b&gt;router&lt;/b&gt;&lt;br&gt;NewServer: routes and groups" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#85BBF0;strokeColor=#5D99CF;fontColor=#000000;fontSize=12;spacing=8;">
           <mxGeometry x="20" y="140" width="200" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="mw" parent="1" vertex="1" value="&lt;b&gt;middleware&lt;/b&gt;&lt;br&gt;&lt;br&gt;All routes: RequestLogger, Recover&lt;br&gt;&lt;br&gt;All except /auth/*: &lt;b&gt;JWT&lt;/b&gt; verifies the Bearer token and puts the user id in the context" style="rounded=1;whiteSpace=wrap;html=1;arcSize=6;fillColor=#85BBF0;strokeColor=#5D99CF;fontColor=#000000;fontSize=12;spacing=10;">
+        <mxCell id="mw" parent="1" vertex="1" value="&lt;b&gt;middleware&lt;/b&gt;&lt;br&gt;&lt;br&gt;All routes: RequestLogger, Recover, &lt;b&gt;CORS&lt;/b&gt; (origins from CORS_ORIGINS)&lt;br&gt;&lt;br&gt;All except /auth/*: &lt;b&gt;JWT&lt;/b&gt; verifies the Bearer token and puts the user id in the context" style="rounded=1;whiteSpace=wrap;html=1;arcSize=6;fillColor=#85BBF0;strokeColor=#5D99CF;fontColor=#000000;fontSize=12;spacing=10;">
           <mxGeometry x="20" y="260" width="200" height="200" as="geometry" />
         </mxCell>
         <mxCell id="main" parent="1" vertex="1" value="&lt;b&gt;cmd/api/main.go&lt;/b&gt;&lt;br&gt;&lt;br&gt;Loads config (DATABASE_URL, PORT, JWT_SECRET), opens the pgx pool, wires repository → service → handler, starts the server" style="rounded=1;whiteSpace=wrap;html=1;arcSize=6;fillColor=#f5f5f5;strokeColor=#999999;fontColor=#333333;fontSize=11;spacing=10;">

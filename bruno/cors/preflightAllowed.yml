@@ -1,0 +1,42 @@
+info:
+  name: preflightAllowed
+  type: http
+  seq: 1
+
+http:
+  method: OPTIONS
+  url: "{{URL}}/notebooks"
+  headers:
+    - name: Origin
+      value: http://localhost:5173
+    - name: Access-Control-Request-Method
+      value: POST
+    - name: Access-Control-Request-Headers
+      value: authorization,content-type
+  auth:
+    type: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 204", function () {
+          expect(res.status).to.equal(204);
+        });
+
+        test("allows the frontend origin", function () {
+          expect(res.headers["access-control-allow-origin"]).to.equal("http://localhost:5173");
+        });
+
+        test("lists the methods and headers the real request may use", function () {
+          expect(res.headers["access-control-allow-methods"]).to.equal("GET,POST,PUT,DELETE");
+          expect(res.headers["access-control-allow-headers"]).to.equal("Authorization,Content-Type");
+          expect(res.headers["access-control-max-age"]).to.equal("600");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
