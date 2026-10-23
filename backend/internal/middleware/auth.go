@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -28,8 +29,14 @@ func tokenFrom(c *echo.Context) (string, bool) {
 	return cookie.Value, true
 }
 
-// JWT verifies the token (Bearer header or cookie) and stores the user id in the context.
-func JWT(secret string) echo.MiddlewareFunc {
+// UserChecker tells JWT whether the token's user still exists (service.UserService).
+type UserChecker interface {
+	IsActive(ctx context.Context, id uuid.UUID) (bool, error)
+}
+
+// JWT verifies the token (Bearer header or cookie), checks that its user hasn't been
+// deleted, and stores the user id in the context.
+func JWT(secret string, users UserChecker) echo.MiddlewareFunc {
 	key := []byte(secret)
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
@@ -52,6 +59,14 @@ func JWT(secret string) echo.MiddlewareFunc {
 			id, err := uuid.Parse(claims.Subject)
 			if err != nil {
 				return echo.NewHTTPError(http.StatusUnauthorized, "invalid token subject")
+			}
+			// a signed token outlives its user (24h), so ask the DB on every request
+			active, err := users.IsActive(c.Request().Context(), id)
+			if err != nil {
+				return err // 500
+			}
+			if !active {
+				return echo.NewHTTPError(http.StatusUnauthorized, "user no longer exists")
 			}
 			c.Set(userIDKey, id)
 			return next(c)

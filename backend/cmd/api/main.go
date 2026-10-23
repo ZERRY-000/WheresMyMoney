@@ -45,7 +45,7 @@ func main() {
 	nbH := handler.NewNotebookHandler(service.NewNotebookService(nbRepo))
 	catH := handler.NewCategoryHandler(service.NewCategoryService(catRepo))
 	txH := handler.NewTransactionHandler(service.NewTransactionService(repository.NewTransactionRepository(pool), nbRepo, catRepo))
-	e := router.NewServer(h, authH, nbH, catH, txH, cfg.JWTSecret, cfg.CORSOrigins)
+	e := router.NewServer(h, authH, nbH, catH, txH, svc, cfg.JWTSecret, cfg.CORSOrigins)
 
 	// Start server. Without timeouts a slow client (e.g. slowloris sending headers a byte at a time)
 	// holds a connection open forever.

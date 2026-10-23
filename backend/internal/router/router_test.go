@@ -14,8 +14,9 @@ import (
 const allowedOrigin = "http://localhost:5173"
 
 func TestCORS(t *testing.T) {
-	// nil handlers: every case ends in the CORS or JWT middleware, before any handler runs
-	server := NewServer(nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin})
+	// nil handlers and users: every case ends in the CORS or JWT middleware, before any
+	// handler runs or a token is checked against the DB
+	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin})
 
 	testCases := []struct {
 		name           string
@@ -84,7 +85,7 @@ func postAuth(server http.Handler, path, remoteAddr string) int {
 
 func TestAuthRateLimit(t *testing.T) {
 	// a nil service is fine: an empty body fails validation (400) before the service is used
-	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, "test-secret", []string{allowedOrigin})
+	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin})
 	const attacker = "203.0.113.1:5000"
 
 	for i := range 10 {
@@ -106,7 +107,7 @@ func TestAuthRateLimit(t *testing.T) {
 }
 
 func TestBodyLimit(t *testing.T) {
-	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, "test-secret", []string{allowedOrigin})
+	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin})
 
 	body := `{"username":"` + strings.Repeat("a", 65*1024) + `"}`
 	request := httptest.NewRequest(http.MethodPost, "/auth/register", strings.NewReader(body))
