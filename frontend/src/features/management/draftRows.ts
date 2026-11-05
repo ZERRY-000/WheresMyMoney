@@ -1,0 +1,112 @@
+// State of the unsaved rows in the Management grid, kept per notebook so switching
+// notebooks doesn't throw away what was typed.
+import { parseBaht } from '@/lib/money'
+import type { Category, TransactionInput, TxType } from '@/types'
+
+export const FIELDS = ['date', 'type', 'category', 'topic', 'detail', 'amount'] as const
+export type Field = (typeof FIELDS)[number]
+
+export interface DraftRow {
+  key: string // client-only id, never sent
+  date: string // YYYY-MM-DD from <input type="date">
+  type: TxType | ''
+  categoryId: string | null
+  topic: string
+  detail: string
+  amount: string // what the user typed, in baht
+  touched: Partial<Record<Field, boolean>>
+}
+
+export type DraftState = Record<string, DraftRow[]> // notebook id -> rows
+
+export type DraftAction =
+  | { kind: 'add'; notebookId: string; row?: Partial<DraftRow> }
+  | { kind: 'update'; notebookId: string; key: string; patch: Partial<DraftRow> }
+  | { kind: 'touch'; notebookId: string; key: string; field: Field }
+  | { kind: 'touchAll'; notebookId: string }
+  | { kind: 'remove'; notebookId: string; key: string }
+  | { kind: 'removeMany'; notebookId: string; keys: string[] }
+
+export function today(): string {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+export function newRow(partial: Partial<DraftRow> = {}): DraftRow {
+  return {
+    key: crypto.randomUUID(),
+    date: today(),
+    type: '',
+    categoryId: null,
+    topic: '',
+    detail: '',
+    amount: '',
+    touched: {},
+    ...partial,
+  }
+}
+
+export function draftReducer(state: DraftState, a: DraftAction): DraftState {
+  const rows = state[a.notebookId] ?? []
+  const set = (next: DraftRow[]) => ({ ...state, [a.notebookId]: next })
+  const patchRow = (key: string, fn: (r: DraftRow) => DraftRow) => set(rows.map((r) => (r.key === key ? fn(r) : r)))
+
+  switch (a.kind) {
+    case 'add':
+      return set([...rows, newRow(a.row)])
+    case 'update':
+      return patchRow(a.key, (r) => ({ ...r, ...a.patch }))
+    case 'touch':
+      return patchRow(a.key, (r) => ({ ...r, touched: { ...r.touched, [a.field]: true } }))
+    case 'touchAll':
+      return set(rows.map((r) => (isBlank(r) ? r : { ...r, touched: Object.fromEntries(FIELDS.map((f) => [f, true])) })))
+    case 'remove':
+      return set(rows.filter((r) => r.key !== a.key))
+    case 'removeMany':
+      return set(rows.filter((r) => !a.keys.includes(r.key)))
+  }
+}
+
+/** True when the user hasn't typed anything yet (the date is pre-filled, so it doesn't count). */
+export function isBlank(r: DraftRow): boolean {
+  return !r.type && !r.categoryId && !r.topic.trim() && !r.detail.trim() && !r.amount.trim()
+}
+
+// Same limits as bindTransaction in backend/internal/handler/transaction.go.
+const MAX_TOPIC = 100
+const MAX_DETAIL = 1000
+
+/** Problems per field; an empty object means the row can be saved. */
+export function rowIssues(r: DraftRow, categoriesById: Map<string, Category>): Partial<Record<Field, string>> {
+  const issues: Partial<Record<Field, string>> = {}
+  if (!r.date) issues.date = 'Pick a date'
+  if (!r.type) issues.type = 'Pick income or expense'
+  const topic = r.topic.trim()
+  if (!topic) issues.topic = 'Topic is required'
+  else if ([...topic].length > MAX_TOPIC) issues.topic = `At most ${MAX_TOPIC} characters`
+  if ([...r.detail.trim()].length > MAX_DETAIL) issues.detail = `At most ${MAX_DETAIL} characters`
+  if (parseBaht(r.amount) === null) issues.amount = 'A positive amount, up to 2 decimals'
+  if (r.categoryId) {
+    const c = categoriesById.get(r.categoryId)
+    if (!c) issues.category = 'Category not found'
+    else if (r.type && c.type !== r.type) issues.category = `"${c.name}" is an ${c.type} category`
+  }
+  return issues
+}
+
+/** Turns a ready row into the request body. Call only when rowIssues(r) is empty. */
+export function toInput(r: DraftRow): TransactionInput {
+  // The grid only asks for a date; use the current time of day so rows added today
+  // sort above the ones already saved today.
+  const nowTime = new Date().toTimeString().slice(0, 8)
+  const detail = r.detail.trim()
+  return {
+    category_id: r.categoryId,
+    type: r.type as TxType,
+    topic: r.topic.trim(),
+    detail: detail === '' ? null : detail,
+    amount: parseBaht(r.amount)!,
+    occurred_at: new Date(`${r.date}T${nowTime}`).toISOString(),
+  }
+}
