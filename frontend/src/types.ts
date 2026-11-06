@@ -1,5 +1,6 @@
 // Shapes of the Go API's JSON (backend/internal/model). Keep field names identical so
 // src/api can switch from mock data to fetch() without touching any component.
+import type { CategoryColor } from '@/lib/colors'
 
 export type TxType = 'income' | 'expense'
 
@@ -17,9 +18,7 @@ export interface Category {
   user_id: string
   name: string
   type: TxType
-  // Not in the backend yet: planned migration 000009_category_colors.
-  main_color: string
-  highlight_color: string
+  color: CategoryColor // a palette key; lib/colors.ts maps it to the chip's hex pair
   is_delete: boolean
   created_at: string
 }

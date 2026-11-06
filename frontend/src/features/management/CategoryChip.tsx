@@ -1,11 +1,12 @@
 import type { ButtonHTMLAttributes } from 'react'
 
+import { CATEGORY_COLORS } from '@/lib/colors'
 import { cn } from '@/lib/utils'
 import type { Category } from '@/types'
 
-type ChipCategory = Pick<Category, 'name' | 'main_color' | 'highlight_color'>
+type ChipCategory = Pick<Category, 'name' | 'color'>
 
-// Figma: category-item. Background = highlight_color, dot = main_color.
+// Figma: category-item. Background = the colour's highlight (light), dot = its main (dark).
 function chipClass(size: 'md' | 'sm') {
   return cn(
     'inline-flex shrink-0 items-center justify-between rounded-full text-black',
@@ -21,7 +22,7 @@ function ChipContent({ category, size }: { category: ChipCategory; size: 'md' | 
       <span className="truncate">{category.name}</span>
       <span
         aria-hidden
-        style={{ backgroundColor: category.main_color }}
+        style={{ backgroundColor: CATEGORY_COLORS[category.color].main }}
         className={cn('shrink-0 rounded-full', size === 'md' ? 'size-4' : 'size-3')}
       />
     </>
@@ -40,7 +41,7 @@ export function CategoryChip({
       type="button"
       {...rest}
       aria-pressed={selected}
-      style={{ backgroundColor: category.highlight_color }}
+      style={{ backgroundColor: CATEGORY_COLORS[category.color].highlight }}
       className={cn(
         chipClass('md'),
         'transition-shadow hover:shadow-[0_0_0_2px_rgba(0,0,0,0.15)]',
@@ -56,7 +57,7 @@ export function CategoryChip({
 /** Small read-only chip, used inside grid cells. */
 export function CategoryTag({ category, className }: { category: ChipCategory; className?: string }) {
   return (
-    <span style={{ backgroundColor: category.highlight_color }} className={cn(chipClass('sm'), className)}>
+    <span style={{ backgroundColor: CATEGORY_COLORS[category.color].highlight }} className={cn(chipClass('sm'), className)}>
       <ChipContent category={category} size="sm" />
     </span>
   )
