@@ -1,9 +1,9 @@
-<!--config {"lang": "th", "title": "repository/transaction.go", "documented": ["ErrTransactionNotFound", "transactionColumns", "TransactionRepository", "NewTransactionRepository", "scanTransaction", "transactionWhere", "Search", "Export", "Summary", "Create", "Update", "Delete"], "pkgs": ["context", "errors", "fmt", "strconv", "strings", "uuid", "pgx", "pgxpool", "model", "repository", "service"]} -->
+<!--config {"lang": "th", "title": "repository/transaction.go", "documented": ["ErrTransactionNotFound", "transactionColumns", "TransactionRepository", "NewTransactionRepository", "scanTransaction", "transactionWhere", "Search", "Export", "Summary", "insertTransaction", "Create", "CreateBatch", "Update", "Delete"], "pkgs": ["context", "errors", "fmt", "strconv", "strings", "uuid", "pgx", "pgxpool", "model", "repository", "service"]} -->
   <h1><code>repository/transaction.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/repository/transaction.go</code> · <a href="transaction.en.html">English</a></p>
-  <p>ชั้นที่คุยกับ Postgres ของตาราง <code>transactions</code>: list แบบกรองและแบ่งหน้า, export ทุกแถว, ยอดรวม, get, create, update และ soft delete
+  <p>ชั้นที่คุยกับ Postgres ของตาราง <code>transactions</code>: list แบบกรองและแบ่งหน้า, export ทุกแถว, ยอดรวม, get, create (ทีละรายการและแบบ batch), update และ soft delete
     ถูกเรียกจาก <code>TransactionService</code> (และ <code>cmd/seed</code>)</p>
-  <div class="note">ตาราง <code>transactions</code> ไม่มี <code>user_id</code> ทุก query จึง <code>JOIN notebooks</code> แล้วกรองด้วย <code>n.user_id</code> กับ <code>n.is_delete = FALSE</code> transaction ในสมุดของคนอื่นหรือสมุดที่ถูกลบจึงดูเหมือนไม่มีอยู่ (ได้ <code>ErrTransactionNotFound</code>) ยกเว้น <code>Create</code> ที่ service ต้องเช็คสมุดก่อนเรียก</div>
+  <div class="note">ตาราง <code>transactions</code> ไม่มี <code>user_id</code> ทุก query จึง <code>JOIN notebooks</code> แล้วกรองด้วย <code>n.user_id</code> กับ <code>n.is_delete = FALSE</code> transaction ในสมุดของคนอื่นหรือสมุดที่ถูกลบจึงดูเหมือนไม่มีอยู่ (ได้ <code>ErrTransactionNotFound</code>) ยกเว้น <code>Create</code> และ <code>CreateBatch</code> ที่ service ต้องเช็คสมุดก่อนเรียก</div>
 
   <nav class="toc" id="top">
     <strong>สารบัญ</strong>
@@ -26,8 +26,12 @@
         <span class="desc">ยอดรายรับ รายจ่าย และจำนวนรายการที่ตรงกับ filter ใน query เดียว</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
         <span class="desc">transaction เดียว ถ้าอยู่ในสมุดของ user</span></li>
+      <li><a href="#insertTransaction"><code>const insertTransaction</code></a>
+        <span class="desc">คำสั่ง <code>INSERT ... RETURNING</code> ที่ <code>Create</code> และ <code>CreateBatch</code> ใช้ร่วมกัน</span></li>
       <li><a href="#Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">insert ด้วย UUID v7 (ไม่เช็คเจ้าของ caller ต้องเช็คเอง)</span></li>
+      <li><a href="#CreateBatch"><code>CreateBatch(ctx, notebookID uuid.UUID, source string, ins []model.TransactionInput) ([]model.Transaction, error)</code></a>
+        <span class="desc">insert ทุกแถวใน DB transaction เดียว ได้หมดหรือไม่ได้เลย</span></li>
       <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">แทนที่ field ที่ user ตั้งได้ทั้งหมด</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
@@ -140,13 +144,17 @@
   <p>คืน transaction เดียวตาม <code>id</code> ถ้าอยู่ในสมุดของ <code>userID</code> และทั้งสมุดและรายการยังไม่ถูกลบ ไม่งั้นได้ <code>ErrTransactionNotFound</code></p>
   {{pre:backend/internal/repository/transaction.go:158-164}}
 
+  <h2 id="insertTransaction"><code>const insertTransaction</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คำสั่ง insert หนึ่งแถวที่ <code>Create</code> และ <code>CreateBatch</code> ใช้ร่วมกัน ตั้ง alias <code>t</code> ให้ <code>RETURNING</code> ใช้ <code>transactionColumns</code> ที่มี <code>t.</code> นำหน้าได้ รับ argument 9 ตัวตามลำดับใน comment</p>
+  {{pre:backend/internal/repository/transaction.go:166-169}}
+
   <h2 id="Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>insert แล้วคืนแถวที่บันทึก <b>ไม่เช็คเจ้าของ</b> (ไม่มี <code>userID</code>): caller ต้องเช็คว่าสมุดและ category เป็นของ user ก่อน ซึ่ง <code>TransactionService.Create</code> ทำให้แล้ว</p>
-  {{code:backend/internal/repository/transaction.go:166-178:s1=169-172,s2=173-177}}
+  {{code:backend/internal/repository/transaction.go:171-181:s1=174-177,s2=178-180}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>สร้าง id ด้วย <code>uuid.NewV7()</code></span></li>
-    <li class="s2"><span class="badge">2</span><span><code>INSERT INTO transactions AS t ... RETURNING</code> ตั้ง alias <code>t</code> ให้ใช้ <code>transactionColumns</code> ที่มี <code>t.</code> นำหน้าได้</span></li>
+    <li class="s2"><span class="badge">2</span><span>รัน <code>insertTransaction</code> แล้ว scan แถวที่ได้ด้วย <code>scanTransaction</code></span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
@@ -154,13 +162,33 @@
     <tr><td><code>in</code></td><td>field ที่ handler ตรวจแล้ว</td></tr>
   </table></div>
 
+  <h2 id="CreateBatch"><code>CreateBatch(ctx, notebookID uuid.UUID, source string, ins []model.TransactionInput) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>insert ทุกแถวใน DB transaction เดียว แล้วคืนแถวตามลำดับที่ส่งมา <b>ได้หมดหรือไม่ได้เลย</b>: ถ้า insert แถวไหนพัง (เช่นชน foreign key) จะ rollback ทั้งหมด ไม่มีแถวไหนถูกบันทึก
+    ทุกคำสั่งส่งไป Postgres พร้อมกันใน <code>pgx.Batch</code> เดียว ไม่ต้องรอไปกลับทีละแถว และเหมือน <code>Create</code> คือไม่เช็คเจ้าของ caller ต้องเช็คสมุดและ category เอง</p>
+  {{code:backend/internal/repository/transaction.go:183-213:s1=188-195,s2=196-198,s3=199-207,s4=208-212}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>สร้าง id (UUID v7) ทีละแถว แล้ว queue <code>insertTransaction</code> ลง <code>pgx.Batch</code></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>pgx.BeginFunc</code> เปิด DB transaction แล้วส่ง batch ด้วย <code>tx.SendBatch</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>scan ผลทีละแถวตามลำดับ ถ้าแถวไหนพังให้ปิด <code>results</code> แล้วคืน error ซึ่งทำให้ <code>BeginFunc</code> rollback</span></li>
+    <li class="s4"><span class="badge">4</span><span>ผ่านหมด <code>BeginFunc</code> commit ให้ แล้วคืนรายการที่สร้าง</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ / ตัวเลือก</th><th>คืออะไร</th></tr>
+    <tr><td><code>batch</code></td><td>INSERT ทุกแถวที่รอส่ง</td></tr>
+    <tr><td><code>created</code></td><td>แถวที่ insert แล้ว ตามลำดับเดียวกับ <code>ins</code></td></tr>
+    <tr><td><code>pgx.BeginFunc</code></td><td>commit ถ้า function คืน <code>nil</code> rollback ถ้าคืน error ไม่ต้องเรียก <code>Commit</code>/<code>Rollback</code> เอง</td></tr>
+    <tr><td><code>results.Close()</code></td><td>ต้องเรียกก่อน commit เสมอ และคืน error ของคำสั่งที่ยังไม่ได้อ่าน (ถ้ามี)</td></tr>
+  </table></div>
+  <div class="note">เทสแล้วกับ DB จริง: ส่ง 3 แถวที่แถวที่ 2 ชี้ไป category ที่ไม่มีอยู่ ได้ error foreign key และจำนวนแถวในสมุดไม่เปลี่ยน (แถวที่ 1 ก็ไม่ถูกบันทึก)</div>
+
   <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>แทนที่ field ที่ user ตั้งได้ทั้งหมดและตั้ง <code>updated_at = now()</code> ใช้ <code>UPDATE ... FROM notebooks n</code> เพื่อเช็คเจ้าของใน query เดียว ไม่เจอได้ <code>ErrTransactionNotFound</code> ส่วนการเช็ค category เป็นหน้าที่ของ caller ย้ายรายการไปสมุดอื่นไม่ได้</p>
-  {{pre:backend/internal/repository/transaction.go:180-190}}
+  {{pre:backend/internal/repository/transaction.go:215-225}}
 
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>soft delete: ตั้ง <code>is_delete = TRUE</code> ไม่ลบแถวจริง</p>
-  {{code:backend/internal/repository/transaction.go:192-207:s1=194-202,s2=203-205,s3=206-206}}
+  {{code:backend/internal/repository/transaction.go:227-242:s1=229-237,s2=238-240,s3=241-241}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span><code>UPDATE ... FROM notebooks</code> เฉพาะรายการของ user ที่ยังไม่ถูกลบ</span></li>
@@ -170,8 +198,10 @@
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>service เรียก <code>Search</code> แบบดึงเกิน 1 แถว (<code>service/transaction.go</code>)</h3>
-  {{pre:backend/internal/service/transaction.go:60-79}}
+  {{pre:backend/internal/service/transaction.go:76-95}}
   <h3>seed เรียก <code>Create</code> ตรงๆ (<code>cmd/seed/main.go</code>)</h3>
-  {{pre:backend/cmd/seed/main.go:194-196}}
+  {{pre:backend/cmd/seed/main.go:195-197}}
+  <h3>service เรียก <code>CreateBatch</code> หลังเช็ค category ครบแล้ว (<code>service/transaction.go</code>)</h3>
+  {{pre:backend/internal/service/transaction.go:158-161}}
   <h3>สร้างใน <code>cmd/api/main.go</code></h3>
-  {{pre:backend/cmd/api/main.go:45-45}}
+  {{pre:backend/cmd/api/main.go:55-55}}

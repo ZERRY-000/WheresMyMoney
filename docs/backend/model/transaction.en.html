@@ -238,7 +238,7 @@ type TransactionExportRow struct {
   </table></div>
 
   <h2 id="TransactionInput"><code>type TransactionInput struct</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The fields the user can set. The handler checks the body and builds this struct (<code>bindTransaction</code>), for both create and update. It has no <code>ID</code>, <code>NotebookID</code>, <code>Source</code> or timestamps, because the server sets those.</p>
+  <p>The fields the user can set. The handler checks the body and builds this struct (<code>validate</code> in <code>handler/transaction.go</code>), for create, update and every item of a batch. It has no <code>ID</code>, <code>NotebookID</code>, <code>Source</code> or timestamps, because the server sets those.</p>
   <pre><code class="go"><span class="c">// TransactionInput is the part of a transaction the user sets on create and update.</span>
 type TransactionInput struct {
 	CategoryID *uuid.UUID
@@ -273,9 +273,7 @@ type TransactionInput struct {
 	if err != nil {
 		return model.Transaction{}, err
 	}
-	return scanTransaction(r.db.QueryRow(ctx,
-		`INSERT INTO transactions AS t (id, notebook_id, category_id, type, topic, detail, amount, occurred_at, source)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+transactionColumns,
+	return scanTransaction(r.db.QueryRow(ctx, insertTransaction,
 		id, notebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, source,
 	))
 }</code></pre>

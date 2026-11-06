@@ -163,6 +163,11 @@ func (r *TransactionRepository) GetByID(ctx context.Context, userID uuid.UUID, i
 	))
 }
 
+// insertTransaction is the INSERT of Create and CreateBatch. Arguments: id, notebook_id,
+// category_id, type, topic, detail, amount, occurred_at, source.
+const insertTransaction = `INSERT INTO transactions AS t (id, notebook_id, category_id, type, topic, detail, amount, occurred_at, source)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ` + transactionColumns
+
 // Create inserts a transaction. The caller must have checked that the notebook
 // (and category, if any) belong to the user.
 func (r *TransactionRepository) Create(ctx context.Context, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error) {
@@ -170,11 +175,41 @@ func (r *TransactionRepository) Create(ctx context.Context, notebookID uuid.UUID
 	if err != nil {
 		return model.Transaction{}, err
 	}
-	return scanTransaction(r.db.QueryRow(ctx,
-		`INSERT INTO transactions AS t (id, notebook_id, category_id, type, topic, detail, amount, occurred_at, source)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+transactionColumns,
+	return scanTransaction(r.db.QueryRow(ctx, insertTransaction,
 		id, notebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, source,
 	))
+}
+
+// CreateBatch inserts every input in one DB transaction and returns the rows in the
+// same order: either all of them are saved or, if any insert fails, none. The inserts go
+// to Postgres together in one pgx.Batch. The caller must have checked the notebook and
+// the categories, as for Create.
+func (r *TransactionRepository) CreateBatch(ctx context.Context, notebookID uuid.UUID, source string, ins []model.TransactionInput) ([]model.Transaction, error) {
+	batch := &pgx.Batch{}
+	for _, in := range ins {
+		id, err := uuid.NewV7()
+		if err != nil {
+			return nil, err
+		}
+		batch.Queue(insertTransaction, id, notebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, source)
+	}
+	created := make([]model.Transaction, 0, len(ins))
+	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		results := tx.SendBatch(ctx, batch)
+		for range ins {
+			t, err := scanTransaction(results.QueryRow())
+			if err != nil {
+				results.Close()
+				return err // BeginFunc rolls back
+			}
+			created = append(created, t)
+		}
+		return results.Close()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return created, nil
 }
 
 // Update replaces the user-set fields. The caller must have checked the category, if any.

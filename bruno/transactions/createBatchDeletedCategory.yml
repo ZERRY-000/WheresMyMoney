@@ -1,0 +1,38 @@
+info:
+  name: createBatchDeletedCategory
+  type: http
+  seq: 56
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{batchNotebookId}}/transactions/batch"
+  body:
+    type: json
+    data: |-
+      {
+        "items": [
+          { "type": "income", "topic": "Old category", "amount": 100, "category_id": "{{incomeCategoryId}}" }
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 400", function () {
+          expect(res.status).to.equal(400);
+        });
+
+        test("a deleted category is not found", function () {
+          expect(res.body.errors).to.deep.equal([{ index: 0, message: "category not found" }]);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

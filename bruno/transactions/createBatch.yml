@@ -1,0 +1,63 @@
+info:
+  name: createBatch
+  type: http
+  seq: 52
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{batchNotebookId}}/transactions/batch"
+  body:
+    type: json
+    data: |-
+      {
+        "items": [
+          { "type": "expense", "topic": "  Breakfast  ", "amount": 6500, "category_id": "{{categoryId}}", "occurred_at": "2026-10-22T08:00:00+07:00" },
+          { "type": "income", "topic": "Refund", "amount": 20000, "occurred_at": "2026-10-22T09:00:00+07:00" },
+          { "type": "expense", "topic": "Taxi", "detail": "  airport  ", "amount": 35000 }
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 201 Created", function () {
+          expect(res.status).to.equal(201);
+        });
+
+        test("returns every row, in the order sent", function () {
+          expect(res.body.map((t) => t.topic)).to.deep.equal(["Breakfast", "Refund", "Taxi"]);
+        });
+
+        test("each row has its own UUID v7, is in the notebook and is manual", function () {
+          const ids = res.body.map((t) => t.id);
+          ids.forEach((id) => expect(id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/));
+          expect(new Set(ids).size).to.equal(3);
+          res.body.forEach((t) => expect(t.notebook_id).to.equal(bru.getVar("batchNotebookId")));
+          res.body.forEach((t) => expect(t.source).to.equal("manual"));
+        });
+
+        test("fields are saved like the single create", function () {
+          const [breakfast, refund, taxi] = res.body;
+          expect(breakfast.category_id).to.equal(bru.getVar("categoryId"));
+          expect(breakfast.amount).to.equal(6500);
+          expect(new Date(breakfast.occurred_at).toISOString()).to.equal("2026-10-22T01:00:00.000Z");
+          expect(refund.category_id).to.equal(null);
+          expect(refund.detail).to.equal(null);
+          expect(taxi.detail).to.equal("airport");
+        });
+
+        test("a row without occurred_at gets the current time", function () {
+          const age = Date.now() - new Date(res.body[2].occurred_at).getTime();
+          expect(Math.abs(age)).to.be.below(5 * 60 * 1000);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

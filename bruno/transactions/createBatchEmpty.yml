@@ -1,0 +1,36 @@
+info:
+  name: createBatchEmpty
+  type: http
+  seq: 58
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{batchNotebookId}}/transactions/batch"
+  body:
+    type: json
+    data: |-
+      {
+        "items": []
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 400", function () {
+          expect(res.status).to.equal(400);
+        });
+
+        test("says how many items are allowed", function () {
+          expect(res.body.message).to.equal("items must have 1 to 100 transactions");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

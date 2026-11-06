@@ -1,4 +1,4 @@
-<!--config {"lang": "en", "title": "service/transaction.go", "documented": ["ErrInvalidCategory", "ErrCategoryTypeMismatch", "TransactionService", "NewTransactionService", "checkCategory", "checkNotebooks"], "pkgs": ["context", "errors", "uuid", "model", "repository", "service", "handler", "middleware", "http"]} -->
+<!--config {"lang": "en", "title": "service/transaction.go", "documented": ["ErrInvalidCategory", "ErrCategoryTypeMismatch", "ItemError", "BatchError", "TransactionService", "NewTransactionService", "checkCategory", "checkNotebooks"], "pkgs": ["context", "errors", "fmt", "uuid", "model", "repository", "service", "handler", "middleware", "http"]} -->
   <h1><code>service/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/service/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
   <p>The transaction rules the DB doesn't enforce: the notebook and category must be the user's, a transaction's type must match its category's type, paging (fetching one extra row to know whether there is a next page), and totals and export over the same filter.
@@ -9,6 +9,8 @@
     <ul>
       <li><a href="#ErrInvalidCategory"><code>var ErrInvalidCategory, ErrCategoryTypeMismatch</code></a>
         <span class="desc">Category errors of a transaction; the handler answers 400 for both</span></li>
+      <li><a href="#ItemError"><code>type ItemError, BatchError</code></a>
+        <span class="desc">Items of a batch with a bad category, by index</span></li>
       <li><a href="#TransactionService"><code>NewTransactionService(repo, notebooks, categories) *TransactionService</code></a>
         <span class="desc">The struct holding three repositories, and its constructor</span></li>
       <li><a href="#checkCategory"><code>checkCategory(ctx, userID uuid.UUID, in model.TransactionInput) error</code></a>
@@ -25,28 +27,41 @@
         <span class="desc">One transaction</span></li>
       <li><a href="#Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">Checks notebook and category, then inserts as <code>SourceManual</code></span></li>
+      <li><a href="#CreateBatch"><code>CreateBatch(ctx, userID, notebookID uuid.UUID, ins []model.TransactionInput) ([]model.Transaction, error)</code></a>
+        <span class="desc">Checks the notebook and every category, then inserts them all, all or nothing</span></li>
       <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">Checks the category, then replaces every field</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">Soft delete</span></li>
       <li><a href="#examples">Usage examples</a>
-        <span class="desc">The handler calling <code>Search</code> and <code>Summary</code>, and how it is built in <code>main.go</code></span></li>
+        <span class="desc">The handler calling <code>Search</code>, <code>Summary</code> and <code>CreateBatch</code>, and how it is built in <code>main.go</code></span></li>
     </ul>
   </nav>
 
   <h2 id="ErrInvalidCategory"><a id="ErrCategoryTypeMismatch"></a><code>var ErrInvalidCategory, ErrCategoryTypeMismatch</code> <a class="top" href="#top">↑ Contents</a></h2>
   {{legend}}
-  <p>Errors returned by <code>checkCategory</code>. The handler turns them into 400 (not 404), because what's wrong is a field in the body, not the resource in the URL.</p>
-  {{pre:backend/internal/service/transaction.go:13-18}}
+  <p>Errors returned by <code>checkCategory</code> (and put in each item's <code>ItemError</code> by <code>CreateBatch</code>). The handler turns them into 400 (not 404), because what's wrong is a field in the body, not the resource in the URL.</p>
+  {{pre:backend/internal/service/transaction.go:14-19}}
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>When</th><th>Handler answers</th></tr>
     <tr><td><code>ErrInvalidCategory</code></td><td><code>category_id</code> doesn't exist, is someone else's, or is deleted</td><td><span class="err">400</span> <code>category not found</code></td></tr>
     <tr><td><code>ErrCategoryTypeMismatch</code></td><td>e.g. an income transaction under an expense category</td><td><span class="err">400</span> <code>category type does not match transaction type</code></td></tr>
   </table></div>
 
+  <h2 id="ItemError"><a id="BatchError"></a><code>type ItemError, BatchError</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The error of <code>CreateBatch</code> when some items have a bad category. An <code>ItemError</code> is the problem with one item (<code>Index</code> is its position in the input); a <code>BatchError</code> holds every item that failed, and means nothing was saved.
+    The handler checks for it with <code>errors.As</code> and answers a 400 with one <code>errors[]</code> entry per item.</p>
+  {{pre:backend/internal/service/transaction.go:21-34}}
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>Index</code></td><td>The item's position in <code>ins</code>, the same as in the body's <code>items</code></td></tr>
+    <tr><td><code>Err</code></td><td><code>ErrInvalidCategory</code> or <code>ErrCategoryTypeMismatch</code></td></tr>
+    <tr><td><code>Items</code></td><td>Every item that failed, in index order</td></tr>
+  </table></div>
+
   <h2 id="TransactionService"><a id="NewTransactionService"></a><code>NewTransactionService(repo, notebooks, categories) *TransactionService</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Holds three repositories, because it checks notebooks and categories too, not just transactions. The <code>NotebookRepository</code> and <code>CategoryRepository</code> are the same instances the notebook and category services use (built once in <code>main.go</code>).</p>
-  {{pre:backend/internal/service/transaction.go:20-28}}
+  {{pre:backend/internal/service/transaction.go:36-44}}
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>
     <tr><td><code>repo</code></td><td>The <code>transactions</code> repository</td></tr>
@@ -56,7 +71,7 @@
 
   <h2 id="checkCategory"><code>checkCategory(ctx, userID uuid.UUID, in model.TransactionInput) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The DB foreign key only checks that the category exists, not who owns it. This function checks the rest. Used on both create and update.</p>
-  {{code:backend/internal/service/transaction.go:30-47:s1=33-35,s2=36-42,s3=43-45,s4=46-46}}
+  {{code:backend/internal/service/transaction.go:46-63:s1=49-51,s2=52-58,s3=59-61,s4=62-62}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>No category → fine (the category is optional)</span></li>
@@ -68,12 +83,12 @@
 
   <h2 id="checkNotebooks"><code>checkNotebooks(ctx, userID uuid.UUID, ids []uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Checks that every notebook in <code>ids</code> is the user's and not deleted. If one isn't, it returns <code>repository.ErrNotebookNotFound</code> (the handler answers <span class="err">404</span>) instead of letting the query silently drop that notebook. Empty <code>ids</code> (no notebook selected) always passes. Shared by <code>Search</code>, <code>Summary</code> and <code>Export</code>.</p>
-  {{pre:backend/internal/service/transaction.go:49-58}}
+  {{pre:backend/internal/service/transaction.go:65-74}}
   <div class="note">Without this check no one else's data would leak, since the repository already filters on <code>n.user_id</code>; but the user would get an empty list or zero totals without knowing they picked a wrong notebook.</div>
 
   <h2 id="Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, *model.TransactionCursor, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Returns one page, plus the cursor of its last row if there is a next page (<code>nil</code> on the last page).</p>
-  {{code:backend/internal/service/transaction.go:60-79:s1=63-65,s2=66-72,s3=73-75,s4=76-78}}
+  {{code:backend/internal/service/transaction.go:76-95:s1=79-81,s2=82-88,s3=89-91,s4=92-94}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span><code>checkNotebooks</code>: every selected notebook must be the user's → otherwise <code>repository.ErrNotebookNotFound</code> (<span class="err">404</span>)</span></li>
@@ -91,19 +106,19 @@
 
   <h2 id="Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Income, expense, balance and count of the transactions matching the same filter as <code>Search</code>. Checks the notebooks with <code>checkNotebooks</code> first, then lets the repository total them in one query; no paging.</p>
-  {{pre:backend/internal/service/transaction.go:81-87}}
+  {{pre:backend/internal/service/transaction.go:97-103}}
 
   <h2 id="Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Every transaction matching the same filter as <code>Search</code>, with notebook and category names, for the handler to write as a CSV / XLSX file. Works like <code>Summary</code>: checks the notebooks with <code>checkNotebooks</code> first (not the user's → <span class="err">404</span>), then lets the repository fetch every row; no paging.</p>
-  {{pre:backend/internal/service/transaction.go:89-95}}
+  {{pre:backend/internal/service/transaction.go:105-111}}
 
   <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Passes through to the repository; the ownership check is in its query.</p>
-  {{pre:backend/internal/service/transaction.go:96-98}}
+  {{pre:backend/internal/service/transaction.go:112-114}}
 
   <h2 id="Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Does all the checks before calling <code>repo.Create</code>, because the repository doesn't check ownership.</p>
-  {{code:backend/internal/service/transaction.go:99-107:s1=100-102,s2=103-105,s3=106-106}}
+  {{code:backend/internal/service/transaction.go:115-123:s1=116-118,s2=119-121,s3=122-122}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>The notebook must be the user's → otherwise <span class="err">404</span> <code>notebook not found</code></span></li>
@@ -111,18 +126,38 @@
     <li class="s3"><span class="badge">3</span><span>Insert, always with source <code>model.SourceManual</code></span></li>
   </ol>
 
+  <h2 id="CreateBatch"><code>CreateBatch(ctx, userID, notebookID uuid.UUID, ins []model.TransactionInput) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Adds every input to the notebook, all or nothing. It checks the same things as <code>Create</code>, but looks each category up only once, however many items use it. If any item's category isn't the user's, or is of another type, it returns a <code>*BatchError</code> listing those items and saves nothing.</p>
+  {{code:backend/internal/service/transaction.go:125-162:s1=129-131,s2=132-145,s3=146-160,s4=161-161}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>The notebook must be the user's → otherwise <code>repository.ErrNotebookNotFound</code> (<span class="err">404</span>)</span></li>
+    <li class="s2"><span class="badge">2</span><span>Look up each distinct category id once and keep its type in <code>types</code>; not found is kept as <code>""</code>, and any other DB error is returned at once (<span class="err">500</span>)</span></li>
+    <li class="s3"><span class="badge">3</span><span>Go through every item: <code>""</code> → <code>ErrInvalidCategory</code>, another type → <code>ErrCategoryTypeMismatch</code>; if any → <code>*BatchError</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>All pass → <code>repo.CreateBatch</code> inserts them all in one DB transaction, with source <code>model.SourceManual</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>ins</code></td><td>The inputs, fields already checked by the handler, at the same positions as <code>items</code></td></tr>
+    <tr><td><code>types</code></td><td>Category id → its type (<code>""</code> = not the user's, or deleted)</td></tr>
+    <tr><td><code>bad</code></td><td>The items with a bad category</td></tr>
+  </table></div>
+  <div class="note">100 items under the same category make one DB call, unlike calling <code>checkCategory</code> for each item.</div>
+
   <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Checks the category, then replaces every field. Ownership of the transaction is checked in <code>repo.Update</code>'s query; not found gives <code>ErrTransactionNotFound</code>.</p>
-  {{pre:backend/internal/service/transaction.go:108-113}}
+  {{pre:backend/internal/service/transaction.go:163-168}}
 
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Soft delete, passed through to the repository.</p>
-  {{pre:backend/internal/service/transaction.go:114-116}}
+  {{pre:backend/internal/service/transaction.go:169-171}}
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>The handler calls <code>Search</code> and turns the cursor into <code>next_cursor</code> (<code>handler/transaction.go</code>)</h3>
-  {{pre:backend/internal/handler/transaction.go:212-230}}
+  {{pre:backend/internal/handler/transaction.go:224-242}}
   <h3>The handler calls <code>Summary</code> with a filter that has no limit or cursor (<code>handler/transaction.go</code>)</h3>
-  {{pre:backend/internal/handler/transaction.go:232-244}}
+  {{pre:backend/internal/handler/transaction.go:244-256}}
+  <h3>The handler calls <code>CreateBatch</code> and turns a <code>*BatchError</code> into <code>errors[]</code> (<code>handler/transaction.go</code>)</h3>
+  {{pre:backend/internal/handler/transaction.go:331-342}}
   <h3>Built in <code>cmd/api/main.go</code> (sharing <code>nbRepo</code>, <code>catRepo</code> with the other services)</h3>
-  {{pre:backend/cmd/api/main.go:41-46}}
+  {{pre:backend/cmd/api/main.go:51-56}}

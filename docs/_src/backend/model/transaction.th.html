@@ -103,15 +103,15 @@
   </table></div>
 
   <h2 id="TransactionInput"><code>type TransactionInput struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>field ที่ user ตั้งได้ handler ตรวจแล้วสร้าง struct นี้ (<code>bindTransaction</code>) ใช้ทั้งตอน create และ update ไม่มี <code>ID</code>, <code>NotebookID</code>, <code>Source</code> และเวลา เพราะ server เป็นคนกำหนดเอง</p>
+  <p>field ที่ user ตั้งได้ handler ตรวจแล้วสร้าง struct นี้ (<code>validate</code> ใน <code>handler/transaction.go</code>) ใช้ทั้งตอน create, update และทุกรายการของ batch ไม่มี <code>ID</code>, <code>NotebookID</code>, <code>Source</code> และเวลา เพราะ server เป็นคนกำหนดเอง</p>
   {{pre:backend/internal/model/transaction.go:63-71}}
   <div class="note">update ใช้ struct เดียวกันทั้งก้อน <code>PUT /transactions/:id</code> จึงแทนที่ทุก field ถ้าไม่ส่ง <code>detail</code> มา detail เดิมจะกลายเป็น <code>null</code></div>
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>handler สร้าง filter จาก query string (<code>handler/transaction.go</code>)</h3>
-  {{pre:backend/internal/handler/transaction.go:144-158}}
+  {{pre:backend/internal/handler/transaction.go:156-170}}
   <h3>repository ใช้ input ตอน insert (<code>repository/transaction.go</code>)</h3>
-  {{pre:backend/internal/repository/transaction.go:168-178}}
+  {{pre:backend/internal/repository/transaction.go:173-181}}
   <h3>JSON ที่ <code>GET /transactions?limit=1</code> ตอบกลับ</h3>
 <pre><code>{
   "items": [

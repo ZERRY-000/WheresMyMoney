@@ -71,8 +71,10 @@ export function getTransactionSummary(filter: TransactionFilter): Promise<Transa
 }
 
 /**
- * Planned: POST /notebooks/:id/transactions/batch with { items: [...] }, all-or-nothing,
- * 201 with the created rows (see _script/next-task.txt). Not in the backend yet.
+ * POST /notebooks/:id/transactions/batch with { items: [...] } (1 to 100), all or nothing:
+ * 201 with the created rows in the same order. If any item is invalid nothing is saved and
+ * the 400 body is { message, errors: [{ index, message }] }, one entry per invalid item, so
+ * the grid can mark those rows. The mock below always succeeds.
  */
 export function createTransactionsBatch(notebookId: string, items: TransactionInput[]): Promise<Transaction[]> {
   console.info('[mock] POST /notebooks/%s/transactions/batch', notebookId, { items })

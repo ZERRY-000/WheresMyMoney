@@ -238,7 +238,7 @@ type TransactionExportRow struct {
   </table></div>
 
   <h2 id="TransactionInput"><code>type TransactionInput struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>field ที่ user ตั้งได้ handler ตรวจแล้วสร้าง struct นี้ (<code>bindTransaction</code>) ใช้ทั้งตอน create และ update ไม่มี <code>ID</code>, <code>NotebookID</code>, <code>Source</code> และเวลา เพราะ server เป็นคนกำหนดเอง</p>
+  <p>field ที่ user ตั้งได้ handler ตรวจแล้วสร้าง struct นี้ (<code>validate</code> ใน <code>handler/transaction.go</code>) ใช้ทั้งตอน create, update และทุกรายการของ batch ไม่มี <code>ID</code>, <code>NotebookID</code>, <code>Source</code> และเวลา เพราะ server เป็นคนกำหนดเอง</p>
   <pre><code class="go"><span class="c">// TransactionInput is the part of a transaction the user sets on create and update.</span>
 type TransactionInput struct {
 	CategoryID *uuid.UUID
@@ -273,9 +273,7 @@ type TransactionInput struct {
 	if err != nil {
 		return model.Transaction{}, err
 	}
-	return scanTransaction(r.db.QueryRow(ctx,
-		`INSERT INTO transactions AS t (id, notebook_id, category_id, type, topic, detail, amount, occurred_at, source)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+transactionColumns,
+	return scanTransaction(r.db.QueryRow(ctx, insertTransaction,
 		id, notebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, source,
 	))
 }</code></pre>

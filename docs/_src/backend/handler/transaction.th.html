@@ -1,4 +1,4 @@
-<!--config {"lang": "th", "title": "handler/transaction.go", "documented": ["maxTopicLen", "maxDetailLen", "defaultPageSize", "maxPageSize", "TransactionHandler", "NewTransactionHandler", "transactionRequest", "bindTransaction", "transactionID", "transactionErr", "transactionPage", "encodeCursor", "decodeCursor", "bindTransactionFilter", "bindTransactionPage"], "pkgs": ["base64", "errors", "http", "strconv", "strings", "time", "utf8", "uuid", "echo", "middleware", "model", "repository", "service", "handler", "appmw"]} -->
+<!--config {"lang": "th", "title": "handler/transaction.go", "documented": ["maxTopicLen", "maxDetailLen", "defaultPageSize", "maxPageSize", "maxBatchItems", "TransactionHandler", "NewTransactionHandler", "transactionRequest", "validate", "bindTransaction", "batchRequest", "itemError", "batchErrorResponse", "badItems", "errorMessage", "transactionID", "transactionErr", "transactionPage", "encodeCursor", "decodeCursor", "bindTransactionFilter", "bindTransactionPage"], "pkgs": ["base64", "errors", "http", "strconv", "strings", "time", "utf8", "uuid", "echo", "middleware", "model", "repository", "service", "handler", "appmw"]} -->
   <h1><code>handler/transaction.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/handler/transaction.go</code> · <a href="transaction.en.html">English</a></p>
   <p>HTTP handler ของ transaction: อ่านและตรวจ body/query string, เรียก <code>TransactionService</code> แล้วแปลงผลเป็น JSON หรือ HTTP error รวมถึงเข้ารหัส/ถอดรหัส cursor ของการแบ่งหน้า และยอดรวมตาม filter
@@ -10,6 +10,7 @@
     <tr><td><code>GET /transactions/summary?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="#Summary"><code>Summary</code></a></td><td>200 <code>{income, expense, balance, count}</code></td><td>400, 404</td></tr>
     <tr><td><code>GET /transactions/export?format=csv|xlsx&amp;notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="transaction_export.html#Export"><code>Export</code></a> (<code>transaction_export.go</code>)</td><td>200 ไฟล์ CSV / XLSX</td><td>400, 404</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions</code></td><td><a href="#Create"><code>Create</code></a></td><td>201 transaction</td><td>400, 404</td></tr>
+    <tr><td><code>POST /notebooks/:id/transactions/batch</code></td><td><a href="#CreateBatch"><code>CreateBatch</code></a></td><td>201 array ของ transaction</td><td>400, 404, 413</td></tr>
     <tr><td><code>GET /transactions/:id</code></td><td><a href="#Get"><code>Get</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>PUT /transactions/:id</code></td><td><a href="#Update"><code>Update</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>DELETE /transactions/:id</code></td><td><a href="#Delete"><code>Delete</code></a></td><td>204</td><td>400, 404</td></tr>
@@ -18,14 +19,16 @@
   <nav class="toc" id="top">
     <strong>สารบัญ</strong>
     <ul>
-      <li><a href="#maxTopicLen"><code>const maxTopicLen, maxDetailLen, defaultPageSize, maxPageSize</code></a>
-        <span class="desc">ความยาวสูงสุดของ topic/detail และขนาดหน้า (50 / สูงสุด 200)</span></li>
+      <li><a href="#maxTopicLen"><code>const maxTopicLen, maxDetailLen, defaultPageSize, maxPageSize, maxBatchItems</code></a>
+        <span class="desc">ความยาวสูงสุดของ topic/detail, ขนาดหน้า (50 / สูงสุด 200) และจำนวนรายการต่อ batch (100)</span></li>
       <li><a href="#TransactionHandler"><code>NewTransactionHandler(svc *service.TransactionService) *TransactionHandler</code></a>
         <span class="desc">struct ที่ถือ service และตัวสร้าง</span></li>
       <li><a href="#transactionRequest"><code>type transactionRequest struct</code></a>
         <span class="desc">JSON body ของ POST และ PUT</span></li>
+      <li><a href="#validate"><code>(req transactionRequest) validate(now time.Time) (model.TransactionInput, error)</code></a>
+        <span class="desc">ตรวจ body หนึ่งรายการ ใช้ร่วมกันทั้ง endpoint เดี่ยวและ batch</span></li>
       <li><a href="#bindTransaction"><code>bindTransaction(c *echo.Context) (model.TransactionInput, error)</code></a>
-        <span class="desc">อ่านและตรวจ body ได้ <code>TransactionInput</code> หรือ 400</span></li>
+        <span class="desc">อ่าน body แล้วตรวจด้วย <code>validate</code> ได้ <code>TransactionInput</code> หรือ 400</span></li>
       <li><a href="#transactionID"><code>transactionID(c *echo.Context) (uuid.UUID, error)</code></a>
         <span class="desc">แปลง <code>:id</code> เป็น UUID ไม่ได้ตอบ 400</span></li>
       <li><a href="#transactionErr"><code>transactionErr(err error) error</code></a>
@@ -46,6 +49,12 @@
         <span class="desc"><code>GET /transactions/summary</code> ยอดรายรับ รายจ่าย คงเหลือ ตาม filter เดียวกับ list</span></li>
       <li><a href="#Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code></a>
         <span class="desc"><code>POST /notebooks/:id/transactions</code></span></li>
+      <li><a href="#batchRequest"><code>type batchRequest, itemError, batchErrorResponse</code></a>
+        <span class="desc">body ของ batch และรูปแบบ 400 ที่บอกรายการที่ผิดตาม index</span></li>
+      <li><a href="#CreateBatch"><code>(h *TransactionHandler) CreateBatch(c *echo.Context) error</code></a>
+        <span class="desc"><code>POST /notebooks/:id/transactions/batch</code> เพิ่ม 1–100 รายการ ได้หมดหรือไม่ได้เลย</span></li>
+      <li><a href="#errorMessage"><code>errorMessage(err error) string</code></a>
+        <span class="desc">ข้อความของ error ที่ใส่ใน <code>errors[].message</code></span></li>
       <li><a href="#Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code></a>
         <span class="desc"><code>GET /transactions/:id</code></span></li>
       <li><a href="#Update"><code>(h *TransactionHandler) Update(c *echo.Context) error</code></a>
@@ -53,29 +62,30 @@
       <li><a href="#Delete"><code>(h *TransactionHandler) Delete(c *echo.Context) error</code></a>
         <span class="desc"><code>DELETE /transactions/:id</code> soft delete</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
-        <span class="desc">ผูก route ใน <code>router.go</code> และเรียกจาก curl รวมถึงการเลื่อนหน้าและยอดรวม</span></li>
+        <span class="desc">ผูก route ใน <code>router.go</code> และเรียกจาก curl รวมถึงการเลื่อนหน้า ยอดรวม และ batch</span></li>
     </ul>
   </nav>
 
-  <h2 id="maxTopicLen"><a id="maxDetailLen"></a><a id="defaultPageSize"></a><a id="maxPageSize"></a><code>const maxTopicLen, maxDetailLen, defaultPageSize, maxPageSize</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h2 id="maxTopicLen"><a id="maxDetailLen"></a><a id="defaultPageSize"></a><a id="maxPageSize"></a><a id="maxBatchItems"></a><code>const maxTopicLen, maxDetailLen, defaultPageSize, maxPageSize, maxBatchItems</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   {{legend}}
   <p>ความยาวนับเป็นตัวอักษร (<code>utf8.RuneCountInString</code>) ไม่ใช่ byte ภาษาไทยจึงได้ครบ 100 / 1000 ตัว</p>
-  {{pre:backend/internal/handler/transaction.go:21-26}}
+  {{pre:backend/internal/handler/transaction.go:21-27}}
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>ค่า</th><th>ใช้ที่</th></tr>
-    <tr><td><code>maxTopicLen</code></td><td>100</td><td><code>bindTransaction</code></td></tr>
-    <tr><td><code>maxDetailLen</code></td><td>1000</td><td><code>bindTransaction</code></td></tr>
+    <tr><td><code>maxTopicLen</code></td><td>100</td><td><code>validate</code></td></tr>
+    <tr><td><code>maxDetailLen</code></td><td>1000</td><td><code>validate</code></td></tr>
     <tr><td><code>defaultPageSize</code></td><td>50</td><td><code>bindTransactionPage</code> ตอนไม่ส่ง <code>limit</code></td></tr>
     <tr><td><code>maxPageSize</code></td><td>200</td><td><code>bindTransactionPage</code> เกินได้ 400</td></tr>
+    <tr><td><code>maxBatchItems</code></td><td>100</td><td><code>CreateBatch</code> ส่ง 0 หรือเกินได้ 400</td></tr>
   </table></div>
 
   <h2 id="TransactionHandler"><a id="NewTransactionHandler"></a><code>NewTransactionHandler(svc *service.TransactionService) *TransactionHandler</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>struct ที่ถือ <code>TransactionService</code> method ของมันคือ handler ที่ผูกกับ route</p>
-  {{pre:backend/internal/handler/transaction.go:28-34}}
+  {{pre:backend/internal/handler/transaction.go:29-35}}
 
   <h2 id="transactionRequest"><code>type transactionRequest struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>JSON body ของ <code>POST /notebooks/:id/transactions</code> และ <code>PUT /transactions/:id</code> field ที่เป็น pointer ไม่ส่งมาได้ (ได้ <code>nil</code>)</p>
-  {{pre:backend/internal/handler/transaction.go:36-43}}
+  <p>JSON body ของ <code>POST /notebooks/:id/transactions</code> และ <code>PUT /transactions/:id</code> และเป็นรูปแบบของแต่ละรายการใน <code>items</code> ของ batch ด้วย field ที่เป็น pointer ไม่ส่งมาได้ (ได้ <code>nil</code>)</p>
+  {{pre:backend/internal/handler/transaction.go:37-44}}
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>บังคับ</th><th>คืออะไร</th></tr>
     <tr><td><code>category_id</code></td><td>ไม่</td><td>category ของ user ที่ type ตรงกัน</td></tr>
@@ -86,25 +96,36 @@
     <tr><td><code>occurred_at</code></td><td>ไม่</td><td>RFC 3339 ไม่ส่งได้เวลาปัจจุบัน</td></tr>
   </table></div>
 
-  <h2 id="bindTransaction"><code>bindTransaction(c *echo.Context) (model.TransactionInput, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>อ่าน body แล้วคืน input ที่ตรวจแล้ว error เป็น <code>echo.HTTPError</code> 400 ส่งกลับ client ได้เลย <code>PUT</code> ก็ใช้ตัวนี้ update จึงแทนที่ทุก field</p>
-  {{code:backend/internal/handler/transaction.go:45-87:s1=48-54,s2=55-61,s3=62-71,s4=72-86}}
+  <h2 id="validate"><code>(req transactionRequest) validate(now time.Time) (model.TransactionInput, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ตรวจ body หนึ่งรายการแล้วคืน input ที่ trim แล้ว <code>now</code> คือเวลาที่ใช้ตอนไม่ส่ง <code>occurred_at</code> error ที่คืนเป็น error ธรรมดา ข้อความของมันคือสิ่งที่ client เห็น
+    <code>bindTransaction</code> ห่อเป็น 400 ส่วน <code>CreateBatch</code> ใส่ลงใน <code>errors[].message</code> ทั้งสอง endpoint จึงตอบด้วยข้อความเดียวกัน</p>
+  {{code:backend/internal/handler/transaction.go:46-85:s1=50-52,s2=53-59,s3=60-69,s4=70-84}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span>bind JSON → อ่านไม่ได้ <span class="err">400</span> <code>invalid request body</code> แล้วเช็ค type → <span class="err">400</span> <code>type must be income or expense</code></span></li>
-    <li class="s2"><span class="badge">2</span><span>trim topic ว่าง → <span class="err">400</span> <code>topic is required</code> เกิน 100 → <span class="err">400</span></span></li>
-    <li class="s3"><span class="badge">3</span><span>detail (ถ้าส่งมา): trim แล้วเกิน 1000 → <span class="err">400</span> ถ้าว่างหลัง trim เก็บเป็น <code>nil</code> (<code>NULL</code>)</span></li>
-    <li class="s4"><span class="badge">4</span><span>amount ≤ 0 → <span class="err">400</span> ไม่ส่ง occurred_at ใช้ <code>time.Now()</code> แล้วสร้าง <code>TransactionInput</code></span></li>
+    <li class="s1"><span class="badge">1</span><span>type ไม่ใช่ income/expense → <code>type must be income or expense</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>trim topic ถ้าว่าง → <code>topic is required</code> เกิน 100 → <code>topic must be at most 100 characters</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>detail (ถ้าส่งมา): trim แล้วเกิน 1000 → error ถ้าว่างหลัง trim เก็บเป็น <code>nil</code> (<code>NULL</code>)</span></li>
+    <li class="s4"><span class="badge">4</span><span>amount ≤ 0 → <code>amount must be a positive number of satang</code> ไม่ส่ง occurred_at ใช้ <code>now</code> แล้วสร้าง <code>TransactionInput</code></span></li>
   </ol>
-  <div class="note">ไม่ได้เช็ค category ที่นี่ เพราะต้องถาม DB ซึ่งเป็นงานของ service (<code>checkCategory</code>)</div>
+  <div class="note">ไม่ได้เช็ค category ที่นี่ เพราะต้องถาม DB ซึ่งเป็นงานของ service (<code>checkCategory</code> และ <code>CreateBatch</code> ของ service)</div>
+
+  <h2 id="bindTransaction"><code>bindTransaction(c *echo.Context) (model.TransactionInput, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>อ่าน body แล้วคืน input ที่ตรวจแล้ว error เป็น <code>echo.HTTPError</code> 400 ส่งกลับ client ได้เลย <code>PUT</code> ก็ใช้ตัวนี้ update จึงแทนที่ทุก field</p>
+  {{code:backend/internal/handler/transaction.go:87-99:s1=90-93,s2=94-97,s3=98-98}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>bind JSON → อ่านไม่ได้ <span class="err">400</span> <code>invalid request body</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>ตรวจด้วย <code>validate</code> โดยใช้ <code>time.Now()</code> ผิด → <span class="err">400</span> ข้อความจาก <code>validate</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>คืน input</span></li>
+  </ol>
 
   <h2 id="transactionID"><code>transactionID(c *echo.Context) (uuid.UUID, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>แปลง <code>:id</code> ใน URL เป็น UUID ไม่ได้ → <span class="err">400</span> <code>invalid transaction id</code> (ไม่ต้องยิง DB)</p>
-  {{pre:backend/internal/handler/transaction.go:89-95}}
+  {{pre:backend/internal/handler/transaction.go:101-107}}
 
   <h2 id="transactionErr"><code>transactionErr(err error) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>แปลง error ที่รู้จักเป็น HTTP error error อื่นคืนตามเดิม Echo ตอบ 500</p>
-  {{pre:backend/internal/handler/transaction.go:97-109}}
+  {{pre:backend/internal/handler/transaction.go:109-121}}
   <div class="table-wrap"><table>
     <tr><th>error</th><th>ตอบ</th></tr>
     <tr><td><code>repository.ErrTransactionNotFound</code></td><td><span class="err">404</span> <code>transaction not found</code></td></tr>
@@ -116,11 +137,11 @@
 
   <h2 id="transactionPage"><code>type transactionPage struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>response ของ <code>GET /transactions</code> <code>next_cursor</code> เป็น <code>null</code> ในหน้าสุดท้าย</p>
-  {{pre:backend/internal/handler/transaction.go:111-114}}
+  {{pre:backend/internal/handler/transaction.go:123-126}}
 
   <h2 id="encodeCursor"><code>encodeCursor(cur model.TransactionCursor) string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>แปลง cursor เป็นข้อความที่ client ส่งกลับมาได้: base64 (แบบ URL-safe ไม่มี <code>=</code>) ของ <code>"&lt;occurred_at&gt;|&lt;id&gt;"</code> ใช้ <code>RFC3339Nano</code> เพื่อเก็บหลักไมโครวินาทีของ Postgres ไว้ครบ ไม่งั้นแถวที่เวลาต่างกันระดับไมโครวินาทีอาจถูกข้าม</p>
-  {{pre:backend/internal/handler/transaction.go:116-120}}
+  {{pre:backend/internal/handler/transaction.go:128-132}}
   <div class="table-wrap"><table>
     <tr><th>ตัวเลือก</th><th>ทำไม</th></tr>
     <tr><td><code>base64.RawURLEncoding</code></td><td>ใช้ <code>-</code> <code>_</code> แทน <code>+</code> <code>/</code> และไม่มี <code>=</code> ใส่ใน query string ได้โดยไม่ต้อง encode</td></tr>
@@ -130,11 +151,11 @@
 
   <h2 id="decodeCursor"><code>decodeCursor(s string) (model.TransactionCursor, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>ทำกลับกับ <code>encodeCursor</code>: ถอด base64, แยกด้วย <code>|</code>, แปลงเวลาและ UUID ขั้นไหนพังก็คืน error ซึ่ง <code>bindTransactionPage</code> แปลงเป็น <span class="err">400</span> <code>invalid cursor</code></p>
-  {{pre:backend/internal/handler/transaction.go:122-140}}
+  {{pre:backend/internal/handler/transaction.go:134-152}}
 
   <h2 id="bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>อ่าน filter จาก query string ที่ <code>GET /transactions</code>, <code>GET /transactions/summary</code> และ <code>GET /transactions/export</code> ใช้ร่วมกัน ได้แก่ <code>notebook_id</code>, <code>type</code>, <code>category_id</code>, <code>from</code>, <code>to</code> ทุก param ไม่บังคับ ค่าที่ผิดได้ <span class="err">400</span> พร้อมข้อความบอกว่าผิดตรงไหน ไม่ได้อ่าน <code>limit</code> และ <code>cursor</code> (ดู <code>bindTransactionPage</code>)</p>
-  {{code:backend/internal/handler/transaction.go:142-185:s1=145-158,s2=159-171,s3=172-183,s4=184-184}}
+  {{code:backend/internal/handler/transaction.go:154-197:s1=157-170,s2=171-183,s3=184-195,s4=196-196}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span><code>notebook_id</code> ใส่ซ้ำได้ อ่านด้วย <code>q["notebook_id"]</code> (ได้ทุกค่า) ไม่ใช่ UUID → <span class="err">400</span> <code>invalid notebook id</code> ส่ง id เดิมซ้ำนับครั้งเดียว</span></li>
@@ -153,7 +174,7 @@
 
   <h2 id="bindTransactionPage"><code>bindTransactionPage(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>ใช้กับ <code>GET /transactions</code> อย่างเดียว: อ่าน filter ด้วย <code>bindTransactionFilter</code> แล้วอ่าน param ของการแบ่งหน้าเพิ่ม</p>
-  {{code:backend/internal/handler/transaction.go:187-210:s1=189-192,s2=193-201,s3=202-208}}
+  {{code:backend/internal/handler/transaction.go:199-222:s1=201-204,s2=205-213,s3=214-220}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>อ่าน filter ด้วย <code>bindTransactionFilter</code> → <span class="err">400</span></span></li>
@@ -169,7 +190,7 @@
 
   <h2 id="List"><code>(h *TransactionHandler) List(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>GET /transactions</code> คืนหนึ่งหน้าจากสมุดที่เลือก (ไม่เลือก = ทุกสมุด) เรียงใหม่สุดก่อน หน้าถัดไปให้ส่ง <code>next_cursor</code> กลับมาเป็น <code>?cursor=</code> <b>พร้อม filter ชุดเดิม</b></p>
-  {{code:backend/internal/handler/transaction.go:212-230:s1=216-219,s2=220-223,s3=224-228,s4=229-229}}
+  {{code:backend/internal/handler/transaction.go:224-242:s1=228-231,s2=232-235,s3=236-240,s4=241-241}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>อ่าน filter และการแบ่งหน้าด้วย <code>bindTransactionPage</code> → <span class="err">400</span></span></li>
@@ -181,7 +202,7 @@
 
   <h2 id="Summary"><code>(h *TransactionHandler) Summary(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>GET /transactions/summary</code> คืนยอดรายรับ รายจ่าย คงเหลือ และจำนวนรายการ ของรายการที่ตรงกับ filter ชุดเดียวกับ <code>List</code> ยอดเป็นสตางค์ ใช้แสดงตัวเลขสรุปของสมุดหรือช่วงเวลาที่เลือก โดยไม่ต้องดึงทุกหน้ามาบวกเอง</p>
-  {{code:backend/internal/handler/transaction.go:232-244:s1=235-238,s2=239-242,s3=243-243}}
+  {{code:backend/internal/handler/transaction.go:244-256:s1=247-250,s2=251-254,s3=255-255}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>อ่าน filter ด้วย <code>bindTransactionFilter</code> → <span class="err">400</span></span></li>
@@ -192,7 +213,7 @@
 
   <h2 id="Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>POST /notebooks/:id/transactions</code> <code>:id</code> คือ id ของสมุด</p>
-  {{code:backend/internal/handler/transaction.go:246-262:s1=249-252,s2=253-256,s3=257-260,s4=261-261}}
+  {{code:backend/internal/handler/transaction.go:258-274:s1=261-264,s2=265-268,s3=269-272,s4=273-273}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>แปลง id สมุดด้วย <code>notebookID</code> (จาก <code>handler/notebook.go</code>) → <span class="err">400</span></span></li>
@@ -201,22 +222,58 @@
     <li class="s4"><span class="badge">4</span><span>ตอบ <code>201 Created</code></span></li>
   </ol>
 
+  <h2 id="batchRequest"><a id="itemError"></a><a id="batchErrorResponse"></a><a id="badItems"></a><code>type batchRequest, itemError, batchErrorResponse</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>batchRequest</code> คือ body ของ <code>POST /notebooks/:id/transactions/batch</code>: <code>{"items": [...]}</code> แต่ละรายการเหมือน body ของ endpoint เดี่ยว
+    ถ้ามีรายการผิด response 400 เป็น <code>batchErrorResponse</code> ซึ่งมี <code>itemError</code> หนึ่งตัวต่อรายการที่ผิด UI จึงไฮไลต์แถวนั้นได้จาก <code>index</code> ส่วน <code>badItems</code> คือตัวที่เขียน response นี้</p>
+  {{pre:backend/internal/handler/transaction.go:276-297}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>คืออะไร</th></tr>
+    <tr><td><code>items</code></td><td>รายการที่จะเพิ่ม 1–100 รายการ</td></tr>
+    <tr><td><code>message</code></td><td><code>"some items are invalid"</code> เสมอ</td></tr>
+    <tr><td><code>errors[].index</code></td><td>ตำแหน่งของรายการใน <code>items</code> (เริ่มที่ 0)</td></tr>
+    <tr><td><code>errors[].message</code></td><td>ข้อความเดียวกับที่ endpoint เดี่ยวจะตอบ รายการละหนึ่งข้อความ (ปัญหาแรกที่เจอ)</td></tr>
+  </table></div>
+
+  <h2 id="CreateBatch"><code>(h *TransactionHandler) CreateBatch(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>POST /notebooks/:id/transactions/batch</code> เพิ่ม 1–<code>maxBatchItems</code> รายการลงสมุดในครั้งเดียว <b>ได้หมดหรือไม่ได้เลย</b> ถ้ามีรายการไหนผิดจะไม่มีอะไรถูกบันทึก และ 400 บอกทุกรายการที่ผิดพร้อม index
+    ตรวจเป็นสองรอบ: รอบแรกตรวจ field (ไม่แตะ DB) ถ้าผ่านหมดค่อยให้ service ตรวจสมุดและ category สำเร็จได้ <code>201</code> พร้อมรายการที่สร้าง เรียงตามที่ส่งมา</p>
+  {{code:backend/internal/handler/transaction.go:299-343:s1=304-314,s2=316-329,s3=331-338,s4=339-342}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>แปลง id สมุด → <span class="err">400</span> แล้ว bind body → <span class="err">400</span> <code>invalid request body</code> ถ้า <code>items</code> ว่างหรือเกิน 100 → <span class="err">400</span> <code>items must have 1 to 100 transactions</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>ตรวจทุกรายการด้วย <code>validate</code> โดยใช้ <code>now</code> ตัวเดียวกัน เก็บรายการที่ผิดไว้ทั้งหมด ถ้ามี → <span class="err">400</span> <code>{"message", "errors"}</code> โดยยังไม่แตะ DB</span></li>
+    <li class="s3"><span class="badge">3</span><span><code>svc.CreateBatch</code> ถ้าได้ <code>*service.BatchError</code> (category ไม่ใช่ของ user หรือ type ไม่ตรง) แปลงแต่ละตัวเป็นข้อความด้วย <code>transactionErr</code> + <code>errorMessage</code> → <span class="err">400</span> รูปแบบเดียวกัน</span></li>
+    <li class="s4"><span class="badge">4</span><span>error อื่นผ่าน <code>transactionErr</code> (สมุดไม่ใช่ของ user <span class="err">404</span>) ไม่งั้นตอบ <code>201</code> พร้อม array</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>now</code></td><td>เวลาเดียวกันสำหรับทุกรายการที่ไม่ส่ง <code>occurred_at</code></td></tr>
+    <tr><td><code>ins</code></td><td>input ที่ตรวจแล้ว ตำแหน่งตรงกับ <code>items</code></td></tr>
+    <tr><td><code>errs</code></td><td>รายการที่ผิด เรียงตาม index</td></tr>
+    <tr><td><code>batchErr</code></td><td>error ของ service ที่บอกรายการที่ category ผิด</td></tr>
+  </table></div>
+  <div class="note">route นี้รับ body ได้ถึง 512 KB (route อื่น 64 KB) เพราะ 100 รายการที่ detail ยาวเต็มจะใหญ่ราว 340 KB และอยู่หลัง JWT คนที่ไม่ได้ login จึงส่ง body ใหญ่ไม่ได้ เกินได้ <span class="err">413</span></div>
+
+  <h2 id="errorMessage"><code>errorMessage(err error) string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ข้อความที่ error จะถูกส่งออกไป: ถ้าเป็น <code>echo.HTTPError</code> ใช้ <code>Message</code> ของมัน ไม่งั้นใช้ <code>err.Error()</code> <code>CreateBatch</code> ใช้คู่กับ <code>transactionErr</code> ข้อความใน <code>errors[]</code> จึงตรงกับที่ endpoint เดี่ยวตอบ</p>
+  {{pre:backend/internal/handler/transaction.go:345-353}}
+
   <h2 id="Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>GET /transactions/:id</code> id ผิด <span class="err">400</span> ไม่เจอหรือของคนอื่น <span class="err">404</span></p>
-  {{pre:backend/internal/handler/transaction.go:264-274}}
+  {{pre:backend/internal/handler/transaction.go:355-365}}
 
   <h2 id="Update"><code>(h *TransactionHandler) Update(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>PUT /transactions/:id</code> แทนที่ทุก field ต้องส่งมาครบ (field ที่ไม่ส่ง เช่น <code>detail</code> จะกลายเป็น <code>null</code>) ย้ายไปสมุดอื่นไม่ได้</p>
-  {{pre:backend/internal/handler/transaction.go:276-290}}
+  {{pre:backend/internal/handler/transaction.go:367-381}}
 
   <h2 id="Delete"><code>(h *TransactionHandler) Delete(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>DELETE /transactions/:id</code> soft delete ตอบ <code>204 No Content</code> ลบซ้ำได้ <span class="err">404</span></p>
-  {{pre:backend/internal/handler/transaction.go:292-301}}
+  {{pre:backend/internal/handler/transaction.go:383-392}}
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>ผูก route (<code>router/router.go</code>)</h3>
-  {{pre:backend/internal/router/router.go:31-31}}
-  {{pre:backend/internal/router/router.go:40-46}}
+  {{pre:backend/internal/router/router.go:66-69}}
+  {{pre:backend/internal/router/router.go:78-84}}
   <h3>เรียกจาก client: เลือกสองสมุด กรองรายจ่ายเดือนมกราคม แล้วเลื่อนหน้า</h3>
 <pre><code>curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00&amp;limit=20" \
   -H "Authorization: Bearer $TOKEN"
@@ -230,3 +287,9 @@ curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&
 <pre><code>curl "localhost:1323/transactions/summary?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \
   -H "Authorization: Bearer $TOKEN"
 # → {"income": 4500000, "expense": 2873400, "balance": 1626600, "count": 96}</code></pre>
+  <h3>เพิ่มหลายรายการทีเดียว (batch)</h3>
+<pre><code>curl -X POST localhost:1323/notebooks/&lt;notebook-id&gt;/transactions/batch -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"items": [{"type": "expense", "topic": "Lunch", "amount": 8500}, {"type": "expense", "topic": " ", "amount": 0}]}'
+# → 400 {"message": "some items are invalid", "errors": [{"index": 1, "message": "topic is required"}]}
+#   nothing was saved, not even item 0; fix item 1 and send the whole batch again
+# → after the fix: 201 [{...Lunch...}, {...}]</code></pre>

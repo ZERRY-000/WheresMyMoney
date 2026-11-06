@@ -1,0 +1,38 @@
+info:
+  name: createBatchUnknownNotebook
+  type: http
+  seq: 60
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/00000000-0000-7000-8000-000000000000/transactions/batch"
+  body:
+    type: json
+    data: |-
+      {
+        "items": [
+          { "type": "expense", "topic": "Lunch", "amount": 8500 }
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 404", function () {
+          expect(res.status).to.equal(404);
+        });
+
+        test("says notebook not found", function () {
+          expect(res.body.message).to.equal("notebook not found");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
