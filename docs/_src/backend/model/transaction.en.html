@@ -103,15 +103,15 @@
   </table></div>
 
   <h2 id="TransactionInput"><code>type TransactionInput struct</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The fields the user can set. The handler checks the body and builds this struct (<code>bindTransaction</code>), for both create and update. It has no <code>ID</code>, <code>NotebookID</code>, <code>Source</code> or timestamps, because the server sets those.</p>
+  <p>The fields the user can set. The handler checks the body and builds this struct (<code>validate</code> in <code>handler/transaction.go</code>), for create, update and every item of a batch. It has no <code>ID</code>, <code>NotebookID</code>, <code>Source</code> or timestamps, because the server sets those.</p>
   {{pre:backend/internal/model/transaction.go:63-71}}
   <div class="note">Update uses the whole struct, so <code>PUT /transactions/:id</code> replaces every field: if <code>detail</code> isn't sent, the old detail becomes <code>null</code>.</div>
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>The handler builds a filter from the query string (<code>handler/transaction.go</code>)</h3>
-  {{pre:backend/internal/handler/transaction.go:144-158}}
+  {{pre:backend/internal/handler/transaction.go:156-170}}
   <h3>The repository uses an input on insert (<code>repository/transaction.go</code>)</h3>
-  {{pre:backend/internal/repository/transaction.go:168-178}}
+  {{pre:backend/internal/repository/transaction.go:173-181}}
   <h3>JSON returned by <code>GET /transactions?limit=1</code></h3>
 <pre><code>{
   "items": [

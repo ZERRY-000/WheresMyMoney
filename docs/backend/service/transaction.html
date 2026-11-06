@@ -99,6 +99,8 @@
     <ul>
       <li><a href="#ErrInvalidCategory"><code>var ErrInvalidCategory, ErrCategoryTypeMismatch</code></a>
         <span class="desc">error เรื่อง category ของ transaction handler ตอบ 400 ทั้งคู่</span></li>
+      <li><a href="#ItemError"><code>type ItemError, BatchError</code></a>
+        <span class="desc">รายการใน batch ที่ category ผิด พร้อม index</span></li>
       <li><a href="#TransactionService"><code>NewTransactionService(repo, notebooks, categories) *TransactionService</code></a>
         <span class="desc">struct ที่ถือ repository สามตัว และตัวสร้าง</span></li>
       <li><a href="#checkCategory"><code>checkCategory(ctx, userID uuid.UUID, in model.TransactionInput) error</code></a>
@@ -115,12 +117,14 @@
         <span class="desc">transaction เดียว</span></li>
       <li><a href="#Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">เช็คสมุดและ category แล้ว insert เป็น <code>SourceManual</code></span></li>
+      <li><a href="#CreateBatch"><code>CreateBatch(ctx, userID, notebookID uuid.UUID, ins []model.TransactionInput) ([]model.Transaction, error)</code></a>
+        <span class="desc">เช็คสมุดและทุก category แล้ว insert ทั้งหมด ได้หมดหรือไม่ได้เลย</span></li>
       <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">เช็ค category แล้วแทนที่ทุก field</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">soft delete</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
-        <span class="desc">handler ที่เรียก <code>Search</code> และ <code>Summary</code> และการสร้างใน <code>main.go</code></span></li>
+        <span class="desc">handler ที่เรียก <code>Search</code>, <code>Summary</code> และ <code>CreateBatch</code> และการสร้างใน <code>main.go</code></span></li>
     </ul>
   </nav>
 
@@ -129,7 +133,7 @@
     <span class="t-kw">keyword</span><span class="t-ty">type</span><span class="t-fn">function</span><span class="t-pkg">package</span>
     <span class="t-par">parameter</span><span class="t-str">"string"</span><span class="t-op">operator := ! &amp; *</span><span class="t-pun">( ) { } [ ]</span>
   </div>
-  <p>error ที่ <code>checkCategory</code> คืน handler แปลงเป็น 400 (ไม่ใช่ 404) เพราะสิ่งที่ผิดคือ field ใน body ไม่ใช่ resource ใน URL</p>
+  <p>error ที่ <code>checkCategory</code> คืน (และที่ <code>CreateBatch</code> ใส่ไว้ใน <code>ItemError</code> ของแต่ละรายการ) handler แปลงเป็น 400 (ไม่ใช่ 404) เพราะสิ่งที่ผิดคือ field ใน body ไม่ใช่ resource ใน URL</p>
   <pre><code class="go">var (
 	<span class="c">// ErrInvalidCategory: category_id is not one of the user's active categories.</span>
 	ErrInvalidCategory = errors.New("invalid category")
@@ -140,6 +144,30 @@
     <tr><th>ชื่อ</th><th>เกิดเมื่อ</th><th>handler ตอบ</th></tr>
     <tr><td><code>ErrInvalidCategory</code></td><td><code>category_id</code> ไม่มี, เป็นของคนอื่น หรือถูกลบแล้ว</td><td><span class="err">400</span> <code>category not found</code></td></tr>
     <tr><td><code>ErrCategoryTypeMismatch</code></td><td>เช่น transaction เป็น income แต่ category เป็น expense</td><td><span class="err">400</span> <code>category type does not match transaction type</code></td></tr>
+  </table></div>
+
+  <h2 id="ItemError"><a id="BatchError"></a><code>type ItemError, BatchError</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>error ของ <code>CreateBatch</code> เมื่อมีรายการที่ category ผิด <code>ItemError</code> คือปัญหาของรายการเดียว (<code>Index</code> คือตำแหน่งใน input) ส่วน <code>BatchError</code> รวมทุกรายการที่ผิด แปลว่าไม่มีอะไรถูกบันทึก
+    handler ตรวจด้วย <code>errors.As</code> แล้วตอบ 400 ที่มี <code>errors[]</code> หนึ่งตัวต่อรายการ</p>
+  <pre><code class="go"><span class="c">// ItemError is a problem with one item of a batch; Index is its position in the input.</span>
+type ItemError struct {
+	Index int
+	Err   error <span class="c">// ErrInvalidCategory or ErrCategoryTypeMismatch</span>
+}
+
+<span class="c">// BatchError lists every item of a batch that failed a check. Nothing was saved.</span>
+type BatchError struct {
+	Items []ItemError
+}
+
+func (e *BatchError) Error() string {
+	return fmt.Sprintf("%d invalid items, first at index %d: %v", len(e.Items), e.Items[0].Index, e.Items[0].Err)
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>Index</code></td><td>ตำแหน่งของรายการใน <code>ins</code> ซึ่งตรงกับ <code>items</code> ใน body</td></tr>
+    <tr><td><code>Err</code></td><td><code>ErrInvalidCategory</code> หรือ <code>ErrCategoryTypeMismatch</code></td></tr>
+    <tr><td><code>Items</code></td><td>ทุกรายการที่ผิด เรียงตาม index</td></tr>
   </table></div>
 
   <h2 id="TransactionService"><a id="NewTransactionService"></a><code>NewTransactionService(repo, notebooks, categories) *TransactionService</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
@@ -290,6 +318,63 @@ func (s *TransactionService) Export(ctx context.Context, userID uuid.UUID, f mod
     <li class="s3"><span class="badge">3</span><span>insert โดยตั้ง source เป็น <code>model.SourceManual</code> เสมอ</span></li>
   </ol>
 
+  <h2 id="CreateBatch"><code>CreateBatch(ctx, userID, notebookID uuid.UUID, ins []model.TransactionInput) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>เพิ่มทุกรายการลงสมุด ได้หมดหรือไม่ได้เลย เช็คแบบเดียวกับ <code>Create</code> แต่ดึงแต่ละ category แค่ครั้งเดียว ไม่ว่าจะมีกี่รายการที่ใช้ ถ้ามีรายการที่ category ไม่ใช่ของ user หรือ type ไม่ตรง จะคืน <code>*BatchError</code> ที่บอกทุกรายการนั้น และไม่บันทึกอะไรเลย</p>
+  <div class="code">
+<div><span class="c">// CreateBatch creates every input in the notebook, all or nothing. Each category is</span></div>
+<div><span class="c">// looked up once, however many items use it. If any item has a category that isn't the</span></div>
+<div><span class="c">// user's, or of another type, it returns a *BatchError listing them and saves nothing.</span></div>
+<div>func (s *TransactionService) CreateBatch(ctx context.Context, userID uuid.UUID, notebookID uuid.UUID, ins []model.TransactionInput) ([]model.Transaction, error) {</div>
+<div class="s1">	if _, err := s.notebooks.GetByID(ctx, userID, notebookID); err != nil {</div>
+<div class="s1">		return nil, err</div>
+<div class="s1">	}</div>
+<div class="s2">	types := map[uuid.UUID]string{} <span class="c">// category id -&gt; its type; "" when it isn't the user's</span></div>
+<div class="s2">	for _, in := range ins {</div>
+<div class="s2">		if in.CategoryID == nil {</div>
+<div class="s2">			continue</div>
+<div class="s2">		}</div>
+<div class="s2">		if _, seen := types[*in.CategoryID]; seen {</div>
+<div class="s2">			continue</div>
+<div class="s2">		}</div>
+<div class="s2">		c, err := s.categories.GetByID(ctx, userID, *in.CategoryID)</div>
+<div class="s2">		if err != nil &amp;&amp; !errors.Is(err, repository.ErrCategoryNotFound) {</div>
+<div class="s2">			return nil, err</div>
+<div class="s2">		}</div>
+<div class="s2">		types[*in.CategoryID] = c.Type <span class="c">// zero Category when not found, so ""</span></div>
+<div class="s2">	}</div>
+<div class="s3">	var bad []ItemError</div>
+<div class="s3">	for i, in := range ins {</div>
+<div class="s3">		if in.CategoryID == nil {</div>
+<div class="s3">			continue</div>
+<div class="s3">		}</div>
+<div class="s3">		switch typ := types[*in.CategoryID]; {</div>
+<div class="s3">		case typ == "":</div>
+<div class="s3">			bad = append(bad, ItemError{Index: i, Err: ErrInvalidCategory})</div>
+<div class="s3">		case typ != in.Type:</div>
+<div class="s3">			bad = append(bad, ItemError{Index: i, Err: ErrCategoryTypeMismatch})</div>
+<div class="s3">		}</div>
+<div class="s3">	}</div>
+<div class="s3">	if len(bad) &gt; 0 {</div>
+<div class="s3">		return nil, &amp;BatchError{Items: bad}</div>
+<div class="s3">	}</div>
+<div class="s4">	return s.repo.CreateBatch(ctx, notebookID, model.SourceManual, ins)</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>สมุดต้องเป็นของ user → ไม่ใช่ <code>repository.ErrNotebookNotFound</code> (<span class="err">404</span>)</span></li>
+    <li class="s2"><span class="badge">2</span><span>ดึง category ทีละ id ที่ไม่ซ้ำ เก็บ type ไว้ใน <code>types</code> ไม่เจอเก็บเป็น <code>""</code> ส่วน error อื่นของ DB คืนทันที (<span class="err">500</span>)</span></li>
+    <li class="s3"><span class="badge">3</span><span>ไล่ทุกรายการ: <code>""</code> → <code>ErrInvalidCategory</code>, type ไม่ตรง → <code>ErrCategoryTypeMismatch</code> ถ้ามีสักรายการ → <code>*BatchError</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>ผ่านหมด → <code>repo.CreateBatch</code> insert ทั้งหมดใน DB transaction เดียว ตั้ง source เป็น <code>model.SourceManual</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>ins</code></td><td>input ที่ handler ตรวจ field แล้ว ตำแหน่งตรงกับ <code>items</code></td></tr>
+    <tr><td><code>types</code></td><td>category id → type ของมัน (<code>""</code> = ไม่ใช่ของ user หรือถูกลบแล้ว)</td></tr>
+    <tr><td><code>bad</code></td><td>รายการที่ category ผิด</td></tr>
+  </table></div>
+  <div class="note">100 รายการที่ใช้ category เดียวกันยิง DB แค่ครั้งเดียว ต่างจากการเรียก <code>checkCategory</code> ทีละรายการ</div>
+
   <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>เช็ค category แล้วแทนที่ทุก field ส่วนเจ้าของ transaction เช็คใน query ของ <code>repo.Update</code> แล้ว ถ้าไม่เจอได้ <code>ErrTransactionNotFound</code></p>
   <pre><code class="go">func (s *TransactionService) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error) {
@@ -340,13 +425,26 @@ func (h *TransactionHandler) Summary(c *echo.Context) error {
 	}
 	return c.JSON(http.StatusOK, s)
 }</code></pre>
+  <h3>handler เรียก <code>CreateBatch</code> แล้วแปลง <code>*BatchError</code> เป็น <code>errors[]</code> (<code>handler/transaction.go</code>)</h3>
+  <pre><code class="go">	created, err := h.svc.CreateBatch(c.Request().Context(), middleware.UserID(c), nbID, ins)
+	var batchErr *service.BatchError
+	if errors.As(err, &amp;batchErr) {
+		for _, item := range batchErr.Items {
+			errs = append(errs, itemError{Index: item.Index, Message: errorMessage(transactionErr(item.Err))})
+		}
+		return badItems(c, errs)
+	}
+	if err != nil {
+		return transactionErr(err)
+	}
+	return c.JSON(http.StatusCreated, created)</code></pre>
   <h3>สร้างใน <code>cmd/api/main.go</code> (ใช้ <code>nbRepo</code>, <code>catRepo</code> ร่วมกับ service อื่น)</h3>
   <pre><code class="go">	nbRepo := repository.NewNotebookRepository(pool)
 	catRepo := repository.NewCategoryRepository(pool)
 	nbH := handler.NewNotebookHandler(service.NewNotebookService(nbRepo))
 	catH := handler.NewCategoryHandler(service.NewCategoryService(catRepo))
 	txH := handler.NewTransactionHandler(service.NewTransactionService(repository.NewTransactionRepository(pool), nbRepo, catRepo))
-	e := router.NewServer(h, authH, nbH, catH, txH, cfg.JWTSecret)</code></pre>
+	e := router.NewServer(h, authH, nbH, catH, txH, svc, cfg.JWTSecret, cfg.CORSOrigins)</code></pre>
 </main>
 <script>
 // Tiny Go highlighter: wraps tokens of every Go snippet in t-* spans.
@@ -354,9 +452,9 @@ func (h *TransactionHandler) Summary(c *echo.Context) error {
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['ErrInvalidCategory','ErrCategoryTypeMismatch','TransactionService','NewTransactionService','checkCategory','checkNotebooks']);
+  const DOCUMENTED = new Set(['ErrInvalidCategory','ErrCategoryTypeMismatch','ItemError','BatchError','TransactionService','NewTransactionService','checkCategory','checkNotebooks']);
   // package names used in the snippets
-  const PKGS = new Set(['context','errors','uuid','model','repository','service','handler','middleware','http']);
+  const PKGS = new Set(['context','errors','fmt','uuid','model','repository','service','handler','middleware','http']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)
   const LINK_TITLE = 'ไปที่ ';
   // -----------------------------

@@ -91,9 +91,9 @@
 <main>
 <h1><code>repository/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/repository/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
-  <p>The layer that talks to Postgres for the <code>transactions</code> table: filtered paged list, export of every row, totals, get, create, update and soft delete.
+  <p>The layer that talks to Postgres for the <code>transactions</code> table: filtered paged list, export of every row, totals, get, create (one at a time and in a batch), update and soft delete.
     Called by <code>TransactionService</code> (and <code>cmd/seed</code>).</p>
-  <div class="note">The <code>transactions</code> table has no <code>user_id</code>, so every query does <code>JOIN notebooks</code> and filters on <code>n.user_id</code> and <code>n.is_delete = FALSE</code>. A transaction in someone else's or a deleted notebook looks the same as a missing one (<code>ErrTransactionNotFound</code>). The exception is <code>Create</code>, where the service has to check the notebook first.</div>
+  <div class="note">The <code>transactions</code> table has no <code>user_id</code>, so every query does <code>JOIN notebooks</code> and filters on <code>n.user_id</code> and <code>n.is_delete = FALSE</code>. A transaction in someone else's or a deleted notebook looks the same as a missing one (<code>ErrTransactionNotFound</code>). The exceptions are <code>Create</code> and <code>CreateBatch</code>, where the service has to check the notebook first.</div>
 
   <nav class="toc" id="top">
     <strong>Contents</strong>
@@ -116,14 +116,18 @@
         <span class="desc">Income, expense and count of the matching transactions in one query</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
         <span class="desc">One transaction, if it is in one of the user's notebooks</span></li>
+      <li><a href="#insertTransaction"><code>const insertTransaction</code></a>
+        <span class="desc">The <code>INSERT ... RETURNING</code> shared by <code>Create</code> and <code>CreateBatch</code></span></li>
       <li><a href="#Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">Inserts with a UUID v7 (no ownership check; the caller must do it)</span></li>
+      <li><a href="#CreateBatch"><code>CreateBatch(ctx, notebookID uuid.UUID, source string, ins []model.TransactionInput) ([]model.Transaction, error)</code></a>
+        <span class="desc">Inserts every row in one DB transaction, all or nothing</span></li>
       <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">Replaces every user-set field</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">Soft delete (<code>is_delete = TRUE</code>)</span></li>
       <li><a href="#examples">Usage examples</a>
-        <span class="desc">The service calling <code>Search</code>, the seed calling <code>Create</code>, and how it is built in <code>main.go</code></span></li>
+        <span class="desc">The service calling <code>Search</code> and <code>CreateBatch</code>, the seed calling <code>Create</code>, and how it is built in <code>main.go</code></span></li>
     </ul>
   </nav>
 
@@ -368,6 +372,13 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
 	))
 }</code></pre>
 
+  <h2 id="insertTransaction"><code>const insertTransaction</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The one-row insert shared by <code>Create</code> and <code>CreateBatch</code>. The <code>t</code> alias lets <code>RETURNING</code> use <code>transactionColumns</code>, which has the <code>t.</code> prefix. It takes 9 arguments, in the order listed in the comment.</p>
+  <pre><code class="go"><span class="c">// insertTransaction is the INSERT of Create and CreateBatch. Arguments: id, notebook_id,</span>
+<span class="c">// category_id, type, topic, detail, amount, occurred_at, source.</span>
+const insertTransaction = `INSERT INTO transactions AS t (id, notebook_id, category_id, type, topic, detail, amount, occurred_at, source)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ` + transactionColumns</code></pre>
+
   <h2 id="Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Inserts and returns the saved row. It does <b>not check ownership</b> (there is no <code>userID</code>): the caller must check that the notebook and category belong to the user first, which <code>TransactionService.Create</code> does.</p>
   <div class="code">
@@ -378,9 +389,7 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
 <div class="s1">	if err != nil {</div>
 <div class="s1">		return model.Transaction{}, err</div>
 <div class="s1">	}</div>
-<div class="s2">	return scanTransaction(r.db.QueryRow(ctx,</div>
-<div class="s2">		`INSERT INTO transactions AS t (id, notebook_id, category_id, type, topic, detail, amount, occurred_at, source)</div>
-<div class="s2">		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+transactionColumns,</div>
+<div class="s2">	return scanTransaction(r.db.QueryRow(ctx, insertTransaction,</div>
 <div class="s2">		id, notebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, source,</div>
 <div class="s2">	))</div>
 <div>}</div>
@@ -388,13 +397,65 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Make the id with <code>uuid.NewV7()</code></span></li>
-    <li class="s2"><span class="badge">2</span><span><code>INSERT INTO transactions AS t ... RETURNING</code>; the <code>t</code> alias lets it use <code>transactionColumns</code>, which has the <code>t.</code> prefix</span></li>
+    <li class="s2"><span class="badge">2</span><span>Run <code>insertTransaction</code> and scan the row with <code>scanTransaction</code></span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>
     <tr><td><code>source</code></td><td><code>model.SourceManual</code> (from the API) or <code>model.SourceImport</code></td></tr>
     <tr><td><code>in</code></td><td>The fields, already checked by the handler</td></tr>
   </table></div>
+
+  <h2 id="CreateBatch"><code>CreateBatch(ctx, notebookID uuid.UUID, source string, ins []model.TransactionInput) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Inserts every row in one DB transaction and returns them in the order given, <b>all or nothing</b>: if any insert fails (e.g. a foreign key), everything is rolled back and no row is saved.
+    The inserts go to Postgres together in one <code>pgx.Batch</code>, with no round trip per row. Like <code>Create</code>, it doesn't check ownership; the caller checks the notebook and categories.</p>
+  <div class="code">
+<div><span class="c">// CreateBatch inserts every input in one DB transaction and returns the rows in the</span></div>
+<div><span class="c">// same order: either all of them are saved or, if any insert fails, none. The inserts go</span></div>
+<div><span class="c">// to Postgres together in one pgx.Batch. The caller must have checked the notebook and</span></div>
+<div><span class="c">// the categories, as for Create.</span></div>
+<div>func (r *TransactionRepository) CreateBatch(ctx context.Context, notebookID uuid.UUID, source string, ins []model.TransactionInput) ([]model.Transaction, error) {</div>
+<div class="s1">	batch := &amp;pgx.Batch{}</div>
+<div class="s1">	for _, in := range ins {</div>
+<div class="s1">		id, err := uuid.NewV7()</div>
+<div class="s1">		if err != nil {</div>
+<div class="s1">			return nil, err</div>
+<div class="s1">		}</div>
+<div class="s1">		batch.Queue(insertTransaction, id, notebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, source)</div>
+<div class="s1">	}</div>
+<div class="s2">	created := make([]model.Transaction, 0, len(ins))</div>
+<div class="s2">	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {</div>
+<div class="s2">		results := tx.SendBatch(ctx, batch)</div>
+<div class="s3">		for range ins {</div>
+<div class="s3">			t, err := scanTransaction(results.QueryRow())</div>
+<div class="s3">			if err != nil {</div>
+<div class="s3">				results.Close()</div>
+<div class="s3">				return err <span class="c">// BeginFunc rolls back</span></div>
+<div class="s3">			}</div>
+<div class="s3">			created = append(created, t)</div>
+<div class="s3">		}</div>
+<div class="s3">		return results.Close()</div>
+<div class="s4">	})</div>
+<div class="s4">	if err != nil {</div>
+<div class="s4">		return nil, err</div>
+<div class="s4">	}</div>
+<div class="s4">	return created, nil</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Make an id (UUID v7) per row and queue <code>insertTransaction</code> into a <code>pgx.Batch</code></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>pgx.BeginFunc</code> opens a DB transaction, and <code>tx.SendBatch</code> sends the batch</span></li>
+    <li class="s3"><span class="badge">3</span><span>Scan the results one by one, in order; if one fails, close <code>results</code> and return the error, so <code>BeginFunc</code> rolls back</span></li>
+    <li class="s4"><span class="badge">4</span><span>All pass: <code>BeginFunc</code> commits, and the created rows are returned</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name / option</th><th>What it is</th></tr>
+    <tr><td><code>batch</code></td><td>Every INSERT waiting to be sent</td></tr>
+    <tr><td><code>created</code></td><td>The inserted rows, in the same order as <code>ins</code></td></tr>
+    <tr><td><code>pgx.BeginFunc</code></td><td>Commits if the function returns <code>nil</code>, rolls back if it returns an error; no <code>Commit</code>/<code>Rollback</code> calls needed</td></tr>
+    <tr><td><code>results.Close()</code></td><td>Must be called before commit; returns the error of any statement not yet read</td></tr>
+  </table></div>
+  <div class="note">Tested on the real DB: 3 rows where row 2 points at a category that doesn't exist gave a foreign key error, and the notebook's row count didn't change (row 1 wasn't saved either).</div>
 
   <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Replaces every user-set field and sets <code>updated_at = now()</code>. <code>UPDATE ... FROM notebooks n</code> checks ownership in the same query. Not found gives <code>ErrTransactionNotFound</code>. Checking the category is the caller's job, and a transaction can't move to another notebook.</p>
@@ -463,6 +524,11 @@ func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f mod
   <pre><code class="go">		if _, err := s.transactions.Create(s.ctx, daily.id, model.SourceManual, in); err != nil {
 			return err
 		}</code></pre>
+  <h3>The service calls <code>CreateBatch</code> once every category is checked (<code>service/transaction.go</code>)</h3>
+  <pre><code class="go">	if len(bad) &gt; 0 {
+		return nil, &amp;BatchError{Items: bad}
+	}
+	return s.repo.CreateBatch(ctx, notebookID, model.SourceManual, ins)</code></pre>
   <h3>Built in <code>cmd/api/main.go</code></h3>
   <pre><code class="go">	txH := handler.NewTransactionHandler(service.NewTransactionService(repository.NewTransactionRepository(pool), nbRepo, catRepo))</code></pre>
 </main>
@@ -472,7 +538,7 @@ func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f mod
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','transactionWhere','Search','Export','Summary','Create','Update','Delete']);
+  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','transactionWhere','Search','Export','Summary','insertTransaction','Create','CreateBatch','Update','Delete']);
   // package names used in the snippets
   const PKGS = new Set(['context','errors','fmt','strconv','strings','uuid','pgx','pgxpool','model','repository','service']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)

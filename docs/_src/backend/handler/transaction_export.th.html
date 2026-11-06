@@ -153,7 +153,7 @@
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>ผูก route (<code>router/router.go</code>) ต้องอยู่ก่อน <code>/:id</code></h3>
-  {{pre:backend/internal/router/router.go:42-44}}
+  {{pre:backend/internal/router/router.go:80-82}}
   <h3>เรียกจาก client: รายจ่ายเดือนมกราคม เป็น CSV และ XLSX</h3>
 <pre><code>curl "localhost:1323/transactions/export?type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \
   -H "Authorization: Bearer $TOKEN" -o expense.csv
