@@ -69,6 +69,19 @@ export function ManagementPage() {
             setActiveKey(null)
             setParams({ nb: id })
           }}
+          // A new notebook is picked right away, ready for its first rows.
+          onCreated={(nb) => {
+            setActiveKey(null)
+            setParams({ nb: nb.id })
+          }}
+          // Its unsaved rows go with it. If it was the open one, fall back to the first notebook.
+          onDeleted={(nb) => {
+            dispatch({ kind: 'drop', notebookId: nb.id })
+            if (nb.id === selectedId) {
+              setActiveKey(null)
+              setParams({})
+            }
+          }}
         />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <CategoryBar
@@ -89,7 +102,7 @@ export function ManagementPage() {
               onFocusRequest={onFocusRequest}
             />
           ) : (
-            <p className="p-8 text-neutral-400">{notebooks.isPending ? 'Loading…' : 'No notebooks yet.'}</p>
+            <p className="p-8 text-neutral-400">{notebooks.isPending ? 'Loading…' : 'No notebooks yet. Add one with the + button.'}</p>
           )}
         </main>
       </div>

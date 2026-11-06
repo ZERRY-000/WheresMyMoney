@@ -21,7 +21,51 @@ function delay<T>(value: T, ms = 250): Promise<T> {
 
 /** GET /notebooks */
 export function listNotebooks(): Promise<Notebook[]> {
-  return delay(notebooks)
+  return delay(notebooks.filter((n) => !n.is_delete))
+}
+
+/**
+ * POST /notebooks with { name }: 201 with the new notebook. 400 when the trimmed name is
+ * blank or over 100 characters (handler/notebook.go bindName). Names need not be unique.
+ * The mock trusts the caller, which trims and caps the name.
+ */
+export function createNotebook(name: string): Promise<Notebook> {
+  const stamp = new Date().toISOString()
+  const created: Notebook = {
+    id: crypto.randomUUID(),
+    user_id: notebooks[0]?.user_id ?? '',
+    name: name.trim(),
+    is_delete: false,
+    created_at: stamp,
+    updated_at: stamp,
+  }
+  notebooks.push(created)
+  return delay(created)
+}
+
+/**
+ * PUT /notebooks/:id with { name }: 200 with the updated notebook. 400 under the same name
+ * rules as createNotebook, 404 when the notebook is missing, deleted or not the user's.
+ */
+export function updateNotebook(id: string, name: string): Promise<Notebook> {
+  const nb = notebooks.find((n) => n.id === id && !n.is_delete)
+  if (!nb) return new Promise((_, reject) => setTimeout(() => reject(new Error('notebook not found')), 250))
+  nb.name = name.trim()
+  nb.updated_at = new Date().toISOString()
+  return delay(nb)
+}
+
+/**
+ * DELETE /notebooks/:id: 204. 404 when the notebook is missing, already deleted or not the
+ * user's. A soft delete; every transaction query joins on active notebooks, so the
+ * notebook's transactions leave every list and summary with it. There is no restore yet.
+ */
+export function deleteNotebook(id: string): Promise<void> {
+  const nb = notebooks.find((n) => n.id === id && !n.is_delete)
+  if (!nb) return new Promise((_, reject) => setTimeout(() => reject(new Error('notebook not found')), 250))
+  nb.is_delete = true
+  nb.updated_at = new Date().toISOString()
+  return delay(undefined)
 }
 
 /** GET /categories */
@@ -57,6 +101,8 @@ export function createCategory(input: CategoryInput): Promise<Category> {
 // filters several, so it is planned to become repeatable too (_script/next-task.txt).
 function matches(t: Transaction, f: TransactionFilter): boolean {
   if (t.is_delete) return false
+  // The backend joins notebooks with is_delete = FALSE, so a deleted notebook's rows drop out.
+  if (!notebooks.some((n) => n.id === t.notebook_id && !n.is_delete)) return false
   if (f.notebookIds?.length && !f.notebookIds.includes(t.notebook_id)) return false
   if (f.categoryIds?.length && !(t.category_id && f.categoryIds.includes(t.category_id))) return false
   const at = Date.parse(t.occurred_at)
