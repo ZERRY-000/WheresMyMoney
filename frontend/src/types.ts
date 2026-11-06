@@ -23,6 +23,13 @@ export interface Category {
   created_at: string
 }
 
+// Body of POST /categories (handler/category.go categoryRequest).
+export interface CategoryInput {
+  name: string
+  type: TxType
+  color: CategoryColor
+}
+
 export interface Transaction {
   id: string
   notebook_id: string

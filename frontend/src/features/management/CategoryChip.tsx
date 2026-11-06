@@ -54,11 +54,19 @@ export function CategoryChip({
   )
 }
 
-/** Small read-only chip, used inside grid cells. */
-export function CategoryTag({ category, className }: { category: ChipCategory; className?: string }) {
+/** Read-only chip: small inside grid cells, full size as the create popup's preview. */
+export function CategoryTag({
+  category,
+  size = 'sm',
+  className,
+}: {
+  category: ChipCategory
+  size?: 'md' | 'sm'
+  className?: string
+}) {
   return (
-    <span style={{ backgroundColor: CATEGORY_COLORS[category.color].highlight }} className={cn(chipClass('sm'), className)}>
-      <ChipContent category={category} size="sm" />
+    <span style={{ backgroundColor: CATEGORY_COLORS[category.color].highlight }} className={cn(chipClass(size), className)}>
+      <ChipContent category={category} size={size} />
     </span>
   )
 }
