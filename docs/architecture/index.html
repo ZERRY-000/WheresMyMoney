@@ -196,6 +196,7 @@
   <h3>Constraint</h3>
   <ul>
     <li><code>type IN ('income', 'expense')</code> ทั้งใน categories และ transactions</li>
+    <li><code>categories_color_check</code>: <code>color</code> ต้องเป็นหนึ่งใน 12 ชื่อสี (<code>red</code> … <code>stone</code>) ไม่เก็บ hex เพราะ frontend แปลงชื่อเป็นสีเอง</li>
     <li><code>amount BIGINT CHECK (amount &gt; 0)</code> หน่วยเป็นสตางค์ ส่วนรายจ่ายแยกด้วย <code>type</code> ไม่ได้ใช้เลขติดลบ</li>
     <li><code>source IN ('manual', 'import')</code> ตอนนี้มีแค่ <code>manual</code> ส่วน <code>import</code> เผื่อไว้สำหรับนำเข้าไฟล์ในอนาคต</li>
     <li>FK: <code>notebooks.user_id → users</code>, <code>categories.user_id → users</code>, <code>transactions.notebook_id → notebooks</code>, <code>transactions.category_id → categories</code> (nullable)</li>

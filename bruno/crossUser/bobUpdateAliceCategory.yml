@@ -10,7 +10,8 @@ http:
     type: json
     data: |-
       {
-        "name": "Hacked by bob"
+        "name": "Hacked by bob",
+        "color": "blue"
       }
   auth:
     type: bearer

@@ -1,7 +1,7 @@
 info:
   name: updateCategoryInvalidId
   type: http
-  seq: 19
+  seq: 22
 
 http:
   method: PUT
@@ -10,7 +10,8 @@ http:
     type: json
     data: |-
       {
-        "name": "Food"
+        "name": "Food",
+        "color": "blue"
       }
   auth:
     type: bearer

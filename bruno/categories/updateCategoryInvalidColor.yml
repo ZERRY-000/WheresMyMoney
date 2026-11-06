@@ -1,0 +1,37 @@
+info:
+  name: updateCategoryInvalidColor
+  type: http
+  seq: 21
+
+http:
+  method: PUT
+  url: "{{URL}}/categories/{{categoryId}}"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "{{categoryName}}",
+        "color": "gold"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("color outside the palette returns 400", function () {
+          expect(res.status).to.equal(400);
+        });
+
+        test("message lists the palette", function () {
+          expect(res.body.message).to.contain("color must be one of");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

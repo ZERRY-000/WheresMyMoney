@@ -196,6 +196,7 @@
   <h3>Constraints</h3>
   <ul>
     <li><code>type IN ('income', 'expense')</code> on both categories and transactions</li>
+    <li><code>categories_color_check</code>: <code>color</code> is one of 12 palette names (<code>red</code> … <code>stone</code>); no hex is stored, the frontend maps each name to its colors</li>
     <li><code>amount BIGINT CHECK (amount &gt; 0)</code> in satang; expenses are marked by <code>type</code>, not by a negative number</li>
     <li><code>source IN ('manual', 'import')</code>: only <code>manual</code> today; <code>import</code> is reserved for file import</li>
     <li>FKs: <code>notebooks.user_id → users</code>, <code>categories.user_id → users</code>, <code>transactions.notebook_id → notebooks</code>, <code>transactions.category_id → categories</code> (nullable)</li>

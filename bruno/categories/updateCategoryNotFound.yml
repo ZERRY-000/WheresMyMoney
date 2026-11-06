@@ -1,7 +1,7 @@
 info:
   name: updateCategoryNotFound
   type: http
-  seq: 20
+  seq: 23
 
 http:
   method: PUT
@@ -10,7 +10,8 @@ http:
     type: json
     data: |-
       {
-        "name": "Food"
+        "name": "Food",
+        "color": "blue"
       }
   auth:
     type: bearer

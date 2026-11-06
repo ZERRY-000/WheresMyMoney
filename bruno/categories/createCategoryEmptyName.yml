@@ -1,7 +1,7 @@
 info:
   name: createCategoryEmptyName
   type: http
-  seq: 5
+  seq: 7
 
 http:
   method: POST
@@ -11,7 +11,8 @@ http:
     data: |-
       {
         "name": "   ",
-        "type": "expense"
+        "type": "expense",
+        "color": "orange"
       }
   auth:
     type: bearer

@@ -11,7 +11,8 @@ http:
     data: |-
       {
         "name": "  {{categoryName}}  ",
-        "type": "expense"
+        "type": "expense",
+        "color": "orange"
       }
   auth:
     type: bearer
@@ -43,6 +44,10 @@ runtime:
 
         test("type is expense", function () {
           expect(res.body.type).to.equal("expense");
+        });
+
+        test("color is orange", function () {
+          expect(res.body.color).to.equal("orange");
         });
 
 settings:

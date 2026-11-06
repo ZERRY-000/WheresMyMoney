@@ -1,7 +1,7 @@
 info:
   name: listCategoriesInvalidType
   type: http
-  seq: 12
+  seq: 14
 
 http:
   method: GET
