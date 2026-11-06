@@ -1,7 +1,7 @@
 info:
   name: deleteCategory
   type: http
-  seq: 21
+  seq: 24
 
 http:
   method: DELETE

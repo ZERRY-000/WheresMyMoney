@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -26,28 +27,36 @@ func NewCategoryHandler(svc *service.CategoryService) *CategoryHandler {
 }
 
 type categoryRequest struct {
-	Name string `json:"name"`
-	Type string `json:"type"` // only read on create; a category's type can't change
+	Name  string `json:"name"`
+	Type  string `json:"type"` // only read on create; a category's type can't change
+	Color string `json:"color"`
 }
 
 func validType(typ string) bool {
 	return typ == model.TypeIncome || typ == model.TypeExpense
 }
 
-// bindCategory reads the request body and returns the validated, trimmed name and the type.
-func bindCategory(c *echo.Context) (name, typ string, err error) {
+var errInvalidColor = echo.NewHTTPError(http.StatusBadRequest,
+	"color must be one of: "+strings.Join(model.CategoryColors, ", "))
+
+// bindCategory reads the request body and validates the name (trimmed) and the color, which
+// create and update both require. The type is left to Create, the only one that reads it.
+func bindCategory(c *echo.Context) (categoryRequest, error) {
 	var req categoryRequest
 	if err := c.Bind(&req); err != nil {
-		return "", "", echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+		return categoryRequest{}, echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
 	}
-	name = strings.TrimSpace(req.Name)
-	if name == "" {
-		return "", "", echo.NewHTTPError(http.StatusBadRequest, "name is required")
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		return categoryRequest{}, echo.NewHTTPError(http.StatusBadRequest, "name is required")
 	}
-	if utf8.RuneCountInString(name) > maxCategoryNameLen {
-		return "", "", echo.NewHTTPError(http.StatusBadRequest, "name must be at most 100 characters")
+	if utf8.RuneCountInString(req.Name) > maxCategoryNameLen {
+		return categoryRequest{}, echo.NewHTTPError(http.StatusBadRequest, "name must be at most 100 characters")
 	}
-	return name, req.Type, nil
+	if !slices.Contains(model.CategoryColors, req.Color) {
+		return categoryRequest{}, errInvalidColor
+	}
+	return req, nil
 }
 
 func categoryID(c *echo.Context) (uuid.UUID, error) {
@@ -94,14 +103,14 @@ func (h *CategoryHandler) Get(c *echo.Context) error {
 }
 
 func (h *CategoryHandler) Create(c *echo.Context) error {
-	name, typ, err := bindCategory(c)
+	req, err := bindCategory(c)
 	if err != nil {
 		return err
 	}
-	if !validType(typ) {
+	if !validType(req.Type) {
 		return echo.NewHTTPError(http.StatusBadRequest, "type must be income or expense")
 	}
-	cat, err := h.svc.Create(c.Request().Context(), middleware.UserID(c), name, typ)
+	cat, err := h.svc.Create(c.Request().Context(), middleware.UserID(c), req.Name, req.Type, req.Color)
 	if err != nil {
 		return categoryErr(err)
 	}
@@ -113,11 +122,11 @@ func (h *CategoryHandler) Update(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	name, _, err := bindCategory(c)
+	req, err := bindCategory(c)
 	if err != nil {
 		return err
 	}
-	cat, err := h.svc.Update(c.Request().Context(), middleware.UserID(c), id, name)
+	cat, err := h.svc.Update(c.Request().Context(), middleware.UserID(c), id, req.Name, req.Color)
 	if err != nil {
 		return categoryErr(err)
 	}

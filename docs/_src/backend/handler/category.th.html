@@ -1,4 +1,4 @@
-<!--config {"lang": "th", "title": "handler/category.go", "documented": ["maxCategoryNameLen", "CategoryHandler", "NewCategoryHandler", "categoryRequest", "validType", "bindCategory", "categoryID", "categoryErr"], "pkgs": ["errors", "http", "strings", "utf8", "uuid", "echo", "middleware", "model", "repository", "service", "handler", "appmw"]} -->
+<!--config {"lang": "th", "title": "handler/category.go", "documented": ["maxCategoryNameLen", "CategoryHandler", "NewCategoryHandler", "categoryRequest", "validType", "errInvalidColor", "bindCategory", "categoryID", "categoryErr"], "pkgs": ["errors", "http", "slices", "strings", "utf8", "uuid", "echo", "middleware", "model", "repository", "service", "handler", "appmw"]} -->
   <h1><code>handler/category.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/handler/category.go</code> · <a href="category.en.html">English</a></p>
   <p>HTTP handler ของ <code>/categories</code>: อ่านและตรวจ request, เรียก <code>CategoryService</code> แล้วแปลงผลเป็น JSON หรือ HTTP error
@@ -24,8 +24,10 @@
         <span class="desc">รูปแบบ JSON body ของ POST และ PUT</span></li>
       <li><a href="#validType"><code>validType(typ string) bool</code></a>
         <span class="desc">เช็คว่าเป็น <code>"income"</code> หรือ <code>"expense"</code> ใช้ร่วมกับ transaction handler</span></li>
-      <li><a href="#bindCategory"><code>bindCategory(c *echo.Context) (name, typ string, err error)</code></a>
-        <span class="desc">อ่าน body แล้วคืนชื่อที่ trim และตรวจแล้ว พร้อม type ที่ยังไม่ได้ตรวจ</span></li>
+      <li><a href="#errInvalidColor"><code>var errInvalidColor</code></a>
+        <span class="desc">400 ตอนสีไม่อยู่ใน palette ข้อความมีรายชื่อสีที่ใช้ได้</span></li>
+      <li><a href="#bindCategory"><code>bindCategory(c *echo.Context) (categoryRequest, error)</code></a>
+        <span class="desc">อ่าน body แล้วตรวจชื่อ (trim) กับสี ส่วน type ปล่อยให้ <code>Create</code> ตรวจ</span></li>
       <li><a href="#categoryID"><code>categoryID(c *echo.Context) (uuid.UUID, error)</code></a>
         <span class="desc">แปลง <code>:id</code> ใน URL เป็น UUID ไม่ได้ตอบ 400</span></li>
       <li><a href="#categoryErr"><code>categoryErr(err error) error</code></a>
@@ -35,9 +37,9 @@
       <li><a href="#Get"><code>(h *CategoryHandler) Get(c *echo.Context) error</code></a>
         <span class="desc"><code>GET /categories/:id</code></span></li>
       <li><a href="#Create"><code>(h *CategoryHandler) Create(c *echo.Context) error</code></a>
-        <span class="desc"><code>POST /categories</code> ต้องมีทั้ง name และ type</span></li>
+        <span class="desc"><code>POST /categories</code> ต้องมี name, type และ color</span></li>
       <li><a href="#Update"><code>(h *CategoryHandler) Update(c *echo.Context) error</code></a>
-        <span class="desc"><code>PUT /categories/:id</code> เปลี่ยนได้แค่ชื่อ</span></li>
+        <span class="desc"><code>PUT /categories/:id</code> แก้ได้แค่ชื่อและสี</span></li>
       <li><a href="#Delete"><code>(h *CategoryHandler) Delete(c *echo.Context) error</code></a>
         <span class="desc"><code>DELETE /categories/:id</code> soft delete</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
@@ -48,53 +50,63 @@
   <h2 id="maxCategoryNameLen"><code>const maxCategoryNameLen = 100</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   {{legend}}
   <p>ความยาวชื่อ category สูงสุด เท่ากับของ notebook <code>bindCategory</code> นับด้วย <code>utf8.RuneCountInString</code> ภาษาไทย 100 ตัวอักษรจึงผ่าน (ถ้านับเป็น byte จะได้แค่ราวๆ 33 ตัว)</p>
-  {{pre:backend/internal/handler/category.go:18-18}}
+  {{pre:backend/internal/handler/category.go:19-19}}
 
   <h2 id="CategoryHandler"><a id="NewCategoryHandler"></a><code>NewCategoryHandler(svc *service.CategoryService) *CategoryHandler</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>struct ที่ถือ <code>CategoryService</code> method ของมันคือ handler ที่ผูกกับ route ใน <code>router.go</code></p>
-  {{pre:backend/internal/handler/category.go:20-26}}
+  {{pre:backend/internal/handler/category.go:21-27}}
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
     <tr><td><code>svc</code></td><td>service ของ category</td></tr>
   </table></div>
 
   <h2 id="categoryRequest"><code>type categoryRequest struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>JSON body ของ <code>POST</code> และ <code>PUT /categories</code> เช่น <code>{"name":"Food","type":"expense"}</code></p>
-  {{pre:backend/internal/handler/category.go:28-31}}
+  <p>JSON body ของ <code>POST</code> และ <code>PUT /categories</code> เช่น <code>{"name":"Food","type":"expense","color":"orange"}</code></p>
+  {{pre:backend/internal/handler/category.go:29-33}}
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>คืออะไร</th></tr>
     <tr><td><code>Name</code></td><td>ชื่อ category ต้องมีทั้งตอน create และ update</td></tr>
     <tr><td><code>Type</code></td><td>อ่านเฉพาะตอน create ถ้าส่งมากับ <code>PUT</code> จะถูกเพิกเฉย</td></tr>
+    <tr><td><code>Color</code></td><td>ชื่อสีหนึ่งใน <code>model.CategoryColors</code> เช่น <code>"orange"</code> (ไม่ใช่ hex) ต้องมีทั้งตอน create และ update</td></tr>
   </table></div>
 
   <h2 id="validType"><code>validType(typ string) bool</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>คืน <code>true</code> ถ้า <code>typ</code> เป็น <code>model.TypeIncome</code> หรือ <code>model.TypeExpense</code> อยู่ในไฟล์นี้แต่ <code>bindTransaction</code> ใน <code>handler/transaction.go</code> ก็ใช้ด้วย (package เดียวกัน)</p>
-  {{pre:backend/internal/handler/category.go:33-35}}
+  {{pre:backend/internal/handler/category.go:35-37}}
 
-  <h2 id="bindCategory"><code>bindCategory(c *echo.Context) (name, typ string, err error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>อ่าน body แล้วคืนชื่อที่ trim และตรวจแล้ว กับ type ตามที่ส่งมา (ยังไม่ตรวจ เพราะ <code>Update</code> ไม่ใช้ type) error ที่คืนเป็น <code>echo.HTTPError</code> พร้อมส่งกลับ client ได้เลย</p>
-  {{code:backend/internal/handler/category.go:37-51:s1=39-42,s2=43-46,s3=47-49,s4=50-50}}
+  <h2 id="errInvalidColor"><code>var errInvalidColor</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>error ที่ <code>bindCategory</code> คืนเมื่อสีไม่อยู่ใน palette (รวมถึงไม่ส่งมา หรือส่งเป็น hex) สร้างครั้งเดียวตอนโปรแกรมเริ่ม ข้อความต่อรายชื่อจาก <code>model.CategoryColors</code>
+    client จึงรู้เลยว่าส่งอะไรได้บ้าง และถ้าเพิ่มสีใน list ข้อความก็เปลี่ยนตามเอง</p>
+  {{pre:backend/internal/handler/category.go:39-40}}
+  <div class="table-wrap"><table>
+    <tr><th>ตอบ</th><th>message</th></tr>
+    <tr><td><span class="err">400</span></td><td><code>color must be one of: red, orange, yellow, lime, green, teal, cyan, blue, indigo, purple, pink, stone</code></td></tr>
+  </table></div>
+
+  <h2 id="bindCategory"><code>bindCategory(c *echo.Context) (categoryRequest, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>อ่าน body แล้วคืน <code>categoryRequest</code> ที่ trim ชื่อและตรวจชื่อกับสีแล้ว ซึ่ง create และ update ต้องใช้ทั้งคู่ ส่วน <code>Type</code> คืนไปตามที่ส่งมา (ยังไม่ตรวจ เพราะ <code>Update</code> ไม่ใช้ type) error ที่คืนเป็น <code>echo.HTTPError</code> พร้อมส่งกลับ client ได้เลย</p>
+  {{code:backend/internal/handler/category.go:42-60:s1=45-48,s2=49-55,s3=56-58,s4=59-59}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>bind JSON เข้า <code>categoryRequest</code> → อ่านไม่ได้ <span class="err">400</span> <code>invalid request body</code></span></li>
-    <li class="s2"><span class="badge">2</span><span>ตัดช่องว่างหัวท้าย ถ้าว่าง → <span class="err">400</span> <code>name is required</code></span></li>
-    <li class="s3"><span class="badge">3</span><span>เกิน <code>maxCategoryNameLen</code> ตัวอักษร → <span class="err">400</span> <code>name must be at most 100 characters</code></span></li>
-    <li class="s4"><span class="badge">4</span><span>คืน name ที่ trim แล้วกับ <code>req.Type</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>ตัดช่องว่างหัวท้ายของชื่อ ถ้าว่าง → <span class="err">400</span> <code>name is required</code> ถ้าเกิน <code>maxCategoryNameLen</code> ตัวอักษร → <span class="err">400</span> <code>name must be at most 100 characters</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>สีไม่อยู่ใน <code>model.CategoryColors</code> (ตัวพิมพ์ต้องตรง เช่น <code>"Red"</code> ไม่ผ่าน) → <span class="err">400</span> <code>errInvalidColor</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>คืน <code>req</code> ที่ชื่อถูก trim แล้ว</span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
     <tr><td><code>c</code></td><td>context ของ request ปัจจุบัน</td></tr>
-    <tr><td><code>req</code></td><td>body ที่ bind แล้ว</td></tr>
-    <tr><td><code>name</code>, <code>typ</code>, <code>err</code></td><td>named return: ชื่อที่ trim แล้ว, type จาก body, HTTP error</td></tr>
+    <tr><td><code>req</code></td><td>body ที่ bind แล้ว แก้ <code>Name</code> เป็นค่าที่ trim แล้วก่อนคืน</td></tr>
   </table></div>
+  <div class="note">ชื่อถูกตรวจก่อนสี ถ้าผิดทั้งคู่จะได้ error ของชื่อ (เทสอยู่ใน <code>handler/category_test.go</code>)</div>
 
   <h2 id="categoryID"><code>categoryID(c *echo.Context) (uuid.UUID, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>แปลง <code>:id</code> ใน URL เป็น UUID ถ้าไม่ใช่ UUID → <span class="err">400</span> <code>invalid category id</code> (ไม่ต้องยิง DB)</p>
-  {{pre:backend/internal/handler/category.go:53-59}}
+  {{pre:backend/internal/handler/category.go:62-68}}
 
   <h2 id="categoryErr"><code>categoryErr(err error) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>แปลง error ของ repository เป็น HTTP error error อื่นคืนตามเดิม Echo จะตอบ 500</p>
-  {{pre:backend/internal/handler/category.go:61-69}}
+  {{pre:backend/internal/handler/category.go:70-78}}
   <div class="table-wrap"><table>
     <tr><th>error</th><th>ตอบ</th></tr>
     <tr><td><code>repository.ErrCategoryNotFound</code></td><td><span class="err">404</span> <code>category not found</code></td></tr>
@@ -104,7 +116,7 @@
 
   <h2 id="List"><code>(h *CategoryHandler) List(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>GET /categories</code> คืน category ทั้งหมดของ user เป็น JSON array ส่ง <code>?type=income</code> หรือ <code>?type=expense</code> เพื่อกรองได้</p>
-  {{code:backend/internal/handler/category.go:71-82:s1=73-76,s2=77-80,s3=81-81}}
+  {{code:backend/internal/handler/category.go:80-91:s1=82-85,s2=86-89,s3=90-90}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>อ่าน <code>?type=</code> ถ้ามีแต่ไม่ใช่ income/expense → <span class="err">400</span> <code>type must be income or expense</code></span></li>
@@ -114,7 +126,7 @@
 
   <h2 id="Get"><code>(h *CategoryHandler) Get(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>GET /categories/:id</code> คืน category เดียว</p>
-  {{code:backend/internal/handler/category.go:84-94:s1=85-88,s2=89-92,s3=93-93}}
+  {{code:backend/internal/handler/category.go:93-103:s1=94-97,s2=98-101,s3=102-102}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>แปลง id ด้วย <code>categoryID</code> → ไม่ใช่ UUID <span class="err">400</span></span></li>
@@ -127,30 +139,30 @@
   </table></div>
 
   <h2 id="Create"><code>(h *CategoryHandler) Create(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p><code>POST /categories</code> สร้าง category ใหม่ body ต้องมีทั้ง <code>name</code> และ <code>type</code></p>
-  {{code:backend/internal/handler/category.go:96-109:s1=97-100,s2=101-103,s3=104-107,s4=108-108}}
+  <p><code>POST /categories</code> สร้าง category ใหม่ body ต้องมี <code>name</code>, <code>type</code> และ <code>color</code></p>
+  {{code:backend/internal/handler/category.go:105-118:s1=106-109,s2=110-112,s3=113-116,s4=117-117}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span>อ่านและตรวจชื่อด้วย <code>bindCategory</code> → <span class="err">400</span></span></li>
+    <li class="s1"><span class="badge">1</span><span>อ่านและตรวจชื่อกับสีด้วย <code>bindCategory</code> → <span class="err">400</span></span></li>
     <li class="s2"><span class="badge">2</span><span>type ไม่ใช่ income/expense (รวมถึงไม่ส่งมา) → <span class="err">400</span> <code>type must be income or expense</code></span></li>
-    <li class="s3"><span class="badge">3</span><span>เรียก <code>svc.Create</code> → ชื่อและ type ซ้ำ <span class="err">409</span> <code>category name already taken</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>เรียก <code>svc.Create</code> ด้วย name, type และ color → ชื่อและ type ซ้ำ <span class="err">409</span> <code>category name already taken</code></span></li>
     <li class="s4"><span class="badge">4</span><span>ตอบ <code>201 Created</code> พร้อม category ใหม่</span></li>
   </ol>
 
   <h2 id="Update"><code>(h *CategoryHandler) Update(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p><code>PUT /categories/:id</code> เปลี่ยนชื่อ <code>type</code> ใน body ถูกเพิกเฉย (<code>name, _, err</code>)</p>
-  {{code:backend/internal/handler/category.go:111-125:s1=112-115,s2=116-119,s3=120-123,s4=124-124}}
+  <p><code>PUT /categories/:id</code> ตั้งชื่อและสีใหม่ ต้องส่งมาทั้งคู่ <code>type</code> ใน body ถูกเพิกเฉย (<code>req.Type</code> ไม่ได้ส่งต่อให้ service)</p>
+  {{code:backend/internal/handler/category.go:120-134:s1=121-124,s2=125-128,s3=129-132,s4=133-133}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>แปลง id → ไม่ใช่ UUID <span class="err">400</span></span></li>
-    <li class="s2"><span class="badge">2</span><span>อ่านและตรวจชื่อ ทิ้ง type → <span class="err">400</span></span></li>
-    <li class="s3"><span class="badge">3</span><span>เรียก <code>svc.Update</code> → ไม่เจอ <span class="err">404</span>, ชื่อซ้ำ <span class="err">409</span></span></li>
+    <li class="s2"><span class="badge">2</span><span>อ่านและตรวจชื่อกับสี → <span class="err">400</span></span></li>
+    <li class="s3"><span class="badge">3</span><span>เรียก <code>svc.Update</code> ด้วย name และ color → ไม่เจอ <span class="err">404</span>, ชื่อซ้ำ <span class="err">409</span></span></li>
     <li class="s4"><span class="badge">4</span><span>ตอบ <code>200</code> พร้อม category ที่แก้แล้ว</span></li>
   </ol>
 
   <h2 id="Delete"><code>(h *CategoryHandler) Delete(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>DELETE /categories/:id</code> soft delete category</p>
-  {{code:backend/internal/handler/category.go:127-136:s1=128-131,s2=132-134,s3=135-135}}
+  {{code:backend/internal/handler/category.go:136-145:s1=137-140,s2=141-143,s3=144-144}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>แปลง id → ไม่ใช่ UUID <span class="err">400</span></span></li>
@@ -161,11 +173,11 @@
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>ผูก route (<code>router/router.go</code>)</h3>
-  {{pre:backend/internal/router/router.go:34-39}}
+  {{pre:backend/internal/router/router.go:59-64}}
   <h3>สร้างใน <code>cmd/api/main.go</code></h3>
-  {{pre:backend/cmd/api/main.go:44-44}}
+  {{pre:backend/cmd/api/main.go:54-54}}
   <h3>เรียกจาก client</h3>
-<pre><code>curl -X POST localhost:1323/categories -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Food","type":"expense"}'
+<pre><code>curl -X POST localhost:1323/categories -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Food","type":"expense","color":"orange"}'
 curl "localhost:1323/categories?type=expense" -H "Authorization: Bearer $TOKEN"
-curl -X PUT localhost:1323/categories/&lt;category-id&gt; -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Food &amp; Drink"}'
+curl -X PUT localhost:1323/categories/&lt;category-id&gt; -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Food &amp; Drink","color":"red"}'
 curl -X DELETE localhost:1323/categories/&lt;category-id&gt; -H "Authorization: Bearer $TOKEN"</code></pre>

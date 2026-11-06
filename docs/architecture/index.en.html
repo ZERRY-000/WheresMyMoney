@@ -196,6 +196,7 @@
   <h3>Constraints</h3>
   <ul>
     <li><code>type IN ('income', 'expense')</code> on both categories and transactions</li>
+    <li><code>categories_color_check</code>: <code>color</code> is one of 12 palette names (<code>red</code> … <code>stone</code>); no hex is stored, the frontend maps each name to its colors</li>
     <li><code>amount BIGINT CHECK (amount &gt; 0)</code> in satang; expenses are marked by <code>type</code>, not by a negative number</li>
     <li><code>source IN ('manual', 'import')</code>: only <code>manual</code> today; <code>import</code> is reserved for file import</li>
     <li>FKs: <code>notebooks.user_id → users</code>, <code>categories.user_id → users</code>, <code>transactions.notebook_id → notebooks</code>, <code>transactions.category_id → categories</code> (nullable)</li>
@@ -219,8 +220,8 @@
     <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/notebooks/:id</code> <span class="lock">🔒</span></td><td>Get / rename / delete (soft) · a deleted notebook's transactions disappear from lists too</td></tr>
     <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions</code> <span class="lock">🔒</span></td><td>Add a transaction to the notebook (see the <a href="#request-flow">example</a>)</td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/categories?type=</code> <span class="lock">🔒</span></td><td>Own categories, optionally by type</td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/categories</code> <span class="lock">🔒</span></td><td>Create (name, type) · same name within a type → <code>409</code></td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/categories/:id</code> <span class="lock">🔒</span></td><td>Get / rename (type can't change) / delete (soft)</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/categories</code> <span class="lock">🔒</span></td><td>Create (name, type, color) · same name within a type → <code>409</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/categories/:id</code> <span class="lock">🔒</span></td><td>Get / update name and color (type can't change) / delete (soft)</td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions</code> <span class="lock">🔒</span></td><td>Paged list across notebooks, newest first → <code>{"items": [...], "next_cursor": "..." | null}</code></td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/summary</code> <span class="lock">🔒</span></td><td>Totals <code>{income, expense, balance, count}</code> for the same filters</td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/export</code> <span class="lock">🔒</span></td><td>File download: <code>format=csv</code> (default, with a BOM so Excel reads Thai) or <code>xlsx</code></td></tr>

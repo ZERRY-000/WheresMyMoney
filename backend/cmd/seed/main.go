@@ -36,20 +36,21 @@ const (
 type categorySpec struct {
 	name     string
 	typ      string
+	color    string // one of model.CategoryColors
 	topics   []string
 	min, max int64 // amount range in satang
 }
 
 var categorySpecs = []categorySpec{
-	{"Food", model.TypeExpense, []string{"ข้าวกลางวัน", "ข้าวเย็น", "กาแฟ", "Grab Food", "ขนม", "7-Eleven"}, 4000, 60000},
-	{"Transport", model.TypeExpense, []string{"BTS", "MRT", "Grab", "น้ำมันรถ", "ทางด่วน"}, 1600, 150000},
-	{"Shopping", model.TypeExpense, []string{"Shopee", "Lazada", "เสื้อผ้า", "Uniqlo", "IKEA"}, 19900, 500000},
-	{"Bills", model.TypeExpense, []string{"ค่าไฟ", "ค่าน้ำ", "ค่าเน็ต", "ค่าโทรศัพท์", "ค่าเช่าห้อง"}, 30000, 1200000},
-	{"Entertainment", model.TypeExpense, []string{"Netflix", "Spotify", "ดูหนัง", "คอนเสิร์ต", "Steam"}, 12900, 350000},
-	{"Health", model.TypeExpense, []string{"ยา", "หาหมอ", "ฟิตเนส", "วิตามิน"}, 5000, 250000},
-	{"Salary", model.TypeIncome, []string{"เงินเดือน"}, 4500000, 4500000},
-	{"Freelance", model.TypeIncome, []string{"งานออกแบบเว็บ", "งานแปล", "ค่าที่ปรึกษา"}, 300000, 2500000},
-	{"Gift", model.TypeIncome, []string{"อั่งเปา", "ของขวัญวันเกิด"}, 50000, 500000},
+	{"Food", model.TypeExpense, "orange", []string{"ข้าวกลางวัน", "ข้าวเย็น", "กาแฟ", "Grab Food", "ขนม", "7-Eleven"}, 4000, 60000},
+	{"Transport", model.TypeExpense, "blue", []string{"BTS", "MRT", "Grab", "น้ำมันรถ", "ทางด่วน"}, 1600, 150000},
+	{"Shopping", model.TypeExpense, "pink", []string{"Shopee", "Lazada", "เสื้อผ้า", "Uniqlo", "IKEA"}, 19900, 500000},
+	{"Bills", model.TypeExpense, "yellow", []string{"ค่าไฟ", "ค่าน้ำ", "ค่าเน็ต", "ค่าโทรศัพท์", "ค่าเช่าห้อง"}, 30000, 1200000},
+	{"Entertainment", model.TypeExpense, "purple", []string{"Netflix", "Spotify", "ดูหนัง", "คอนเสิร์ต", "Steam"}, 12900, 350000},
+	{"Health", model.TypeExpense, "red", []string{"ยา", "หาหมอ", "ฟิตเนส", "วิตามิน"}, 5000, 250000},
+	{"Salary", model.TypeIncome, "green", []string{"เงินเดือน"}, 4500000, 4500000},
+	{"Freelance", model.TypeIncome, "teal", []string{"งานออกแบบเว็บ", "งานแปล", "ค่าที่ปรึกษา"}, 300000, 2500000},
+	{"Gift", model.TypeIncome, "indigo", []string{"อั่งเปา", "ของขวัญวันเกิด"}, 50000, 500000},
 }
 
 var details = []string{"กับเพื่อน", "จ่ายด้วยบัตร", "โอนผ่าน PromptPay", "ลดราคา 20%", "แบ่งจ่ายกับแฟน", "with team", "business trip", "reimbursable"}
@@ -215,7 +216,7 @@ func (s *seeder) seedAlice() error {
 	}
 
 	// a deleted category that a few old transactions still point to
-	old, err := s.categories.Create(s.ctx, u.ID, "Old category", model.TypeExpense)
+	old, err := s.categories.Create(s.ctx, u.ID, "Old category", model.TypeExpense, "stone")
 	if err != nil {
 		return err
 	}
@@ -260,7 +261,7 @@ func (s *seeder) seedBob() error {
 func (s *seeder) createCategories(userID uuid.UUID, specs []categorySpec) (map[string]uuid.UUID, error) {
 	ids := map[string]uuid.UUID{}
 	for _, spec := range specs {
-		c, err := s.categories.Create(s.ctx, userID, spec.name, spec.typ)
+		c, err := s.categories.Create(s.ctx, userID, spec.name, spec.typ, spec.color)
 		if err != nil {
 			return nil, err
 		}

@@ -1,7 +1,7 @@
 info:
   name: updateCategory
   type: http
-  seq: 16
+  seq: 18
 
 http:
   method: PUT
@@ -11,7 +11,8 @@ http:
     data: |-
       {
         "name": "{{categoryName}}",
-        "type": "income"
+        "type": "income",
+        "color": "blue"
       }
   auth:
     type: bearer
@@ -34,6 +35,10 @@ runtime:
 
         test("type in the body is ignored", function () {
           expect(res.body.type).to.equal("expense");
+        });
+
+        test("color is updated", function () {
+          expect(res.body.color).to.equal("blue");
         });
 
 settings:

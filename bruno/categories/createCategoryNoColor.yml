@@ -1,0 +1,37 @@
+info:
+  name: createCategoryNoColor
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{URL}}/categories"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Food",
+        "type": "expense"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("missing color returns 400", function () {
+          expect(res.status).to.equal(400);
+        });
+
+        test("message lists the palette", function () {
+          expect(res.body.message).to.contain("color must be one of");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

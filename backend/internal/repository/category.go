@@ -17,7 +17,7 @@ var (
 	ErrCategoryNameTaken = errors.New("category name already taken")
 )
 
-const categoryColumns = `id, user_id, name, type, is_delete, created_at`
+const categoryColumns = `id, user_id, name, type, color, is_delete, created_at`
 
 type CategoryRepository struct {
 	db *pgxpool.Pool
@@ -29,7 +29,7 @@ func NewCategoryRepository(db *pgxpool.Pool) *CategoryRepository {
 
 func scanCategory(row pgx.Row) (model.Category, error) {
 	var c model.Category
-	err := row.Scan(&c.ID, &c.UserID, &c.Name, &c.Type, &c.IsDelete, &c.CreatedAt)
+	err := row.Scan(&c.ID, &c.UserID, &c.Name, &c.Type, &c.Color, &c.IsDelete, &c.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Category{}, ErrCategoryNotFound
 	}
@@ -71,23 +71,23 @@ func (r *CategoryRepository) GetByID(ctx context.Context, userID uuid.UUID, id u
 	))
 }
 
-func (r *CategoryRepository) Create(ctx context.Context, userID uuid.UUID, name, typ string) (model.Category, error) {
+func (r *CategoryRepository) Create(ctx context.Context, userID uuid.UUID, name, typ, color string) (model.Category, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return model.Category{}, err
 	}
 	return scanCategory(r.db.QueryRow(ctx,
-		`INSERT INTO categories (id, user_id, name, type) VALUES ($1, $2, $3, $4) RETURNING `+categoryColumns,
-		id, userID, name, typ,
+		`INSERT INTO categories (id, user_id, name, type, color) VALUES ($1, $2, $3, $4, $5) RETURNING `+categoryColumns,
+		id, userID, name, typ, color,
 	))
 }
 
-// Update renames a category. The type can't change, because the category's
+// Update sets a category's name and color. The type can't change, because the category's
 // transactions must keep the same type as it.
-func (r *CategoryRepository) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, name string) (model.Category, error) {
+func (r *CategoryRepository) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, name, color string) (model.Category, error) {
 	return scanCategory(r.db.QueryRow(ctx,
-		`UPDATE categories SET name = $1 WHERE id = $2 AND user_id = $3 AND is_delete = FALSE RETURNING `+categoryColumns,
-		name, id, userID,
+		`UPDATE categories SET name = $1, color = $2 WHERE id = $3 AND user_id = $4 AND is_delete = FALSE RETURNING `+categoryColumns,
+		name, color, id, userID,
 	))
 }
 

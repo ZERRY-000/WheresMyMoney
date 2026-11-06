@@ -86,7 +86,7 @@
           <mxGeometry height="30" width="300" y="360" as="geometry" />
         </mxCell>
         <mxCell id="c" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;collapsible=0;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" value="categories" vertex="1">
-          <mxGeometry height="210" width="260" x="40" y="340" as="geometry" />
+          <mxGeometry height="240" width="260" x="40" y="340" as="geometry" />
         </mxCell>
         <mxCell id="c1" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="&lt;b&gt;PK&lt;/b&gt;  id : UUID (v7)" vertex="1">
           <mxGeometry height="30" width="260" y="30" as="geometry" />
@@ -100,11 +100,14 @@
         <mxCell id="c4" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="type : TEXT (income | expense)" vertex="1">
           <mxGeometry height="30" width="260" y="120" as="geometry" />
         </mxCell>
-        <mxCell id="c5" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="is_delete : BOOLEAN" vertex="1">
+        <mxCell id="c7" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="color : TEXT (12 preset names)" vertex="1">
           <mxGeometry height="30" width="260" y="150" as="geometry" />
         </mxCell>
-        <mxCell id="c6" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="created_at : TIMESTAMPTZ" vertex="1">
+        <mxCell id="c5" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="is_delete : BOOLEAN" vertex="1">
           <mxGeometry height="30" width="260" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="c6" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="created_at : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="30" width="260" y="210" as="geometry" />
         </mxCell>
         <mxCell id="e1" edge="1" parent="1" source="u1" style="edgeStyle=entityRelationEdgeStyle;html=1;startArrow=ERmandOne;endArrow=ERmany;startFill=0;endFill=0;" target="n2" value="owns">
           <mxGeometry relative="1" as="geometry" />

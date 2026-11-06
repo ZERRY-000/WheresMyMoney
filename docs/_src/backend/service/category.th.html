@@ -13,10 +13,10 @@
         <span class="desc">category ของ user กรองด้วย type ได้</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Category, error)</code></a>
         <span class="desc">category เดียวตาม id</span></li>
-      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code></a>
+      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ, color string) (model.Category, error)</code></a>
         <span class="desc">สร้าง category ใหม่</span></li>
-      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code></a>
-        <span class="desc">เปลี่ยนชื่อ category</span></li>
+      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name, color string) (model.Category, error)</code></a>
+        <span class="desc">แก้ชื่อและสีของ category</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">soft delete category</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
@@ -41,12 +41,12 @@
   <p>คืน category ตาม <code>id</code> ถ้าเป็นของ user ไม่งั้นได้ <code>repository.ErrCategoryNotFound</code></p>
   {{pre:backend/internal/service/category.go:23-25}}
 
-  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ, color string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>สร้าง category ใหม่ ชื่อและ type ซ้ำได้ <code>repository.ErrCategoryNameTaken</code></p>
   {{pre:backend/internal/service/category.go:26-28}}
 
-  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>เปลี่ยนชื่ออย่างเดียว (ไม่มีพารามิเตอร์ type เพราะ type เปลี่ยนไม่ได้)</p>
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name, color string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แก้ชื่อและสี (ไม่มีพารามิเตอร์ type เพราะ type เปลี่ยนไม่ได้) ชื่อซ้ำได้ <code>repository.ErrCategoryNameTaken</code></p>
   {{pre:backend/internal/service/category.go:29-31}}
 
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
@@ -61,11 +61,12 @@
     <tr><td><code>id</code></td><td>id ของ category จาก URL <code>/categories/:id</code></td></tr>
     <tr><td><code>name</code></td><td>ชื่อที่ handler trim และตรวจความยาวแล้ว</td></tr>
     <tr><td><code>typ</code></td><td><code>"income"</code> หรือ <code>"expense"</code> (ใน <code>List</code> ว่างได้ แปลว่าไม่กรอง)</td></tr>
+    <tr><td><code>color</code></td><td>ชื่อสีหนึ่งใน <code>model.CategoryColors</code> ที่ handler ตรวจแล้ว</td></tr>
   </table></div>
   <div class="note">error ที่คืนมาเป็นของ repository ตรงๆ handler แปลงเป็น HTTP status ใน <code>categoryErr</code></div>
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>handler เรียก service (<code>handler/category.go</code>)</h3>
-  {{pre:backend/internal/handler/category.go:96-109}}
+  {{pre:backend/internal/handler/category.go:105-118}}
   <h3>สร้างใน <code>cmd/api/main.go</code></h3>
-  {{pre:backend/cmd/api/main.go:42-44}}
+  {{pre:backend/cmd/api/main.go:52-54}}

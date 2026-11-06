@@ -1,7 +1,7 @@
 info:
   name: deleteCategoryAgain
   type: http
-  seq: 22
+  seq: 25
 
 http:
   method: DELETE

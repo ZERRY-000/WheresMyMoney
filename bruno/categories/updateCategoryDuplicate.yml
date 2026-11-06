@@ -1,7 +1,7 @@
 info:
   name: updateCategoryDuplicate
   type: http
-  seq: 17
+  seq: 19
 
 http:
   method: PUT
@@ -10,7 +10,8 @@ http:
     type: json
     data: |-
       {
-        "name": "{{secondCategoryName}}"
+        "name": "{{secondCategoryName}}",
+        "color": "blue"
       }
   auth:
     type: bearer

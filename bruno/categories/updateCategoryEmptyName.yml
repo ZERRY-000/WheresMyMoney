@@ -1,7 +1,7 @@
 info:
   name: updateCategoryEmptyName
   type: http
-  seq: 18
+  seq: 20
 
 http:
   method: PUT
@@ -10,7 +10,8 @@ http:
     type: json
     data: |-
       {
-        "name": "   "
+        "name": "   ",
+        "color": "blue"
       }
   auth:
     type: bearer
