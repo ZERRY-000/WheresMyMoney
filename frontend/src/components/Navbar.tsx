@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 // Figma: navbar-no-reg (guest) and navbar-reg (member). 50px tall.
 const item =
   'flex h-full items-center px-3 text-sm font-light text-white transition-colors hover:bg-white/10 sm:px-8 sm:text-base'
+const active = ({ isActive }: { isActive: boolean }) => cn(item, isActive && 'underline underline-offset-4')
 
 export function Navbar({ variant }: { variant: 'guest' | 'member' }) {
   const navigate = useNavigate()
@@ -16,23 +17,23 @@ export function Navbar({ variant }: { variant: 'guest' | 'member' }) {
 
       {variant === 'guest' ? (
         <nav className="flex h-full">
-          {/* The login form isn't drafted yet; both links go to the register form for now. */}
-          <a href="#auth" className={item}>
+          {/* Register is the landing page itself. */}
+          <NavLink to="/login" className={active}>
             Login
-          </a>
-          <a href="#auth" className={item}>
+          </NavLink>
+          <NavLink to="/" end className={active}>
             Register
-          </a>
+          </NavLink>
         </nav>
       ) : (
         <div className="ml-auto flex h-full items-center gap-2 sm:gap-4">
           <nav className="flex h-full">
-            <NavLink to="/management" className={({ isActive }) => cn(item, isActive && 'underline underline-offset-4')}>
+            <NavLink to="/management" className={active}>
               Management
             </NavLink>
-            <span className={cn(item, 'cursor-not-allowed opacity-40 hover:bg-transparent')} title="Not drafted yet">
+            <NavLink to="/dashboard" className={active}>
               Dashboard
-            </span>
+            </NavLink>
             <button type="button" className={item} onClick={() => navigate('/')}>
               Logout
             </button>

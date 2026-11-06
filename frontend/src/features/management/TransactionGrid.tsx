@@ -5,6 +5,8 @@ import { toast } from 'sonner'
 
 import { createTransactionsBatch, listTransactions } from '@/api'
 import { Button } from '@/components/ui/button'
+import { useLoadMore } from '@/hooks/useLoadMore'
+import { dateFmt, timeFmt } from '@/lib/date'
 import { formatSatang, parseBaht } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import type { Category, Transaction } from '@/types'
@@ -45,25 +47,13 @@ export function TransactionGrid({
   // --- saved rows, one page at a time --------------------------------------------------
   const saved = useInfiniteQuery({
     queryKey: ['transactions', notebookId],
-    queryFn: ({ pageParam }) => listTransactions({ notebookId, cursor: pageParam }),
+    queryFn: ({ pageParam }) => listTransactions({ notebookIds: [notebookId], cursor: pageParam }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor,
   })
   const savedRows = saved.data?.pages.flatMap((p) => p.items) ?? []
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = saved
-
-  useEffect(() => {
-    const el = sentinelRef.current
-    if (!el || !hasNextPage) return
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && !isFetchingNextPage) void fetchNextPage()
-      },
-      { root: scrollRef.current, rootMargin: '200px' },
-    )
-    io.observe(el)
-    return () => io.disconnect()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage])
+  const { hasNextPage, isFetchingNextPage } = saved
+  useLoadMore(sentinelRef, scrollRef, saved)
 
   // --- draft rows ------------------------------------------------------------------------
   const status = rows.map((r) => {
@@ -80,6 +70,7 @@ export function TransactionGrid({
     onSuccess: (created, v) => {
       dispatch({ kind: 'removeMany', notebookId: v.notebookId, keys: v.rows.map((r) => r.key) })
       void queryClient.invalidateQueries({ queryKey: ['transactions', v.notebookId] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       toast.success(`Saved ${created.length} row${created.length > 1 ? 's' : ''}`)
     },
     onError: (err) => toast.error(`Save failed: ${err instanceof Error ? err.message : String(err)}`),
@@ -395,9 +386,6 @@ function DraftRowView({
     </tr>
   )
 }
-
-const dateFmt = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-const timeFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
 
 function SavedRowView({ tx, category }: { tx: Transaction; category?: Category }) {
   const at = new Date(tx.occurred_at)

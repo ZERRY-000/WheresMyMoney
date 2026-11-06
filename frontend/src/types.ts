@@ -53,3 +53,20 @@ export interface TransactionPage {
   items: Transaction[]
   next_cursor: string | null // null on the last page
 }
+
+// Query filters of GET /transactions and GET /transactions/summary. An empty or missing
+// list means "all"; from is inclusive and to exclusive, both RFC 3339.
+export interface TransactionFilter {
+  notebookIds?: string[]
+  categoryIds?: string[]
+  from?: string
+  to?: string
+}
+
+// GET /transactions/summary (model.TransactionSummary). Amounts in satang.
+export interface TransactionSummary {
+  income: number
+  expense: number
+  balance: number // income - expense; negative when spending more than earned
+  count: number
+}

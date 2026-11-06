@@ -2,7 +2,15 @@
 // comment on each one names the real endpoint, so switching to the Go API (through the
 // Vite /api proxy) only changes this file.
 import { categories, notebooks, transactions } from '@/mock/data'
-import type { Category, Notebook, Transaction, TransactionInput, TransactionPage } from '@/types'
+import type {
+  Category,
+  Notebook,
+  Transaction,
+  TransactionFilter,
+  TransactionInput,
+  TransactionPage,
+  TransactionSummary,
+} from '@/types'
 
 const PAGE_SIZE = 20 // backend default is 50; smaller here so infinite scroll is easy to see
 
@@ -20,19 +28,46 @@ export function listCategories(): Promise<Category[]> {
   return delay(categories)
 }
 
+// The filters shared by both transaction reads. Query string: notebook_id (repeatable),
+// category_id, from, to. category_id takes one id in the backend today; the Dashboard
+// filters several, so it is planned to become repeatable too (_script/next-task.txt).
+function matches(t: Transaction, f: TransactionFilter): boolean {
+  if (t.is_delete) return false
+  if (f.notebookIds?.length && !f.notebookIds.includes(t.notebook_id)) return false
+  if (f.categoryIds?.length && !(t.category_id && f.categoryIds.includes(t.category_id))) return false
+  const at = Date.parse(t.occurred_at)
+  if (f.from && at < Date.parse(f.from)) return false
+  if (f.to && at >= Date.parse(f.to)) return false
+  return true
+}
+
 /**
- * GET /transactions?notebook_id=&limit=&cursor=
+ * GET /transactions?notebook_id=&notebook_id=&category_id=&from=&to=&limit=&cursor=
  * Newest first (occurred_at DESC, id DESC). The real cursor is opaque base64; the mock
  * uses the offset as a string, which is just as opaque to callers.
  */
-export function listTransactions(params: { notebookId: string; cursor?: string | null }): Promise<TransactionPage> {
+export function listTransactions(params: TransactionFilter & { cursor?: string | null }): Promise<TransactionPage> {
   const rows = transactions
-    .filter((t) => t.notebook_id === params.notebookId && !t.is_delete)
+    .filter((t) => matches(t, params))
     .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at) || b.id.localeCompare(a.id))
   const start = params.cursor ? Number(params.cursor) : 0
   const items = rows.slice(start, start + PAGE_SIZE)
   const next = start + PAGE_SIZE < rows.length ? String(start + PAGE_SIZE) : null
   return delay({ items, next_cursor: next })
+}
+
+/** GET /transactions/summary with the same filters as listTransactions (no paging). */
+export function getTransactionSummary(filter: TransactionFilter): Promise<TransactionSummary> {
+  let income = 0
+  let expense = 0
+  let count = 0
+  for (const t of transactions) {
+    if (!matches(t, filter)) continue
+    if (t.type === 'income') income += t.amount
+    else expense += t.amount
+    count++
+  }
+  return delay({ income, expense, balance: income - expense, count })
 }
 
 /**

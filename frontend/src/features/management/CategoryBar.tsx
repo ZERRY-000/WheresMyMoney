@@ -2,16 +2,19 @@ import type { Category, TxType } from '@/types'
 
 import { CategoryChip } from './CategoryChip'
 
-// Figma: category-bar (1:313). One row per type. Clicking a chip puts the category into
-// the grid row being edited; the parent decides which row that is.
+// Figma: category-bar (1:313). One row per type. On Management a click puts the category
+// into the grid row being edited; on the Dashboard it toggles a filter. The parent decides.
 export function CategoryBar({
   categories,
-  selectedId,
+  selectedIds,
   onPick,
+  onClear,
 }: {
   categories: Category[]
-  selectedId: string | null
+  selectedIds: string[]
   onPick: (c: Category) => void
+  /** Shows a "Clear" button while something is selected. */
+  onClear?: () => void
 }) {
   const rows: [TxType, string][] = [
     ['expense', 'Expense'],
@@ -19,7 +22,18 @@ export function CategoryBar({
   ]
   return (
     <div className="flex shrink-0 select-none flex-col items-start gap-2 bg-shelf px-4 py-4 sm:flex-row sm:items-center sm:gap-6 lg:min-h-[120px] lg:gap-9 lg:pl-[34px]">
-      <h2 className="text-base font-medium text-black">Category</h2>
+      <div className="flex items-baseline gap-3 sm:flex-col sm:gap-0.5">
+        <h2 className="text-base font-medium text-black">Category</h2>
+        {onClear && selectedIds.length > 0 && (
+          <button
+            type="button"
+            onClick={onClear}
+            className="text-xs text-neutral-500 underline underline-offset-2 hover:text-black"
+          >
+            Clear ({selectedIds.length})
+          </button>
+        )}
+      </div>
       <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-auto">
         {rows.map(([type, label]) => (
           <div key={type} className="flex items-center gap-3">
@@ -31,7 +45,7 @@ export function CategoryBar({
                   <CategoryChip
                     key={c.id}
                     category={c}
-                    selected={c.id === selectedId}
+                    selected={selectedIds.includes(c.id)}
                     // Keep focus in the grid cell, so typing can continue right after a click.
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => onPick(c)}
