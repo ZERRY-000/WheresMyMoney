@@ -4,6 +4,7 @@
 import { categories, notebooks, transactions } from '@/mock/data'
 import type {
   Category,
+  CategoryInput,
   Notebook,
   Transaction,
   TransactionFilter,
@@ -26,6 +27,29 @@ export function listNotebooks(): Promise<Notebook[]> {
 /** GET /categories */
 export function listCategories(): Promise<Category[]> {
   return delay(categories)
+}
+
+/**
+ * POST /categories with { name, type, color }: 201 with the new category. 400 when the
+ * trimmed name is blank or over 100 characters or the colour isn't one of the 12, and 409
+ * "category name already taken" when an active category of the same type has that name
+ * (unique index on user_id, type, name). The mock checks the name; the form covers the rest.
+ */
+export function createCategory(input: CategoryInput): Promise<Category> {
+  const name = input.name.trim()
+  if (categories.some((c) => !c.is_delete && c.type === input.type && c.name === name)) {
+    return new Promise((_, reject) => setTimeout(() => reject(new Error('category name already taken')), 250))
+  }
+  const created: Category = {
+    ...input,
+    name,
+    id: crypto.randomUUID(),
+    user_id: categories[0]?.user_id ?? '',
+    is_delete: false,
+    created_at: new Date().toISOString(),
+  }
+  categories.push(created)
+  return delay(created)
 }
 
 // The filters shared by both transaction reads. Query string: notebook_id (repeatable),
