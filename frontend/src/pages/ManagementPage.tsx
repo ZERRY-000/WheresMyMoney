@@ -63,7 +63,7 @@ export function ManagementPage() {
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <NotebookSidebar
           notebooks={notebooks.data ?? []}
-          selectedId={selectedId}
+          selectedIds={selectedId ? [selectedId] : []}
           pendingByNotebook={pendingByNotebook}
           onSelect={(id) => {
             setActiveKey(null)
@@ -71,7 +71,11 @@ export function ManagementPage() {
           }}
         />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <CategoryBar categories={categories.data ?? []} selectedId={activeRow?.categoryId ?? null} onPick={pickCategory} />
+          <CategoryBar
+            categories={categories.data ?? []}
+            selectedIds={activeRow?.categoryId ? [activeRow.categoryId] : []}
+            onPick={pickCategory}
+          />
           {selectedId ? (
             <TransactionGrid
               key={selectedId}

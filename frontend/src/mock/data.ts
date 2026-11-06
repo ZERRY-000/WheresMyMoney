@@ -1,5 +1,5 @@
 // Fake data for the UI mockup. Shapes match the Go API; ids are random UUIDs.
-import { CATEGORY_COLORS } from '@/lib/colors'
+import { CATEGORY_COLOR_NAMES } from '@/lib/colors'
 import type { Category, Notebook, Transaction, TxType } from '@/types'
 
 const USER_ID = '01900000-0000-7000-8000-000000000001'
@@ -34,8 +34,7 @@ export const categories: Category[] = categoryDefs.map(([name, type], i) => ({
   user_id: USER_ID,
   name,
   type,
-  main_color: CATEGORY_COLORS[i % CATEGORY_COLORS.length].main,
-  highlight_color: CATEGORY_COLORS[i % CATEGORY_COLORS.length].highlight,
+  color: CATEGORY_COLOR_NAMES[i % CATEGORY_COLOR_NAMES.length],
   is_delete: false,
   created_at: iso(now),
 }))

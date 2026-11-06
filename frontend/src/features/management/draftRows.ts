@@ -1,5 +1,6 @@
 // State of the unsaved rows in the Management grid, kept per notebook so switching
 // notebooks doesn't throw away what was typed.
+import { todayKey } from '@/lib/date'
 import { parseBaht } from '@/lib/money'
 import type { Category, TransactionInput, TxType } from '@/types'
 
@@ -27,16 +28,10 @@ export type DraftAction =
   | { kind: 'remove'; notebookId: string; key: string }
   | { kind: 'removeMany'; notebookId: string; keys: string[] }
 
-export function today(): string {
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
 export function newRow(partial: Partial<DraftRow> = {}): DraftRow {
   return {
     key: crypto.randomUUID(),
-    date: today(),
+    date: todayKey(),
     type: '',
     categoryId: null,
     topic: '',

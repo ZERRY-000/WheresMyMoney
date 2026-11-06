@@ -1,0 +1,103 @@
+import { useQuery } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
+
+import { listCategories, listNotebooks } from '@/api'
+import { Navbar } from '@/components/Navbar'
+import { DateBar } from '@/features/dashboard/DateBar'
+import { NotebookTable } from '@/features/dashboard/NotebookTable'
+import { ViewBar, type DashboardView } from '@/features/dashboard/ViewBar'
+import { CategoryBar } from '@/features/management/CategoryBar'
+import { NotebookSidebar } from '@/features/management/NotebookSidebar'
+import { dayRangeToFilter, isDayKey, sortRange, todayKey, type DayRange } from '@/lib/date'
+import type { TransactionFilter } from '@/types'
+
+// Figma: Dashboard (10:135). Toggle notebooks on the left and categories on top, pick the
+// days in the Date bar, and the View bar switches what the middle shows. Everything picked
+// is in the URL (?nb=&nb=&cat=&from=&to=&view=), so a reload or a shared link keeps it.
+export function DashboardPage() {
+  const notebooks = useQuery({ queryKey: ['notebooks'], queryFn: listNotebooks })
+  const categories = useQuery({ queryKey: ['categories'], queryFn: listCategories })
+  const [params, setParams] = useSearchParams()
+
+  // Ids that no longer exist (a deleted notebook, an old link) are ignored.
+  const known = (name: 'nb' | 'cat', list: { id: string }[] | undefined) =>
+    params.getAll(name).filter((id) => list?.some((x) => x.id === id))
+  const notebookIds = known('nb', notebooks.data)
+  const categoryIds = known('cat', categories.data)
+
+  const from = params.get('from')
+  const to = params.get('to')
+  const today = todayKey()
+  const range: DayRange = isDayKey(from) && isDayKey(to) ? sortRange(from, to) : { from: today, to: today }
+  const view: DashboardView = params.get('view') === 'linegraph' ? 'linegraph' : 'notebook'
+
+  function update(change: (p: URLSearchParams) => void) {
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        change(next)
+        return next
+      },
+      { replace: true },
+    )
+  }
+
+  function toggle(name: 'nb' | 'cat', id: string) {
+    update((p) => {
+      const ids = p.getAll(name)
+      p.delete(name)
+      for (const x of ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]) p.append(name, x)
+    })
+  }
+
+  // Sorted, so picking A then B and B then A share one cache entry.
+  const filter: TransactionFilter = {
+    notebookIds: [...notebookIds].sort(),
+    categoryIds: [...categoryIds].sort(),
+    ...dayRangeToFilter(range),
+  }
+
+  let body: ReactNode
+  if (view === 'linegraph') body = <Placeholder>Line graph · not drafted yet</Placeholder>
+  else if (notebookIds.length === 0)
+    body = <Placeholder>{notebooks.isPending ? 'Loading…' : 'Pick one or more notebooks on the left.'}</Placeholder>
+  else body = <NotebookTable filter={filter} notebooks={notebooks.data ?? []} categories={categories.data ?? []} />
+
+  return (
+    <div className="flex h-svh flex-col bg-white">
+      <Navbar variant="member" />
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <NotebookSidebar
+          multiple
+          notebooks={notebooks.data ?? []}
+          selectedIds={notebookIds}
+          onSelect={(id) => toggle('nb', id)}
+        />
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <CategoryBar
+            categories={categories.data ?? []}
+            selectedIds={categoryIds}
+            onPick={(c) => toggle('cat', c.id)}
+            onClear={() => update((p) => p.delete('cat'))}
+          />
+          <section className="flex min-h-0 flex-1 flex-col">{body}</section>
+          <DateBar
+            value={range}
+            onChange={(r) =>
+              update((p) => {
+                p.set('from', r.from)
+                p.set('to', r.to)
+              })
+            }
+          />
+          <ViewBar value={view} onChange={(v) => update((p) => p.set('view', v))} />
+        </main>
+      </div>
+    </div>
+  )
+}
+
+function Placeholder({ children }: { children: ReactNode }) {
+  return <p className="flex flex-1 items-center justify-center p-8 text-center text-neutral-400">{children}</p>
+}

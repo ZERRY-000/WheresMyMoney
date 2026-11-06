@@ -25,6 +25,10 @@
     --color-paper: #fbfbfb;
     --color-shelf: #f1f1f1;
     --color-placeholder: #acacac;
+    --color-grass: #41bb49; /* inactive View tab */
+    --color-pick-1: #e5e500; /* Dashboard: stroke of a selected notebook, alternating with pick-2 */
+    --color-pick-2: #ffff00;
+    --color-graphite: #2c2c2c; /* calendar: selected days */
 }
 
 @theme inline {
