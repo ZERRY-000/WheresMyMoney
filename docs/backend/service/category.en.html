@@ -103,10 +103,10 @@
         <span class="desc">The user's categories, optionally filtered by type</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Category, error)</code></a>
         <span class="desc">One category by id</span></li>
-      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code></a>
+      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ, color string) (model.Category, error)</code></a>
         <span class="desc">Creates a category</span></li>
-      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code></a>
-        <span class="desc">Renames a category</span></li>
+      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name, color string) (model.Category, error)</code></a>
+        <span class="desc">Updates a category's name and color</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">Soft-deletes a category</span></li>
       <li><a href="#examples">Usage examples</a>
@@ -144,16 +144,16 @@ func NewCategoryService(repo *repository.CategoryRepository) *CategoryService {
 	return s.repo.GetByID(ctx, userID, id)
 }</code></pre>
 
-  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ, color string) (model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Creates a category. A duplicate name and type gives <code>repository.ErrCategoryNameTaken</code>.</p>
-  <pre><code class="go">func (s *CategoryService) Create(ctx context.Context, userID uuid.UUID, name, typ string) (model.Category, error) {
-	return s.repo.Create(ctx, userID, name, typ)
+  <pre><code class="go">func (s *CategoryService) Create(ctx context.Context, userID uuid.UUID, name, typ, color string) (model.Category, error) {
+	return s.repo.Create(ctx, userID, name, typ, color)
 }</code></pre>
 
-  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Renames only (there is no type parameter, because the type can't change).</p>
-  <pre><code class="go">func (s *CategoryService) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, name string) (model.Category, error) {
-	return s.repo.Update(ctx, userID, id, name)
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name, color string) (model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Updates the name and color (there is no type parameter, because the type can't change). A duplicate name gives <code>repository.ErrCategoryNameTaken</code>.</p>
+  <pre><code class="go">func (s *CategoryService) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, name, color string) (model.Category, error) {
+	return s.repo.Update(ctx, userID, id, name, color)
 }</code></pre>
 
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
@@ -170,20 +170,21 @@ func NewCategoryService(repo *repository.CategoryRepository) *CategoryService {
     <tr><td><code>id</code></td><td>The category id from the URL <code>/categories/:id</code></td></tr>
     <tr><td><code>name</code></td><td>The name, already trimmed and length-checked by the handler</td></tr>
     <tr><td><code>typ</code></td><td><code>"income"</code> or <code>"expense"</code> (in <code>List</code> it may be empty, meaning no filter)</td></tr>
+    <tr><td><code>color</code></td><td>One of the <code>model.CategoryColors</code> names, already checked by the handler</td></tr>
   </table></div>
   <div class="note">The errors returned are the repository's own; the handler turns them into HTTP statuses in <code>categoryErr</code>.</div>
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>A handler calling the service (<code>handler/category.go</code>)</h3>
   <pre><code class="go">func (h *CategoryHandler) Create(c *echo.Context) error {
-	name, typ, err := bindCategory(c)
+	req, err := bindCategory(c)
 	if err != nil {
 		return err
 	}
-	if !validType(typ) {
+	if !validType(req.Type) {
 		return echo.NewHTTPError(http.StatusBadRequest, "type must be income or expense")
 	}
-	cat, err := h.svc.Create(c.Request().Context(), middleware.UserID(c), name, typ)
+	cat, err := h.svc.Create(c.Request().Context(), middleware.UserID(c), req.Name, req.Type, req.Color)
 	if err != nil {
 		return categoryErr(err)
 	}

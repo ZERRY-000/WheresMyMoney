@@ -103,10 +103,10 @@
         <span class="desc">category ของ user กรองด้วย type ได้</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Category, error)</code></a>
         <span class="desc">category เดียวตาม id</span></li>
-      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code></a>
+      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ, color string) (model.Category, error)</code></a>
         <span class="desc">สร้าง category ใหม่</span></li>
-      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code></a>
-        <span class="desc">เปลี่ยนชื่อ category</span></li>
+      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name, color string) (model.Category, error)</code></a>
+        <span class="desc">แก้ชื่อและสีของ category</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">soft delete category</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
@@ -144,16 +144,16 @@ func NewCategoryService(repo *repository.CategoryRepository) *CategoryService {
 	return s.repo.GetByID(ctx, userID, id)
 }</code></pre>
 
-  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ, color string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>สร้าง category ใหม่ ชื่อและ type ซ้ำได้ <code>repository.ErrCategoryNameTaken</code></p>
-  <pre><code class="go">func (s *CategoryService) Create(ctx context.Context, userID uuid.UUID, name, typ string) (model.Category, error) {
-	return s.repo.Create(ctx, userID, name, typ)
+  <pre><code class="go">func (s *CategoryService) Create(ctx context.Context, userID uuid.UUID, name, typ, color string) (model.Category, error) {
+	return s.repo.Create(ctx, userID, name, typ, color)
 }</code></pre>
 
-  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>เปลี่ยนชื่ออย่างเดียว (ไม่มีพารามิเตอร์ type เพราะ type เปลี่ยนไม่ได้)</p>
-  <pre><code class="go">func (s *CategoryService) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, name string) (model.Category, error) {
-	return s.repo.Update(ctx, userID, id, name)
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name, color string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แก้ชื่อและสี (ไม่มีพารามิเตอร์ type เพราะ type เปลี่ยนไม่ได้) ชื่อซ้ำได้ <code>repository.ErrCategoryNameTaken</code></p>
+  <pre><code class="go">func (s *CategoryService) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, name, color string) (model.Category, error) {
+	return s.repo.Update(ctx, userID, id, name, color)
 }</code></pre>
 
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
@@ -170,20 +170,21 @@ func NewCategoryService(repo *repository.CategoryRepository) *CategoryService {
     <tr><td><code>id</code></td><td>id ของ category จาก URL <code>/categories/:id</code></td></tr>
     <tr><td><code>name</code></td><td>ชื่อที่ handler trim และตรวจความยาวแล้ว</td></tr>
     <tr><td><code>typ</code></td><td><code>"income"</code> หรือ <code>"expense"</code> (ใน <code>List</code> ว่างได้ แปลว่าไม่กรอง)</td></tr>
+    <tr><td><code>color</code></td><td>ชื่อสีหนึ่งใน <code>model.CategoryColors</code> ที่ handler ตรวจแล้ว</td></tr>
   </table></div>
   <div class="note">error ที่คืนมาเป็นของ repository ตรงๆ handler แปลงเป็น HTTP status ใน <code>categoryErr</code></div>
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>handler เรียก service (<code>handler/category.go</code>)</h3>
   <pre><code class="go">func (h *CategoryHandler) Create(c *echo.Context) error {
-	name, typ, err := bindCategory(c)
+	req, err := bindCategory(c)
 	if err != nil {
 		return err
 	}
-	if !validType(typ) {
+	if !validType(req.Type) {
 		return echo.NewHTTPError(http.StatusBadRequest, "type must be income or expense")
 	}
-	cat, err := h.svc.Create(c.Request().Context(), middleware.UserID(c), name, typ)
+	cat, err := h.svc.Create(c.Request().Context(), middleware.UserID(c), req.Name, req.Type, req.Color)
 	if err != nil {
 		return categoryErr(err)
 	}

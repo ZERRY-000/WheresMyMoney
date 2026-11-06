@@ -91,7 +91,7 @@
 <main>
 <h1><code>repository/category.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/repository/category.go</code> · <a href="category.en.html">English</a></p>
-  <p>ชั้นที่คุยกับ Postgres ของตาราง <code>categories</code>: list, get, create, rename และ soft delete
+  <p>ชั้นที่คุยกับ Postgres ของตาราง <code>categories</code>: list, get, create, update (ชื่อ + สี) และ soft delete
     ถูกเรียกจาก <code>CategoryService</code> และ <code>TransactionService</code> (ตรวจว่า category ที่ผูกกับ transaction เป็นของ user)</p>
   <div class="note">ทุก query กรองด้วย <code>user_id</code> และ <code>is_delete = FALSE</code> user จึงเห็นแค่ category ของตัวเอง category ของคนอื่นจะดูเหมือนไม่มีอยู่ (ได้ <code>ErrCategoryNotFound</code>)</div>
 
@@ -110,10 +110,10 @@
         <span class="desc">category ทั้งหมดของ user เรียงตามเวลาสร้าง กรองด้วย type ได้</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Category, error)</code></a>
         <span class="desc">category เดียวตาม id ถ้าเป็นของ user และยังไม่ถูกลบ</span></li>
-      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code></a>
+      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ, color string) (model.Category, error)</code></a>
         <span class="desc">สร้าง category ใหม่ด้วย UUID v7 ชื่อซ้ำได้ <code>ErrCategoryNameTaken</code></span></li>
-      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code></a>
-        <span class="desc">เปลี่ยนชื่ออย่างเดียว type เปลี่ยนไม่ได้</span></li>
+      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name, color string) (model.Category, error)</code></a>
+        <span class="desc">แก้ชื่อและสี type เปลี่ยนไม่ได้</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">soft delete (<code>is_delete = TRUE</code>) transaction ที่ผูกอยู่ยังเก็บ <code>category_id</code> ไว้</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
@@ -134,12 +134,12 @@
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>เกิดเมื่อ</th><th>handler ตอบ</th></tr>
     <tr><td><code>ErrCategoryNotFound</code></td><td>ไม่มีแถวตรงเงื่อนไข: id ไม่มี, เป็นของ user อื่น หรือถูกลบแล้ว</td><td><span class="err">404</span> <code>category not found</code></td></tr>
-    <tr><td><code>ErrCategoryNameTaken</code></td><td>ชน unique index <code>(user_id, type, name)</code> ตอน create หรือ rename</td><td><span class="err">409</span> <code>category name already taken</code></td></tr>
+    <tr><td><code>ErrCategoryNameTaken</code></td><td>ชน unique index <code>(user_id, type, name)</code> ตอน create หรือ update</td><td><span class="err">409</span> <code>category name already taken</code></td></tr>
   </table></div>
 
   <h2 id="categoryColumns"><code>const categoryColumns</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>รายชื่อ column ที่ใช้ซ้ำในทุก query ลำดับต้องตรงกับลำดับ <code>row.Scan</code> ใน <code>scanCategory</code> ถ้าเพิ่ม column ต้องแก้ทั้งสองที่</p>
-  <pre><code class="go">const categoryColumns = `id, user_id, name, type, is_delete, created_at`</code></pre>
+  <pre><code class="go">const categoryColumns = `id, user_id, name, type, color, is_delete, created_at`</code></pre>
 
   <h2 id="CategoryRepository"><a id="NewCategoryRepository"></a><code>NewCategoryRepository(db *pgxpool.Pool) *CategoryRepository</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>struct ที่ถือ connection pool ของ pgx ทุก method ใช้ <code>r.db</code> ยิง query สร้างครั้งเดียวใน <code>main.go</code></p>
@@ -160,7 +160,7 @@ func NewCategoryRepository(db *pgxpool.Pool) *CategoryRepository {
   <div class="code">
 <div>func scanCategory(row pgx.Row) (model.Category, error) {</div>
 <div class="s1">	var c model.Category</div>
-<div class="s1">	err := row.Scan(&amp;c.ID, &amp;c.UserID, &amp;c.Name, &amp;c.Type, &amp;c.IsDelete, &amp;c.CreatedAt)</div>
+<div class="s1">	err := row.Scan(&amp;c.ID, &amp;c.UserID, &amp;c.Name, &amp;c.Type, &amp;c.Color, &amp;c.IsDelete, &amp;c.CreatedAt)</div>
 <div class="s2">	if errors.Is(err, pgx.ErrNoRows) {</div>
 <div class="s2">		return model.Category{}, ErrCategoryNotFound</div>
 <div class="s2">	}</div>
@@ -240,17 +240,17 @@ func NewCategoryRepository(db *pgxpool.Pool) *CategoryRepository {
     <tr><td><code>userID</code></td><td>เจ้าของ มาจาก JWT</td></tr>
   </table></div>
 
-  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ, color string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>สร้าง category ใหม่และคืนแถวที่บันทึกแล้ว (มี <code>created_at</code> จาก DB) ถ้าชื่อและ type ซ้ำกับ category ที่ยังไม่ถูกลบของ user ได้ <code>ErrCategoryNameTaken</code></p>
   <div class="code">
-<div>func (r *CategoryRepository) Create(ctx context.Context, userID uuid.UUID, name, typ string) (model.Category, error) {</div>
+<div>func (r *CategoryRepository) Create(ctx context.Context, userID uuid.UUID, name, typ, color string) (model.Category, error) {</div>
 <div class="s1">	id, err := uuid.NewV7()</div>
 <div class="s1">	if err != nil {</div>
 <div class="s1">		return model.Category{}, err</div>
 <div class="s1">	}</div>
 <div class="s2">	return scanCategory(r.db.QueryRow(ctx,</div>
-<div class="s2">		`INSERT INTO categories (id, user_id, name, type) VALUES ($1, $2, $3, $4) RETURNING `+categoryColumns,</div>
-<div class="s2">		id, userID, name, typ,</div>
+<div class="s2">		`INSERT INTO categories (id, user_id, name, type, color) VALUES ($1, $2, $3, $4, $5) RETURNING `+categoryColumns,</div>
+<div class="s2">		id, userID, name, typ, color,</div>
 <div class="s2">	))</div>
 <div>}</div>
 </div>
@@ -263,17 +263,18 @@ func NewCategoryRepository(db *pgxpool.Pool) *CategoryRepository {
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
     <tr><td><code>name</code></td><td>ชื่อที่ handler trim และตรวจความยาวแล้ว</td></tr>
     <tr><td><code>typ</code></td><td><code>"income"</code> หรือ <code>"expense"</code></td></tr>
+    <tr><td><code>color</code></td><td>ชื่อสีหนึ่งใน <code>model.CategoryColors</code> ที่ handler ตรวจแล้ว (DB ตรวจซ้ำด้วย CHECK <code>categories_color_check</code>)</td></tr>
     <tr><td><code>id</code></td><td>UUID v7 ของ category ใหม่</td></tr>
   </table></div>
 
-  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>เปลี่ยนชื่ออย่างเดียวแล้วคืนแถวใหม่ type เปลี่ยนไม่ได้ เพราะ transaction ที่ผูกอยู่ต้องมี type เดียวกับ category เสมอ ไม่เจอได้ <code>ErrCategoryNotFound</code> ชื่อซ้ำได้ <code>ErrCategoryNameTaken</code></p>
-  <pre><code class="go"><span class="c">// Update renames a category. The type can't change, because the category's</span>
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name, color string) (model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ตั้งชื่อและสีใหม่ (<code>SET name, color</code>) แล้วคืนแถวใหม่ type เปลี่ยนไม่ได้ เพราะ transaction ที่ผูกอยู่ต้องมี type เดียวกับ category เสมอ ไม่เจอได้ <code>ErrCategoryNotFound</code> ชื่อซ้ำได้ <code>ErrCategoryNameTaken</code></p>
+  <pre><code class="go"><span class="c">// Update sets a category's name and color. The type can't change, because the category's</span>
 <span class="c">// transactions must keep the same type as it.</span>
-func (r *CategoryRepository) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, name string) (model.Category, error) {
+func (r *CategoryRepository) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, name, color string) (model.Category, error) {
 	return scanCategory(r.db.QueryRow(ctx,
-		`UPDATE categories SET name = $1 WHERE id = $2 AND user_id = $3 AND is_delete = FALSE RETURNING `+categoryColumns,
-		name, id, userID,
+		`UPDATE categories SET name = $1, color = $2 WHERE id = $3 AND user_id = $4 AND is_delete = FALSE RETURNING `+categoryColumns,
+		name, color, id, userID,
 	))
 }</code></pre>
 
@@ -345,7 +346,7 @@ func (s *TransactionService) checkCategory(ctx context.Context, userID uuid.UUID
   // names documented on this page; their uses in snippets link to the section (h2 id)
   const DOCUMENTED = new Set(['ErrCategoryNotFound','ErrCategoryNameTaken','categoryColumns','CategoryRepository','NewCategoryRepository','scanCategory','List','GetByID','Create','Update','Delete']);
   // package names used in the snippets
-  const PKGS = new Set(['context','errors','uuid','pgx','pgconn','pgxpool','model','repository','service']);
+  const PKGS = new Set(['context','errors','uuid','pgx','pgconn','pgxpool','model','repository','service','handler']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)
   const LINK_TITLE = 'ไปที่ ';
   // -----------------------------

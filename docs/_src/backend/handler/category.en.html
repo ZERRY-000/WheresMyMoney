@@ -1,4 +1,4 @@
-<!--config {"lang": "en", "title": "handler/category.go", "documented": ["maxCategoryNameLen", "CategoryHandler", "NewCategoryHandler", "categoryRequest", "validType", "bindCategory", "categoryID", "categoryErr"], "pkgs": ["errors", "http", "strings", "utf8", "uuid", "echo", "middleware", "model", "repository", "service", "handler", "appmw"]} -->
+<!--config {"lang": "en", "title": "handler/category.go", "documented": ["maxCategoryNameLen", "CategoryHandler", "NewCategoryHandler", "categoryRequest", "validType", "errInvalidColor", "bindCategory", "categoryID", "categoryErr"], "pkgs": ["errors", "http", "slices", "strings", "utf8", "uuid", "echo", "middleware", "model", "repository", "service", "handler", "appmw"]} -->
   <h1><code>handler/category.go</code></h1>
   <p class="sub">File: <code>backend/internal/handler/category.go</code> · <a href="category.html">ภาษาไทย</a></p>
   <p>HTTP handlers for <code>/categories</code>: read and check the request, call <code>CategoryService</code>, and turn the result into JSON or an HTTP error.
@@ -24,8 +24,10 @@
         <span class="desc">The JSON body of POST and PUT</span></li>
       <li><a href="#validType"><code>validType(typ string) bool</code></a>
         <span class="desc">Checks for <code>"income"</code> or <code>"expense"</code>; shared with the transaction handler</span></li>
-      <li><a href="#bindCategory"><code>bindCategory(c *echo.Context) (name, typ string, err error)</code></a>
-        <span class="desc">Reads the body and returns the trimmed, checked name plus the unchecked type</span></li>
+      <li><a href="#errInvalidColor"><code>var errInvalidColor</code></a>
+        <span class="desc">The 400 for a color outside the palette; its message lists the allowed names</span></li>
+      <li><a href="#bindCategory"><code>bindCategory(c *echo.Context) (categoryRequest, error)</code></a>
+        <span class="desc">Reads the body and checks the name (trimmed) and the color; the type is left to <code>Create</code></span></li>
       <li><a href="#categoryID"><code>categoryID(c *echo.Context) (uuid.UUID, error)</code></a>
         <span class="desc">Parses <code>:id</code> from the URL as a UUID, or answers 400</span></li>
       <li><a href="#categoryErr"><code>categoryErr(err error) error</code></a>
@@ -35,9 +37,9 @@
       <li><a href="#Get"><code>(h *CategoryHandler) Get(c *echo.Context) error</code></a>
         <span class="desc"><code>GET /categories/:id</code></span></li>
       <li><a href="#Create"><code>(h *CategoryHandler) Create(c *echo.Context) error</code></a>
-        <span class="desc"><code>POST /categories</code>; needs both name and type</span></li>
+        <span class="desc"><code>POST /categories</code>; needs name, type and color</span></li>
       <li><a href="#Update"><code>(h *CategoryHandler) Update(c *echo.Context) error</code></a>
-        <span class="desc"><code>PUT /categories/:id</code>; only the name can change</span></li>
+        <span class="desc"><code>PUT /categories/:id</code>; only the name and color can change</span></li>
       <li><a href="#Delete"><code>(h *CategoryHandler) Delete(c *echo.Context) error</code></a>
         <span class="desc"><code>DELETE /categories/:id</code>, soft delete</span></li>
       <li><a href="#examples">Usage examples</a>
@@ -48,53 +50,63 @@
   <h2 id="maxCategoryNameLen"><code>const maxCategoryNameLen = 100</code> <a class="top" href="#top">↑ Contents</a></h2>
   {{legend}}
   <p>The maximum category name length, the same as for notebooks. <code>bindCategory</code> counts with <code>utf8.RuneCountInString</code>, so 100 Thai characters pass (counting bytes would allow only about 33).</p>
-  {{pre:backend/internal/handler/category.go:18-18}}
+  {{pre:backend/internal/handler/category.go:19-19}}
 
   <h2 id="CategoryHandler"><a id="NewCategoryHandler"></a><code>NewCategoryHandler(svc *service.CategoryService) *CategoryHandler</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The struct holding the <code>CategoryService</code>. Its methods are the handlers attached to routes in <code>router.go</code>.</p>
-  {{pre:backend/internal/handler/category.go:20-26}}
+  {{pre:backend/internal/handler/category.go:21-27}}
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>
     <tr><td><code>svc</code></td><td>The category service</td></tr>
   </table></div>
 
   <h2 id="categoryRequest"><code>type categoryRequest struct</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The JSON body of <code>POST</code> and <code>PUT /categories</code>, e.g. <code>{"name":"Food","type":"expense"}</code>.</p>
-  {{pre:backend/internal/handler/category.go:28-31}}
+  <p>The JSON body of <code>POST</code> and <code>PUT /categories</code>, e.g. <code>{"name":"Food","type":"expense","color":"orange"}</code>.</p>
+  {{pre:backend/internal/handler/category.go:29-33}}
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>What it is</th></tr>
     <tr><td><code>Name</code></td><td>The category name; required on both create and update</td></tr>
     <tr><td><code>Type</code></td><td>Read on create only; ignored if sent with <code>PUT</code></td></tr>
+    <tr><td><code>Color</code></td><td>One of the <code>model.CategoryColors</code> names, e.g. <code>"orange"</code> (not hex); required on both create and update</td></tr>
   </table></div>
 
   <h2 id="validType"><code>validType(typ string) bool</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Returns <code>true</code> if <code>typ</code> is <code>model.TypeIncome</code> or <code>model.TypeExpense</code>. It lives in this file, but <code>bindTransaction</code> in <code>handler/transaction.go</code> uses it too (same package).</p>
-  {{pre:backend/internal/handler/category.go:33-35}}
+  {{pre:backend/internal/handler/category.go:35-37}}
 
-  <h2 id="bindCategory"><code>bindCategory(c *echo.Context) (name, typ string, err error)</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Reads the body and returns the trimmed, checked name and the type as sent (not checked here, because <code>Update</code> doesn't use the type). The returned error is an <code>echo.HTTPError</code>, ready to send to the client.</p>
-  {{code:backend/internal/handler/category.go:37-51:s1=39-42,s2=43-46,s3=47-49,s4=50-50}}
+  <h2 id="errInvalidColor"><code>var errInvalidColor</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The error <code>bindCategory</code> returns when the color isn't in the palette (including a missing color or a hex value). It is built once at startup, and its message joins the names from <code>model.CategoryColors</code>,
+    so the client sees exactly what it may send, and the message follows the list if a color is added.</p>
+  {{pre:backend/internal/handler/category.go:39-40}}
+  <div class="table-wrap"><table>
+    <tr><th>Answer</th><th>Message</th></tr>
+    <tr><td><span class="err">400</span></td><td><code>color must be one of: red, orange, yellow, lime, green, teal, cyan, blue, indigo, purple, pink, stone</code></td></tr>
+  </table></div>
+
+  <h2 id="bindCategory"><code>bindCategory(c *echo.Context) (categoryRequest, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Reads the body and returns a <code>categoryRequest</code> with the name trimmed and both the name and the color checked, since create and update both need them. <code>Type</code> is returned as sent (not checked here, because <code>Update</code> doesn't use the type). The returned error is an <code>echo.HTTPError</code>, ready to send to the client.</p>
+  {{code:backend/internal/handler/category.go:42-60:s1=45-48,s2=49-55,s3=56-58,s4=59-59}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Bind the JSON into <code>categoryRequest</code> → unreadable: <span class="err">400</span> <code>invalid request body</code></span></li>
-    <li class="s2"><span class="badge">2</span><span>Trim spaces; if empty → <span class="err">400</span> <code>name is required</code></span></li>
-    <li class="s3"><span class="badge">3</span><span>Longer than <code>maxCategoryNameLen</code> characters → <span class="err">400</span> <code>name must be at most 100 characters</code></span></li>
-    <li class="s4"><span class="badge">4</span><span>Return the trimmed name and <code>req.Type</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>Trim the name; if empty → <span class="err">400</span> <code>name is required</code>; longer than <code>maxCategoryNameLen</code> characters → <span class="err">400</span> <code>name must be at most 100 characters</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Color not in <code>model.CategoryColors</code> (case-sensitive, so <code>"Red"</code> fails) → <span class="err">400</span> <code>errInvalidColor</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>Return <code>req</code> with the trimmed name</span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>
     <tr><td><code>c</code></td><td>The context of the current request</td></tr>
-    <tr><td><code>req</code></td><td>The bound body</td></tr>
-    <tr><td><code>name</code>, <code>typ</code>, <code>err</code></td><td>Named returns: the trimmed name, the type from the body, the HTTP error</td></tr>
+    <tr><td><code>req</code></td><td>The bound body; <code>Name</code> is replaced by the trimmed value before returning</td></tr>
   </table></div>
+  <div class="note">The name is checked before the color, so if both are wrong you get the name error (tested in <code>handler/category_test.go</code>).</div>
 
   <h2 id="categoryID"><code>categoryID(c *echo.Context) (uuid.UUID, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Parses <code>:id</code> from the URL as a UUID. Not a UUID → <span class="err">400</span> <code>invalid category id</code> (no DB call needed).</p>
-  {{pre:backend/internal/handler/category.go:53-59}}
+  {{pre:backend/internal/handler/category.go:62-68}}
 
   <h2 id="categoryErr"><code>categoryErr(err error) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Maps repository errors to HTTP errors. Any other error is returned as is, and Echo answers 500.</p>
-  {{pre:backend/internal/handler/category.go:61-69}}
+  {{pre:backend/internal/handler/category.go:70-78}}
   <div class="table-wrap"><table>
     <tr><th>Error</th><th>Answer</th></tr>
     <tr><td><code>repository.ErrCategoryNotFound</code></td><td><span class="err">404</span> <code>category not found</code></td></tr>
@@ -104,7 +116,7 @@
 
   <h2 id="List"><code>(h *CategoryHandler) List(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>GET /categories</code> returns all of the user's categories as a JSON array. Send <code>?type=income</code> or <code>?type=expense</code> to filter.</p>
-  {{code:backend/internal/handler/category.go:71-82:s1=73-76,s2=77-80,s3=81-81}}
+  {{code:backend/internal/handler/category.go:80-91:s1=82-85,s2=86-89,s3=90-90}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Read <code>?type=</code>; if present but not income/expense → <span class="err">400</span> <code>type must be income or expense</code></span></li>
@@ -114,7 +126,7 @@
 
   <h2 id="Get"><code>(h *CategoryHandler) Get(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>GET /categories/:id</code> returns one category.</p>
-  {{code:backend/internal/handler/category.go:84-94:s1=85-88,s2=89-92,s3=93-93}}
+  {{code:backend/internal/handler/category.go:93-103:s1=94-97,s2=98-101,s3=102-102}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Parse the id with <code>categoryID</code> → not a UUID: <span class="err">400</span></span></li>
@@ -127,30 +139,30 @@
   </table></div>
 
   <h2 id="Create"><code>(h *CategoryHandler) Create(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p><code>POST /categories</code> creates a category. The body needs both <code>name</code> and <code>type</code>.</p>
-  {{code:backend/internal/handler/category.go:96-109:s1=97-100,s2=101-103,s3=104-107,s4=108-108}}
+  <p><code>POST /categories</code> creates a category. The body needs <code>name</code>, <code>type</code> and <code>color</code>.</p>
+  {{code:backend/internal/handler/category.go:105-118:s1=106-109,s2=110-112,s3=113-116,s4=117-117}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span>Read and check the name with <code>bindCategory</code> → <span class="err">400</span></span></li>
+    <li class="s1"><span class="badge">1</span><span>Read and check the name and color with <code>bindCategory</code> → <span class="err">400</span></span></li>
     <li class="s2"><span class="badge">2</span><span>Type not income/expense (including missing) → <span class="err">400</span> <code>type must be income or expense</code></span></li>
-    <li class="s3"><span class="badge">3</span><span>Call <code>svc.Create</code> → duplicate name and type: <span class="err">409</span> <code>category name already taken</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Call <code>svc.Create</code> with the name, type and color → duplicate name and type: <span class="err">409</span> <code>category name already taken</code></span></li>
     <li class="s4"><span class="badge">4</span><span>Answer <code>201 Created</code> with the new category</span></li>
   </ol>
 
   <h2 id="Update"><code>(h *CategoryHandler) Update(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p><code>PUT /categories/:id</code> renames the category. A <code>type</code> in the body is ignored (<code>name, _, err</code>).</p>
-  {{code:backend/internal/handler/category.go:111-125:s1=112-115,s2=116-119,s3=120-123,s4=124-124}}
+  <p><code>PUT /categories/:id</code> sets a new name and color; both are required. A <code>type</code> in the body is ignored (<code>req.Type</code> isn't passed to the service).</p>
+  {{code:backend/internal/handler/category.go:120-134:s1=121-124,s2=125-128,s3=129-132,s4=133-133}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Parse the id → not a UUID: <span class="err">400</span></span></li>
-    <li class="s2"><span class="badge">2</span><span>Read and check the name, drop the type → <span class="err">400</span></span></li>
-    <li class="s3"><span class="badge">3</span><span>Call <code>svc.Update</code> → not found: <span class="err">404</span>, duplicate name: <span class="err">409</span></span></li>
+    <li class="s2"><span class="badge">2</span><span>Read and check the name and color → <span class="err">400</span></span></li>
+    <li class="s3"><span class="badge">3</span><span>Call <code>svc.Update</code> with the name and color → not found: <span class="err">404</span>, duplicate name: <span class="err">409</span></span></li>
     <li class="s4"><span class="badge">4</span><span>Answer <code>200</code> with the updated category</span></li>
   </ol>
 
   <h2 id="Delete"><code>(h *CategoryHandler) Delete(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>DELETE /categories/:id</code> soft-deletes the category.</p>
-  {{code:backend/internal/handler/category.go:127-136:s1=128-131,s2=132-134,s3=135-135}}
+  {{code:backend/internal/handler/category.go:136-145:s1=137-140,s2=141-143,s3=144-144}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Parse the id → not a UUID: <span class="err">400</span></span></li>
@@ -161,11 +173,11 @@
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>Attach the routes (<code>router/router.go</code>)</h3>
-  {{pre:backend/internal/router/router.go:34-39}}
+  {{pre:backend/internal/router/router.go:59-64}}
   <h3>Built in <code>cmd/api/main.go</code></h3>
-  {{pre:backend/cmd/api/main.go:44-44}}
+  {{pre:backend/cmd/api/main.go:54-54}}
   <h3>Call from a client</h3>
-<pre><code>curl -X POST localhost:1323/categories -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Food","type":"expense"}'
+<pre><code>curl -X POST localhost:1323/categories -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Food","type":"expense","color":"orange"}'
 curl "localhost:1323/categories?type=expense" -H "Authorization: Bearer $TOKEN"
-curl -X PUT localhost:1323/categories/&lt;category-id&gt; -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Food &amp; Drink"}'
+curl -X PUT localhost:1323/categories/&lt;category-id&gt; -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Food &amp; Drink","color":"red"}'
 curl -X DELETE localhost:1323/categories/&lt;category-id&gt; -H "Authorization: Bearer $TOKEN"</code></pre>

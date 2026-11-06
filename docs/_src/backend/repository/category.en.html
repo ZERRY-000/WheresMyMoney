@@ -1,7 +1,7 @@
-<!--config {"lang": "en", "title": "repository/category.go", "documented": ["ErrCategoryNotFound", "ErrCategoryNameTaken", "categoryColumns", "CategoryRepository", "NewCategoryRepository", "scanCategory", "List", "GetByID", "Create", "Update", "Delete"], "pkgs": ["context", "errors", "uuid", "pgx", "pgconn", "pgxpool", "model", "repository", "service"]} -->
+<!--config {"lang": "en", "title": "repository/category.go", "documented": ["ErrCategoryNotFound", "ErrCategoryNameTaken", "categoryColumns", "CategoryRepository", "NewCategoryRepository", "scanCategory", "List", "GetByID", "Create", "Update", "Delete"], "pkgs": ["context", "errors", "uuid", "pgx", "pgconn", "pgxpool", "model", "repository", "service", "handler"]} -->
   <h1><code>repository/category.go</code></h1>
   <p class="sub">File: <code>backend/internal/repository/category.go</code> · <a href="category.html">ภาษาไทย</a></p>
-  <p>The layer that talks to Postgres for the <code>categories</code> table: list, get, create, rename and soft delete.
+  <p>The layer that talks to Postgres for the <code>categories</code> table: list, get, create, update (name + color) and soft delete.
     Called by <code>CategoryService</code> and by <code>TransactionService</code> (to check that a transaction's category belongs to the user).</p>
   <div class="note">Every query filters by <code>user_id</code> and <code>is_delete = FALSE</code>, so a user only sees their own categories; someone else's category looks the same as a missing one (<code>ErrCategoryNotFound</code>).</div>
 
@@ -20,10 +20,10 @@
         <span class="desc">All of the user's categories in creation order, optionally filtered by type</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Category, error)</code></a>
         <span class="desc">One category by id, if it is the user's and not deleted</span></li>
-      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code></a>
+      <li><a href="#Create"><code>Create(ctx, userID uuid.UUID, name, typ, color string) (model.Category, error)</code></a>
         <span class="desc">Creates a category with a UUID v7; a duplicate name gives <code>ErrCategoryNameTaken</code></span></li>
-      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code></a>
-        <span class="desc">Renames only; the type can't change</span></li>
+      <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name, color string) (model.Category, error)</code></a>
+        <span class="desc">Updates the name and color; the type can't change</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">Soft delete (<code>is_delete = TRUE</code>); linked transactions keep their <code>category_id</code></span></li>
       <li><a href="#examples">Usage examples</a>
@@ -38,7 +38,7 @@
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>When</th><th>Handler answers</th></tr>
     <tr><td><code>ErrCategoryNotFound</code></td><td>No matching row: the id doesn't exist, belongs to another user, or is deleted</td><td><span class="err">404</span> <code>category not found</code></td></tr>
-    <tr><td><code>ErrCategoryNameTaken</code></td><td>Hits the unique index <code>(user_id, type, name)</code> on create or rename</td><td><span class="err">409</span> <code>category name already taken</code></td></tr>
+    <tr><td><code>ErrCategoryNameTaken</code></td><td>Hits the unique index <code>(user_id, type, name)</code> on create or update</td><td><span class="err">409</span> <code>category name already taken</code></td></tr>
   </table></div>
 
   <h2 id="categoryColumns"><code>const categoryColumns</code> <a class="top" href="#top">↑ Contents</a></h2>
@@ -99,7 +99,7 @@
     <tr><td><code>userID</code></td><td>The owner, from the JWT</td></tr>
   </table></div>
 
-  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ string) (model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <h2 id="Create"><code>Create(ctx, userID uuid.UUID, name, typ, color string) (model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Creates a category and returns the saved row (with <code>created_at</code> from the DB). If the name and type match one of the user's categories that isn't deleted, it returns <code>ErrCategoryNameTaken</code>.</p>
   {{code:backend/internal/repository/category.go:74-83:s1=75-78,s2=79-82}}
   <h3>Steps (colors match the code above)</h3>
@@ -111,11 +111,12 @@
     <tr><th>Name</th><th>What it is</th></tr>
     <tr><td><code>name</code></td><td>The name, already trimmed and length-checked by the handler</td></tr>
     <tr><td><code>typ</code></td><td><code>"income"</code> or <code>"expense"</code></td></tr>
+    <tr><td><code>color</code></td><td>One of the <code>model.CategoryColors</code> names, already checked by the handler (the DB checks it again with the CHECK <code>categories_color_check</code>)</td></tr>
     <tr><td><code>id</code></td><td>The new category's UUID v7</td></tr>
   </table></div>
 
-  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name string) (model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Renames only, and returns the updated row. The type can't change, because linked transactions must always have the same type as their category. Not found gives <code>ErrCategoryNotFound</code>; a duplicate name gives <code>ErrCategoryNameTaken</code>.</p>
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, name, color string) (model.Category, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Sets a new name and color (<code>SET name, color</code>) and returns the updated row. The type can't change, because linked transactions must always have the same type as their category. Not found gives <code>ErrCategoryNotFound</code>; a duplicate name gives <code>ErrCategoryNameTaken</code>.</p>
   {{pre:backend/internal/repository/category.go:85-92}}
 
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
@@ -139,4 +140,4 @@
   <h3>Checking a transaction's category (<code>service/transaction.go</code>)</h3>
   {{pre:backend/internal/service/transaction.go:30-47}}
   <h3>Built once and shared by two services (<code>cmd/api/main.go</code>)</h3>
-  {{pre:backend/cmd/api/main.go:42-45}}
+  {{pre:backend/cmd/api/main.go:52-55}}

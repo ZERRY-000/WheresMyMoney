@@ -1,18 +1,20 @@
-<!--config {"lang": "th", "title": "model/category.go", "documented": ["TypeIncome", "TypeExpense", "Category"], "pkgs": ["uuid", "time", "model", "echo", "http"]} -->
+<!--config {"lang": "th", "title": "model/category.go", "documented": ["TypeIncome", "TypeExpense", "CategoryColors", "Category"], "pkgs": ["uuid", "time", "model", "echo", "http", "slices"]} -->
   <h1><code>model/category.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/model/category.go</code> · <a href="category.en.html">English</a></p>
-  <p>struct <code>Category</code> หนึ่งแถวของตาราง <code>categories</code> และค่าคงที่ของ type (<code>income</code> / <code>expense</code>) ที่ใช้ร่วมกันทั้ง category และ transaction
-    ใช้ใน repository (อ่าน/เขียน DB), handler (ตรวจ type และตอบกลับเป็น JSON)</p>
+  <p>struct <code>Category</code> หนึ่งแถวของตาราง <code>categories</code>, ค่าคงที่ของ type (<code>income</code> / <code>expense</code>) ที่ใช้ร่วมกันทั้ง category และ transaction และรายชื่อสีที่ category เลือกได้
+    ใช้ใน repository (อ่าน/เขียน DB), handler (ตรวจ type กับสี และตอบกลับเป็น JSON)</p>
 
   <nav class="toc" id="top">
     <strong>สารบัญ</strong>
     <ul>
       <li><a href="#TypeIncome"><code>const TypeIncome, TypeExpense</code></a>
         <span class="desc">ค่าที่ใช้ได้ของ column <code>type</code> มีแค่ <code>"income"</code> กับ <code>"expense"</code></span></li>
+      <li><a href="#CategoryColors"><code>var CategoryColors []string</code></a>
+        <span class="desc">ชื่อสี 12 ชื่อที่ column <code>color</code> รับได้ ไม่มี hex</span></li>
       <li><a href="#Category"><code>type Category struct</code></a>
         <span class="desc">หนึ่ง category ของ user ตรงกับหนึ่งแถวในตาราง <code>categories</code></span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
-        <span class="desc">ตรวจ type ใน handler, scan แถวจาก DB และ JSON ที่ API ตอบกลับ</span></li>
+        <span class="desc">ตรวจ type และสีใน handler, scan แถวจาก DB และ JSON ที่ API ตอบกลับ</span></li>
     </ul>
   </nav>
 
@@ -27,15 +29,23 @@
   </table></div>
   <div class="note">ถ้าจะเพิ่ม type ใหม่ ต้องแก้ทั้งค่าคงที่ที่นี่, <code>validType</code> ใน handler และ <code>CHECK</code> ใน migration (ทำเป็น migration ใหม่)</div>
 
+  <h2 id="CategoryColors"><code>var CategoryColors []string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ชื่อสีที่ category เลือกได้ ล็อกไว้ 12 ชื่อ API เก็บและตอบแค่ชื่อ เช่น <code>"red"</code> ส่วน frontend เป็นคนแปลงชื่อเป็นคู่ hex (พื้น chip สีอ่อน + จุดสีเข้ม) ใน <code>frontend/src/lib/colors.ts</code>
+    จะปรับเฉดสีทีหลังก็แก้แค่ฝั่ง frontend ไม่ต้อง migrate ข้อมูล <code>bindCategory</code> ใน handler ใช้ list นี้ตรวจ body และใช้สร้างข้อความ error</p>
+  {{pre:backend/internal/model/category.go:15-21}}
+  <div class="note">รายชื่อนี้มี 3 ที่ที่ต้องตรงกัน: list นี้, <code>CHECK</code> ชื่อ <code>categories_color_check</code> ใน migration <code>000009_category_color</code> และ key ของ <code>CATEGORY_COLORS</code> ใน <code>colors.ts</code>
+    test <code>TestCategoryColorsMatchMigration</code> เช็กสองที่แรกให้ ถ้าจะเพิ่มสี ต้องทำ migration ใหม่ที่ drop แล้วสร้าง CHECK ใหม่ และชี้ test ไปที่ไฟล์นั้น</div>
+
   <h2 id="Category"><code>type Category struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>หนึ่ง category ของ user เช่น "Food" แบบ expense ทุก field ตรงกับ column ในตาราง <code>categories</code> และ tag <code>json</code> คือชื่อ field ใน JSON ที่ API ตอบกลับ</p>
-  {{pre:backend/internal/model/category.go:15-22}}
+  <p>หนึ่ง category ของ user เช่น "Food" แบบ expense สีส้ม ทุก field ตรงกับ column ในตาราง <code>categories</code> และ tag <code>json</code> คือชื่อ field ใน JSON ที่ API ตอบกลับ</p>
+  {{pre:backend/internal/model/category.go:23-31}}
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>JSON / column</th><th>คืออะไร</th></tr>
     <tr><td><code>ID</code></td><td><code>id</code></td><td>UUID v7 สร้างใน Go ตอน create (<code>uuid.NewV7()</code>) ไม่ใช่ DB สร้าง</td></tr>
     <tr><td><code>UserID</code></td><td><code>user_id</code></td><td>เจ้าของ category มาจาก JWT เสมอ ไม่รับจาก body</td></tr>
     <tr><td><code>Name</code></td><td><code>name</code></td><td>ชื่อ category ห้ามซ้ำกับ category อื่นของ user เดียวกันที่ type เดียวกัน</td></tr>
     <tr><td><code>Type</code></td><td><code>type</code></td><td><code>TypeIncome</code> หรือ <code>TypeExpense</code> ตั้งตอน create แล้วเปลี่ยนไม่ได้</td></tr>
+    <tr><td><code>Color</code></td><td><code>color</code></td><td>หนึ่งในชื่อของ <code>CategoryColors</code> ต้องส่งทั้งตอน create และ update แถวที่มีก่อน migration 000009 ได้ <code>"stone"</code></td></tr>
     <tr><td><code>IsDelete</code></td><td><code>is_delete</code></td><td>soft delete ถ้า <code>true</code> ถือว่าถูกลบ ทุก query กรองออก</td></tr>
     <tr><td><code>CreatedAt</code></td><td><code>created_at</code></td><td>เวลาที่สร้าง DB ใส่ให้ (<code>DEFAULT now()</code>)</td></tr>
   </table></div>
@@ -43,7 +53,9 @@
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>ตรวจ type ใน handler (<code>handler/category.go</code>)</h3>
-  {{pre:backend/internal/handler/category.go:33-35}}
+  {{pre:backend/internal/handler/category.go:35-37}}
+  <h3>ตรวจสีใน <code>bindCategory</code> (<code>handler/category.go</code>)</h3>
+  {{pre:backend/internal/handler/category.go:56-58}}
   <h3>scan แถวจาก DB เป็น <code>Category</code> (<code>repository/category.go</code>)</h3>
   {{pre:backend/internal/repository/category.go:30-41}}
   <h3>JSON ที่ API ตอบกลับ (<code>GET /categories</code>)</h3>
@@ -53,6 +65,7 @@
     "user_id": "0192b3c4-0000-7000-8000-000000000001",
     "name": "Food",
     "type": "expense",
+    "color": "orange",
     "is_delete": false,
     "created_at": "2026-10-21T12:30:00+07:00"
   }

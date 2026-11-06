@@ -91,18 +91,20 @@
 <main>
 <h1><code>model/category.go</code></h1>
   <p class="sub">File: <code>backend/internal/model/category.go</code> · <a href="category.html">ภาษาไทย</a></p>
-  <p>The <code>Category</code> struct (one row of the <code>categories</code> table) and the type constants (<code>income</code> / <code>expense</code>) shared by categories and transactions.
-    Used by the repository (reading/writing the DB) and the handler (checking the type and answering with JSON).</p>
+  <p>The <code>Category</code> struct (one row of the <code>categories</code> table), the type constants (<code>income</code> / <code>expense</code>) shared by categories and transactions, and the color names a category can take.
+    Used by the repository (reading/writing the DB) and the handler (checking the type and color, and answering with JSON).</p>
 
   <nav class="toc" id="top">
     <strong>Contents</strong>
     <ul>
       <li><a href="#TypeIncome"><code>const TypeIncome, TypeExpense</code></a>
         <span class="desc">The only allowed values of the <code>type</code> column: <code>"income"</code> and <code>"expense"</code></span></li>
+      <li><a href="#CategoryColors"><code>var CategoryColors []string</code></a>
+        <span class="desc">The 12 color names the <code>color</code> column accepts; no hex</span></li>
       <li><a href="#Category"><code>type Category struct</code></a>
         <span class="desc">One category of a user, matching one row of the <code>categories</code> table</span></li>
       <li><a href="#examples">Usage examples</a>
-        <span class="desc">Checking the type in a handler, scanning a DB row, and the JSON the API returns</span></li>
+        <span class="desc">Checking the type and color in a handler, scanning a DB row, and the JSON the API returns</span></li>
     </ul>
   </nav>
 
@@ -124,13 +126,27 @@ const (
   </table></div>
   <div class="note">To add a new type, change the constants here, <code>validType</code> in the handler, and the <code>CHECK</code> in the schema (as a new migration).</div>
 
+  <h2 id="CategoryColors"><code>var CategoryColors []string</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The colors a category can take, locked to 12 names. The API stores and returns only the name, e.g. <code>"red"</code>; the frontend maps each name to its hex pair (light chip background + dark dot) in <code>frontend/src/lib/colors.ts</code>.
+    So the shades can change later on the frontend alone, with no data migration. <code>bindCategory</code> in the handler checks the body against this list and builds its error message from it.</p>
+  <pre><code class="go"><span class="c">// CategoryColors are the names a category's color can take. The frontend maps each name to</span>
+<span class="c">// its hex pair (frontend/src/lib/colors.ts), so the API never stores hex. Keep this list, the</span>
+<span class="c">// CHECK in migration 000009_category_color and the keys of colors.ts the same.</span>
+var CategoryColors = []string{
+	"red", "orange", "yellow", "lime", "green", "teal",
+	"cyan", "blue", "indigo", "purple", "pink", "stone",
+}</code></pre>
+  <div class="note">Three places must list the same names: this list, the <code>CHECK</code> named <code>categories_color_check</code> in migration <code>000009_category_color</code>, and the keys of <code>CATEGORY_COLORS</code> in <code>colors.ts</code>.
+    The test <code>TestCategoryColorsMatchMigration</code> checks the first two. To add a color, write a new migration that drops and recreates the CHECK, and point the test at that file.</div>
+
   <h2 id="Category"><code>type Category struct</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>One category of a user, e.g. "Food" of type expense. Every field matches a column of the <code>categories</code> table, and the <code>json</code> tag is the field name in the JSON the API returns.</p>
+  <p>One category of a user, e.g. an orange "Food" of type expense. Every field matches a column of the <code>categories</code> table, and the <code>json</code> tag is the field name in the JSON the API returns.</p>
   <pre><code class="go">type Category struct {
 	ID        uuid.UUID `json:"id"`
 	UserID    uuid.UUID `json:"user_id"`
 	Name      string    `json:"name"`
 	Type      string    `json:"type"`
+	Color     string    `json:"color"`
 	IsDelete  bool      `json:"is_delete"`
 	CreatedAt time.Time `json:"created_at"`
 }</code></pre>
@@ -140,6 +156,7 @@ const (
     <tr><td><code>UserID</code></td><td><code>user_id</code></td><td>The owner; always taken from the JWT, never from the body</td></tr>
     <tr><td><code>Name</code></td><td><code>name</code></td><td>The category name; must be unique among the user's categories of the same type</td></tr>
     <tr><td><code>Type</code></td><td><code>type</code></td><td><code>TypeIncome</code> or <code>TypeExpense</code>; set on create and can't change</td></tr>
+    <tr><td><code>Color</code></td><td><code>color</code></td><td>One of the <code>CategoryColors</code> names; required on both create and update. Rows from before migration 000009 got <code>"stone"</code></td></tr>
     <tr><td><code>IsDelete</code></td><td><code>is_delete</code></td><td>Soft delete: <code>true</code> means deleted, and every query filters it out</td></tr>
     <tr><td><code>CreatedAt</code></td><td><code>created_at</code></td><td>Creation time, set by the DB (<code>DEFAULT now()</code>)</td></tr>
   </table></div>
@@ -150,10 +167,14 @@ const (
   <pre><code class="go">func validType(typ string) bool {
 	return typ == model.TypeIncome || typ == model.TypeExpense
 }</code></pre>
+  <h3>Check the color in <code>bindCategory</code> (<code>handler/category.go</code>)</h3>
+  <pre><code class="go">	if !slices.Contains(model.CategoryColors, req.Color) {
+		return categoryRequest{}, errInvalidColor
+	}</code></pre>
   <h3>Scan a DB row into a <code>Category</code> (<code>repository/category.go</code>)</h3>
   <pre><code class="go">func scanCategory(row pgx.Row) (model.Category, error) {
 	var c model.Category
-	err := row.Scan(&amp;c.ID, &amp;c.UserID, &amp;c.Name, &amp;c.Type, &amp;c.IsDelete, &amp;c.CreatedAt)
+	err := row.Scan(&amp;c.ID, &amp;c.UserID, &amp;c.Name, &amp;c.Type, &amp;c.Color, &amp;c.IsDelete, &amp;c.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Category{}, ErrCategoryNotFound
 	}
@@ -170,6 +191,7 @@ const (
     "user_id": "0192b3c4-0000-7000-8000-000000000001",
     "name": "Food",
     "type": "expense",
+    "color": "orange",
     "is_delete": false,
     "created_at": "2026-10-21T12:30:00+07:00"
   }
@@ -181,9 +203,9 @@ const (
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['TypeIncome','TypeExpense','Category']);
+  const DOCUMENTED = new Set(['TypeIncome','TypeExpense','CategoryColors','Category']);
   // package names used in the snippets
-  const PKGS = new Set(['uuid','time','model','echo','http']);
+  const PKGS = new Set(['uuid','time','model','echo','http','slices']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)
   const LINK_TITLE = 'Go to ';
   // -----------------------------
