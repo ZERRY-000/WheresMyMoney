@@ -27,6 +27,7 @@ export type DraftAction =
   | { kind: 'touchAll'; notebookId: string }
   | { kind: 'remove'; notebookId: string; key: string }
   | { kind: 'removeMany'; notebookId: string; keys: string[] }
+  | { kind: 'drop'; notebookId: string } // the notebook was deleted: forget all its rows
 
 export function newRow(partial: Partial<DraftRow> = {}): DraftRow {
   return {
@@ -60,6 +61,11 @@ export function draftReducer(state: DraftState, a: DraftAction): DraftState {
       return set(rows.filter((r) => r.key !== a.key))
     case 'removeMany':
       return set(rows.filter((r) => !a.keys.includes(r.key)))
+    case 'drop': {
+      const next = { ...state }
+      delete next[a.notebookId]
+      return next
+    }
   }
 }
 

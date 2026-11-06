@@ -73,6 +73,14 @@ export function DashboardPage() {
           notebooks={notebooks.data ?? []}
           selectedIds={notebookIds}
           onSelect={(id) => toggle('nb', id)}
+          // known() already ignores a deleted id; this keeps it out of the URL too.
+          onDeleted={(nb) =>
+            update((p) => {
+              const ids = p.getAll('nb').filter((id) => id !== nb.id)
+              p.delete('nb')
+              for (const id of ids) p.append('nb', id)
+            })
+          }
         />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <CategoryBar
