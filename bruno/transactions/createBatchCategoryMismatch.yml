@@ -1,0 +1,41 @@
+info:
+  name: createBatchCategoryMismatch
+  type: http
+  seq: 55
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{batchNotebookId}}/transactions/batch"
+  body:
+    type: json
+    data: |-
+      {
+        "items": [
+          { "type": "expense", "topic": "Lunch", "amount": 8500 },
+          { "type": "income", "topic": "Wrong type", "amount": 100, "category_id": "{{categoryId}}" }
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 400", function () {
+          expect(res.status).to.equal(400);
+        });
+
+        test("points at the item whose category has another type", function () {
+          expect(res.body.errors).to.deep.equal([
+            { index: 1, message: "category type does not match transaction type" },
+          ]);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

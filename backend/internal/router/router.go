@@ -10,14 +10,23 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 )
 
+const (
+	bodyLimit      = 64 * 1024  // bytes, every route but the batch one
+	batchBodyLimit = 512 * 1024 // bytes, POST /notebooks/:id/transactions/batch
+	batchPath      = "/notebooks/:id/transactions/batch"
+)
+
 func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.NotebookHandler, cat *handler.CategoryHandler, tx *handler.TransactionHandler, users appmw.UserChecker, jwtSecret string, corsOrigins []string) *echo.Echo {
 	e := echo.New()
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.Recover())
 	// every endpoint takes small JSON, so a bigger body gets 413 before it's read.
-	// A future file upload route: skip it here (BodyLimitWithConfig + Skipper) and give
-	// that route its own larger BodyLimit, so the rest stay at 64 KB.
-	e.Use(middleware.BodyLimit(64 * 1024))
+	// The batch route is skipped here and gets its own larger limit below, so the rest
+	// stay at 64 KB (a future file upload route would do the same).
+	e.Use(middleware.BodyLimitWithConfig(middleware.BodyLimitConfig{
+		LimitBytes: bodyLimit,
+		Skipper:    func(c *echo.Context) bool { return c.Path() == batchPath },
+	}))
 	// before the JWT groups, so a preflight (OPTIONS, no token) gets 204 instead of 401,
 	// and error responses like 401 still carry the CORS headers the browser needs to read them
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
@@ -55,6 +64,9 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	notebooks.PUT("/:id", nb.Update)
 	notebooks.DELETE("/:id", nb.Delete)
 	notebooks.POST("/:id/transactions", tx.Create)
+	// up to 100 items, each up to ~3.5 KB of JSON, so 512 KB. It runs after the group's
+	// JWT, so only a logged-in user can send a body this big.
+	notebooks.POST("/:id/transactions/batch", tx.CreateBatch, middleware.BodyLimit(batchBodyLimit))
 
 	categories := e.Group("/categories", requireAuth)
 	categories.GET("", cat.List)

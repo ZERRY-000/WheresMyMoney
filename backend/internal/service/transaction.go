@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -16,6 +17,21 @@ var (
 	// ErrCategoryTypeMismatch: the transaction's type differs from its category's type.
 	ErrCategoryTypeMismatch = errors.New("category type does not match transaction type")
 )
+
+// ItemError is a problem with one item of a batch; Index is its position in the input.
+type ItemError struct {
+	Index int
+	Err   error // ErrInvalidCategory or ErrCategoryTypeMismatch
+}
+
+// BatchError lists every item of a batch that failed a check. Nothing was saved.
+type BatchError struct {
+	Items []ItemError
+}
+
+func (e *BatchError) Error() string {
+	return fmt.Sprintf("%d invalid items, first at index %d: %v", len(e.Items), e.Items[0].Index, e.Items[0].Err)
+}
 
 type TransactionService struct {
 	repo       *repository.TransactionRepository
@@ -104,6 +120,45 @@ func (s *TransactionService) Create(ctx context.Context, userID uuid.UUID, noteb
 		return model.Transaction{}, err
 	}
 	return s.repo.Create(ctx, notebookID, model.SourceManual, in)
+}
+
+// CreateBatch creates every input in the notebook, all or nothing. Each category is
+// looked up once, however many items use it. If any item has a category that isn't the
+// user's, or of another type, it returns a *BatchError listing them and saves nothing.
+func (s *TransactionService) CreateBatch(ctx context.Context, userID uuid.UUID, notebookID uuid.UUID, ins []model.TransactionInput) ([]model.Transaction, error) {
+	if _, err := s.notebooks.GetByID(ctx, userID, notebookID); err != nil {
+		return nil, err
+	}
+	types := map[uuid.UUID]string{} // category id -> its type; "" when it isn't the user's
+	for _, in := range ins {
+		if in.CategoryID == nil {
+			continue
+		}
+		if _, seen := types[*in.CategoryID]; seen {
+			continue
+		}
+		c, err := s.categories.GetByID(ctx, userID, *in.CategoryID)
+		if err != nil && !errors.Is(err, repository.ErrCategoryNotFound) {
+			return nil, err
+		}
+		types[*in.CategoryID] = c.Type // zero Category when not found, so ""
+	}
+	var bad []ItemError
+	for i, in := range ins {
+		if in.CategoryID == nil {
+			continue
+		}
+		switch typ := types[*in.CategoryID]; {
+		case typ == "":
+			bad = append(bad, ItemError{Index: i, Err: ErrInvalidCategory})
+		case typ != in.Type:
+			bad = append(bad, ItemError{Index: i, Err: ErrCategoryTypeMismatch})
+		}
+	}
+	if len(bad) > 0 {
+		return nil, &BatchError{Items: bad}
+	}
+	return s.repo.CreateBatch(ctx, notebookID, model.SourceManual, ins)
 }
 func (s *TransactionService) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error) {
 	if err := s.checkCategory(ctx, userID, in); err != nil {

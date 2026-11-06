@@ -1,0 +1,44 @@
+info:
+  name: createBatchInvalidItems
+  type: http
+  seq: 54
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{batchNotebookId}}/transactions/batch"
+  body:
+    type: json
+    data: |-
+      {
+        "items": [
+          { "type": "expense", "topic": "Lunch", "amount": 8500 },
+          { "type": "expense", "topic": "   ", "amount": 100 },
+          { "type": "expense", "topic": "Bus", "amount": 0 }
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 400", function () {
+          expect(res.status).to.equal(400);
+        });
+
+        test("lists every invalid item with its index", function () {
+          expect(res.body.message).to.equal("some items are invalid");
+          expect(res.body.errors).to.deep.equal([
+            { index: 1, message: "topic is required" },
+            { index: 2, message: "amount must be a positive number of satang" },
+          ]);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

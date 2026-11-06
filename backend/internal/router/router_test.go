@@ -1,11 +1,15 @@
 package router
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 
 	"wheresmymoney/internal/handler"
@@ -117,5 +121,51 @@ func TestBodyLimit(t *testing.T) {
 
 	if recorder.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusRequestEntityTooLarge)
+	}
+}
+
+// activeUsers says every user still exists, so a validly signed token passes the JWT check.
+type activeUsers struct{}
+
+func (activeUsers) IsActive(context.Context, uuid.UUID) (bool, error) { return true, nil }
+
+func TestBatchBodyLimit(t *testing.T) {
+	const secret = "test-secret"
+	// a nil service is fine: the one item below is invalid, so the handler answers 400
+	// before calling it
+	server := NewServer(nil, nil, nil, nil, handler.NewTransactionHandler(nil), activeUsers{}, secret, []string{allowedOrigin})
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		Subject:   "0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7d",
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+	}).SignedString([]byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	testCases := []struct {
+		name       string
+		size       int // bytes of padding in the item's topic
+		wantStatus int
+	}{
+		{"over the 64 KB of other routes, under 512 KB", 100 * 1024, http.StatusBadRequest},
+		{"over 512 KB", 600 * 1024, http.StatusRequestEntityTooLarge},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			body := `{"items": [{"type": "x", "topic": "` + strings.Repeat("a", testCase.size) + `", "amount": 1}]}`
+			request := httptest.NewRequest(http.MethodPost, "/notebooks/0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7d/transactions/batch", strings.NewReader(body))
+			request.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+			request.Header.Set(echo.HeaderAuthorization, "Bearer "+token)
+			recorder := httptest.NewRecorder()
+			server.ServeHTTP(recorder, request)
+
+			if recorder.Code != testCase.wantStatus {
+				t.Fatalf("status = %d, want %d (body %.200s)", recorder.Code, testCase.wantStatus, recorder.Body)
+			}
+			// the 400 must come from the handler having read the whole body
+			if testCase.wantStatus == http.StatusBadRequest && !strings.Contains(recorder.Body.String(), "type must be income or expense") {
+				t.Errorf("body = %.200s, want the item's validation error", recorder.Body)
+			}
+		})
 	}
 }

@@ -1,0 +1,34 @@
+info:
+  name: bobBatchInAliceNotebook
+  type: http
+  seq: 28
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{aliceNotebookId}}/transactions/batch"
+  body:
+    type: json
+    data: |-
+      {
+        "items": [
+          { "type": "expense", "topic": "Hacked by bob", "amount": 100 }
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{bobToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("alice's notebook returns 404", function () {
+          expect(res.status).to.equal(404);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

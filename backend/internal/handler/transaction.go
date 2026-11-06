@@ -23,6 +23,7 @@ const (
 	maxDetailLen    = 1000
 	defaultPageSize = 50
 	maxPageSize     = 200
+	maxBatchItems   = 100 // per POST /notebooks/:id/transactions/batch
 )
 
 type TransactionHandler struct {
@@ -42,37 +43,34 @@ type transactionRequest struct {
 	OccurredAt *time.Time `json:"occurred_at"` // RFC 3339; now if omitted
 }
 
-// bindTransaction reads the request body and returns the validated input.
-// PUT uses it too, so an update replaces every field.
-func bindTransaction(c *echo.Context) (model.TransactionInput, error) {
-	var req transactionRequest
-	if err := c.Bind(&req); err != nil {
-		return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
-	}
+// validate checks one transaction body and returns the trimmed input. now is used when
+// occurred_at is missing. The error's message is what the client sees, so the single
+// and the batch endpoints answer with the same words.
+func (req transactionRequest) validate(now time.Time) (model.TransactionInput, error) {
 	if !validType(req.Type) {
-		return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "type must be income or expense")
+		return model.TransactionInput{}, errors.New("type must be income or expense")
 	}
 	topic := strings.TrimSpace(req.Topic)
 	if topic == "" {
-		return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "topic is required")
+		return model.TransactionInput{}, errors.New("topic is required")
 	}
 	if utf8.RuneCountInString(topic) > maxTopicLen {
-		return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "topic must be at most 100 characters")
+		return model.TransactionInput{}, errors.New("topic must be at most 100 characters")
 	}
 	var detail *string
 	if req.Detail != nil {
 		d := strings.TrimSpace(*req.Detail)
 		if utf8.RuneCountInString(d) > maxDetailLen {
-			return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "detail must be at most 1000 characters")
+			return model.TransactionInput{}, errors.New("detail must be at most 1000 characters")
 		}
 		if d != "" { // blank detail is stored as NULL
 			detail = &d
 		}
 	}
 	if req.Amount <= 0 {
-		return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "amount must be a positive number of satang")
+		return model.TransactionInput{}, errors.New("amount must be a positive number of satang")
 	}
-	occurredAt := time.Now()
+	occurredAt := now
 	if req.OccurredAt != nil {
 		occurredAt = *req.OccurredAt
 	}
@@ -84,6 +82,20 @@ func bindTransaction(c *echo.Context) (model.TransactionInput, error) {
 		Amount:     req.Amount,
 		OccurredAt: occurredAt,
 	}, nil
+}
+
+// bindTransaction reads the request body and returns the validated input.
+// PUT uses it too, so an update replaces every field.
+func bindTransaction(c *echo.Context) (model.TransactionInput, error) {
+	var req transactionRequest
+	if err := c.Bind(&req); err != nil {
+		return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	in, err := req.validate(time.Now())
+	if err != nil {
+		return model.TransactionInput{}, echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	return in, nil
 }
 
 func transactionID(c *echo.Context) (uuid.UUID, error) {
@@ -259,6 +271,85 @@ func (h *TransactionHandler) Create(c *echo.Context) error {
 		return transactionErr(err)
 	}
 	return c.JSON(http.StatusCreated, t)
+}
+
+// batchRequest is the body of POST /notebooks/:id/transactions/batch. Each item is the
+// same as the body of POST /notebooks/:id/transactions.
+type batchRequest struct {
+	Items []transactionRequest `json:"items"`
+}
+
+// itemError says what is wrong with one item; Index is its position in items.
+type itemError struct {
+	Index   int    `json:"index"`
+	Message string `json:"message"`
+}
+
+// batchErrorResponse is the 400 body when some items are invalid, so the client can
+// mark each of those rows.
+type batchErrorResponse struct {
+	Message string      `json:"message"`
+	Errors  []itemError `json:"errors"`
+}
+
+func badItems(c *echo.Context, errs []itemError) error {
+	return c.JSON(http.StatusBadRequest, batchErrorResponse{Message: "some items are invalid", Errors: errs})
+}
+
+// CreateBatch is POST /notebooks/:id/transactions/batch: it creates 1 to maxBatchItems
+// transactions in the notebook, all or nothing. If any item is invalid nothing is saved,
+// and the 400 lists every invalid item with its index. Items are checked in two rounds:
+// first the fields (no DB), then, if they all pass, the categories.
+func (h *TransactionHandler) CreateBatch(c *echo.Context) error {
+	nbID, err := notebookID(c)
+	if err != nil {
+		return err
+	}
+	var req batchRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	if len(req.Items) == 0 || len(req.Items) > maxBatchItems {
+		return echo.NewHTTPError(http.StatusBadRequest, "items must have 1 to 100 transactions")
+	}
+
+	now := time.Now() // one time for every item without occurred_at
+	ins := make([]model.TransactionInput, len(req.Items))
+	var errs []itemError
+	for i, item := range req.Items {
+		in, err := item.validate(now)
+		if err != nil {
+			errs = append(errs, itemError{Index: i, Message: err.Error()})
+			continue
+		}
+		ins[i] = in
+	}
+	if len(errs) > 0 {
+		return badItems(c, errs)
+	}
+
+	created, err := h.svc.CreateBatch(c.Request().Context(), middleware.UserID(c), nbID, ins)
+	var batchErr *service.BatchError
+	if errors.As(err, &batchErr) {
+		for _, item := range batchErr.Items {
+			errs = append(errs, itemError{Index: item.Index, Message: errorMessage(transactionErr(item.Err))})
+		}
+		return badItems(c, errs)
+	}
+	if err != nil {
+		return transactionErr(err)
+	}
+	return c.JSON(http.StatusCreated, created)
+}
+
+// errorMessage is the text an error is sent with: the message of an echo.HTTPError,
+// otherwise the error itself.
+func errorMessage(err error) string {
+	var httpErr *echo.HTTPError
+	if errors.As(err, &httpErr) {
+		return httpErr.Message
+	}
+	return err.Error()
 }
 
 func (h *TransactionHandler) Get(c *echo.Context) error {
