@@ -23,7 +23,7 @@ export function LoginPage() {
     try {
       await login({ email: String(form.get('email')), password: String(form.get('password')) })
       queryClient.clear() // drop anything cached for a previous user
-      navigate('/dashboard')
+      navigate('/management') // the first page after login, same as after register
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
       setPending(false)
