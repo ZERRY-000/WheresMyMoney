@@ -1,7 +1,6 @@
-// Data access for the whole app. Right now every function reads src/mock/data.ts; the
-// comment on each one names the real endpoint, so switching to the Go API (through the
-// Vite /api proxy) only changes this file.
-import { categories, notebooks, transactions } from '@/mock/data'
+// Data access for the whole app: every call to the Go API goes through here. Requests use
+// /api, which Vite proxies to the backend (vite.config.ts), so the page and the API share
+// an origin and the httpOnly token cookie that /auth/login sets is sent with every call.
 import type {
   Category,
   CategoryInput,
@@ -11,36 +10,99 @@ import type {
   TransactionInput,
   TransactionPage,
   TransactionSummary,
+  User,
 } from '@/types'
 
-const PAGE_SIZE = 20 // backend default is 50; smaller here so infinite scroll is easy to see
+const BASE = '/api'
 
-function delay<T>(value: T, ms = 250): Promise<T> {
-  return new Promise((resolve) => setTimeout(() => resolve(structuredClone(value)), ms))
+/** One entry of a 400 from the batch route: the item at `index` is invalid. */
+export interface ItemError {
+  index: number
+  message: string
 }
 
-/** GET /notebooks */
+/**
+ * A non-2xx answer. `message` is the backend's own text ("email already taken",
+ * "invalid email or password", ...), so callers can show it as is.
+ */
+export class ApiError extends Error {
+  readonly status: number
+  readonly itemErrors: ItemError[]
+
+  constructor(status: number, message: string, itemErrors: ItemError[] = []) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.itemErrors = itemErrors
+  }
+}
+
+export const isUnauthorized = (err: unknown) => err instanceof ApiError && err.status === 401
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(BASE + path, {
+      method,
+      credentials: 'same-origin',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(0, 'Cannot reach the server')
+  }
+  if (res.status === 204) return undefined as T
+  // Error bodies are { message } (Echo), plus errors[] on the batch route. A proxy error
+  // (API not running) has no JSON, so fall back to the status text.
+  const data: unknown = await res.json().catch(() => null)
+  if (!res.ok) {
+    const { message, errors } = (data ?? {}) as { message?: string; errors?: ItemError[] }
+    throw new ApiError(res.status, message || res.statusText || `HTTP ${res.status}`, errors ?? [])
+  }
+  return data as T
+}
+
+// --- auth ---------------------------------------------------------------------------------
+
+/** POST /auth/register: 201 with the user. 400 on a bad field, 409 "email already taken". */
+export function register(input: { username: string; email: string; password: string }): Promise<User> {
+  return request('POST', '/auth/register', input)
+}
+
+/**
+ * POST /auth/login: sets the token cookie (24 h). 401 "invalid email or password".
+ * Register and login share a limit of 10 per minute per IP; past it, 429.
+ */
+export async function login(input: { email: string; password: string }): Promise<void> {
+  await request('POST', '/auth/login', input) // the body's token is for non-browser clients
+}
+
+/** POST /auth/logout: clears the cookie. Always 204. */
+export function logout(): Promise<void> {
+  return request('POST', '/auth/logout')
+}
+
+/** Query key of getMe; RequireAuth reads it and App.tsx refetches it after any 401. */
+export const ME_KEY = ['me'] as const
+
+/** GET /users/me: the logged-in user, or 401 when there is no valid token. */
+export function getMe(): Promise<User> {
+  return request('GET', '/users/me')
+}
+
+// --- notebooks ----------------------------------------------------------------------------
+
+/** GET /notebooks: the user's active notebooks. */
 export function listNotebooks(): Promise<Notebook[]> {
-  return delay(notebooks.filter((n) => !n.is_delete))
+  return request('GET', '/notebooks')
 }
 
 /**
  * POST /notebooks with { name }: 201 with the new notebook. 400 when the trimmed name is
  * blank or over 100 characters (handler/notebook.go bindName). Names need not be unique.
- * The mock trusts the caller, which trims and caps the name.
  */
 export function createNotebook(name: string): Promise<Notebook> {
-  const stamp = new Date().toISOString()
-  const created: Notebook = {
-    id: crypto.randomUUID(),
-    user_id: notebooks[0]?.user_id ?? '',
-    name: name.trim(),
-    is_delete: false,
-    created_at: stamp,
-    updated_at: stamp,
-  }
-  notebooks.push(created)
-  return delay(created)
+  return request('POST', '/notebooks', { name: name.trim() })
 }
 
 /**
@@ -48,11 +110,7 @@ export function createNotebook(name: string): Promise<Notebook> {
  * rules as createNotebook, 404 when the notebook is missing, deleted or not the user's.
  */
 export function updateNotebook(id: string, name: string): Promise<Notebook> {
-  const nb = notebooks.find((n) => n.id === id && !n.is_delete)
-  if (!nb) return new Promise((_, reject) => setTimeout(() => reject(new Error('notebook not found')), 250))
-  nb.name = name.trim()
-  nb.updated_at = new Date().toISOString()
-  return delay(nb)
+  return request('PUT', `/notebooks/${encodeURIComponent(id)}`, { name: name.trim() })
 }
 
 /**
@@ -61,104 +119,60 @@ export function updateNotebook(id: string, name: string): Promise<Notebook> {
  * notebook's transactions leave every list and summary with it. There is no restore yet.
  */
 export function deleteNotebook(id: string): Promise<void> {
-  const nb = notebooks.find((n) => n.id === id && !n.is_delete)
-  if (!nb) return new Promise((_, reject) => setTimeout(() => reject(new Error('notebook not found')), 250))
-  nb.is_delete = true
-  nb.updated_at = new Date().toISOString()
-  return delay(undefined)
+  return request('DELETE', `/notebooks/${encodeURIComponent(id)}`)
 }
 
-/** GET /categories */
+// --- categories ---------------------------------------------------------------------------
+
+/** GET /categories: the user's active categories, both types. */
 export function listCategories(): Promise<Category[]> {
-  return delay(categories)
+  return request('GET', '/categories')
 }
 
 /**
  * POST /categories with { name, type, color }: 201 with the new category. 400 when the
  * trimmed name is blank or over 100 characters or the colour isn't one of the 12, and 409
- * "category name already taken" when an active category of the same type has that name
- * (unique index on user_id, type, name). The mock checks the name; the form covers the rest.
+ * "category name already taken" when an active category of the same type has that name.
  */
 export function createCategory(input: CategoryInput): Promise<Category> {
-  const name = input.name.trim()
-  if (categories.some((c) => !c.is_delete && c.type === input.type && c.name === name)) {
-    return new Promise((_, reject) => setTimeout(() => reject(new Error('category name already taken')), 250))
-  }
-  const created: Category = {
-    ...input,
-    name,
-    id: crypto.randomUUID(),
-    user_id: categories[0]?.user_id ?? '',
-    is_delete: false,
-    created_at: new Date().toISOString(),
-  }
-  categories.push(created)
-  return delay(created)
+  return request('POST', '/categories', { ...input, name: input.name.trim() })
 }
 
-// The filters shared by both transaction reads. Query string: notebook_id (repeatable),
-// category_id (repeatable, any of them matches; uncategorized rows drop out), from, to.
-function matches(t: Transaction, f: TransactionFilter): boolean {
-  if (t.is_delete) return false
-  // The backend joins notebooks with is_delete = FALSE, so a deleted notebook's rows drop out.
-  if (!notebooks.some((n) => n.id === t.notebook_id && !n.is_delete)) return false
-  if (f.notebookIds?.length && !f.notebookIds.includes(t.notebook_id)) return false
-  if (f.categoryIds?.length && !(t.category_id && f.categoryIds.includes(t.category_id))) return false
-  const at = Date.parse(t.occurred_at)
-  if (f.from && at < Date.parse(f.from)) return false
-  if (f.to && at >= Date.parse(f.to)) return false
-  return true
+// --- transactions -------------------------------------------------------------------------
+
+// The filters shared by the transaction reads. notebook_id and category_id repeat (any of
+// them matches; with category_id set, uncategorized rows drop out); from is inclusive and
+// to exclusive, both RFC 3339. URLSearchParams encodes the "+" of "+07:00" as %2B.
+function filterQuery(f: TransactionFilter): URLSearchParams {
+  const q = new URLSearchParams()
+  for (const id of f.notebookIds ?? []) q.append('notebook_id', id)
+  for (const id of f.categoryIds ?? []) q.append('category_id', id)
+  if (f.from) q.set('from', f.from)
+  if (f.to) q.set('to', f.to)
+  return q
 }
 
 /**
- * GET /transactions?notebook_id=&notebook_id=&category_id=&from=&to=&limit=&cursor=
- * Newest first (occurred_at DESC, id DESC). The real cursor is opaque base64; the mock
- * uses the offset as a string, which is just as opaque to callers.
+ * GET /transactions?notebook_id=&category_id=&from=&to=&cursor=: one page (50 rows, the
+ * backend default), newest first (occurred_at DESC, id DESC). next_cursor is opaque; send
+ * it back for the next page. 404 when a notebook_id isn't one of the user's.
  */
 export function listTransactions(params: TransactionFilter & { cursor?: string | null }): Promise<TransactionPage> {
-  const rows = transactions
-    .filter((t) => matches(t, params))
-    .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at) || b.id.localeCompare(a.id))
-  const start = params.cursor ? Number(params.cursor) : 0
-  const items = rows.slice(start, start + PAGE_SIZE)
-  const next = start + PAGE_SIZE < rows.length ? String(start + PAGE_SIZE) : null
-  return delay({ items, next_cursor: next })
+  const q = filterQuery(params)
+  if (params.cursor) q.set('cursor', params.cursor)
+  return request('GET', `/transactions?${q}`)
 }
 
 /** GET /transactions/summary with the same filters as listTransactions (no paging). */
 export function getTransactionSummary(filter: TransactionFilter): Promise<TransactionSummary> {
-  let income = 0
-  let expense = 0
-  let count = 0
-  for (const t of transactions) {
-    if (!matches(t, filter)) continue
-    if (t.type === 'income') income += t.amount
-    else expense += t.amount
-    count++
-  }
-  return delay({ income, expense, balance: income - expense, count })
+  return request('GET', `/transactions/summary?${filterQuery(filter)}`)
 }
 
 /**
  * POST /notebooks/:id/transactions/batch with { items: [...] } (1 to 100), all or nothing:
  * 201 with the created rows in the same order. If any item is invalid nothing is saved and
- * the 400 body is { message, errors: [{ index, message }] }, one entry per invalid item, so
- * the grid can mark those rows. The mock below always succeeds.
+ * the ApiError's itemErrors lists every invalid item by its index in `items`.
  */
 export function createTransactionsBatch(notebookId: string, items: TransactionInput[]): Promise<Transaction[]> {
-  console.info('[mock] POST /notebooks/%s/transactions/batch', notebookId, { items })
-  const stamp = new Date().toISOString()
-  const created = items.map(
-    (it): Transaction => ({
-      ...it,
-      id: crypto.randomUUID(),
-      notebook_id: notebookId,
-      source: 'manual',
-      is_delete: false,
-      created_at: stamp,
-      updated_at: stamp,
-    }),
-  )
-  transactions.push(...created)
-  return delay(created, 400)
+  return request('POST', `/notebooks/${encodeURIComponent(notebookId)}/transactions/batch`, { items })
 }

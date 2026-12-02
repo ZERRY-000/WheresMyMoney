@@ -1,5 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { NavLink, useNavigate } from 'react-router-dom'
+import { toast } from 'sonner'
 
+import { logout } from '@/api'
 import { cn } from '@/lib/utils'
 
 // Figma: navbar-no-reg (guest) and navbar-reg (member). 50px tall.
@@ -9,6 +12,19 @@ const active = ({ isActive }: { isActive: boolean }) => cn(item, isActive && 'un
 
 export function Navbar({ variant }: { variant: 'guest' | 'member' }) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
+
+  // Clears the cookie, then every cached query so the next user starts empty.
+  async function onLogout() {
+    try {
+      await logout()
+    } catch (err) {
+      toast.error(`Couldn't log out: ${err instanceof Error ? err.message : String(err)}`)
+      return
+    }
+    queryClient.clear()
+    navigate('/login')
+  }
 
   return (
     <header className="flex h-[50px] shrink-0 select-none items-center justify-between bg-ink pl-4 pr-3 sm:pl-[26px] sm:pr-[18px]">
@@ -34,7 +50,7 @@ export function Navbar({ variant }: { variant: 'guest' | 'member' }) {
             <NavLink to="/dashboard" className={active}>
               Dashboard
             </NavLink>
-            <button type="button" className={item} onClick={() => navigate('/')}>
+            <button type="button" className={item} onClick={() => void onLogout()}>
               Logout
             </button>
           </nav>

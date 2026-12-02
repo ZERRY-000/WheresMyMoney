@@ -1,8 +1,16 @@
-// Shapes of the Go API's JSON (backend/internal/model). Keep field names identical so
-// src/api can switch from mock data to fetch() without touching any component.
+// Shapes of the Go API's JSON (backend/internal/model). Keep field names identical:
+// src/api returns the parsed JSON as these types without mapping it.
 import type { CategoryColor } from '@/lib/colors'
 
 export type TxType = 'income' | 'expense'
+
+// GET /users/me, POST /auth/register (model.User; the password hash is never sent).
+export interface User {
+  id: string
+  username: string
+  email: string
+  is_delete: boolean
+}
 
 export interface Notebook {
   id: string
