@@ -357,7 +357,7 @@ func NewCategoryHandler(svc *service.CategoryService) *CategoryHandler {
   </ol>
 
   <h2 id="Delete"><code>(h *CategoryHandler) Delete(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p><code>DELETE /categories/:id</code> soft delete category</p>
+  <p><code>DELETE /categories/:id</code> soft delete category ส่วน transaction ที่ใช้อยู่ยังอยู่ แต่ <code>category_id</code> เป็น <code>null</code> (ดู <a href="../repository/category.html#Delete"><code>CategoryRepository.Delete</code></a>)</p>
   <div class="code">
 <div>func (h *CategoryHandler) Delete(c *echo.Context) error {</div>
 <div class="s1">	id, err := categoryID(c)</div>

@@ -91,17 +91,28 @@ func (r *CategoryRepository) Update(ctx context.Context, userID uuid.UUID, id uu
 	))
 }
 
-// Delete soft-deletes a category by setting is_delete = TRUE. Transactions that
-// point to it keep their category_id.
+// Delete soft-deletes a category (is_delete = TRUE) and, in the same DB transaction,
+// clears it from the user's active transactions (category_id = NULL), so they become
+// uncategorized instead of pointing at a category the app no longer lists. Both happen or
+// neither does.
 func (r *CategoryRepository) Delete(ctx context.Context, userID uuid.UUID, id uuid.UUID) error {
-	tag, err := r.db.Exec(ctx,
-		`UPDATE categories SET is_delete = TRUE WHERE id = $1 AND user_id = $2 AND is_delete = FALSE`, id, userID,
-	)
-	if err != nil {
+	return pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx,
+			`UPDATE categories SET is_delete = TRUE WHERE id = $1 AND user_id = $2 AND is_delete = FALSE`, id, userID,
+		)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 { // no such category for this user, or already deleted
+			return ErrCategoryNotFound // BeginFunc rolls back
+		}
+		// ownership through notebooks, like every transaction query
+		_, err = tx.Exec(ctx,
+			`UPDATE transactions t SET category_id = NULL, updated_at = now()
+			FROM notebooks n
+			WHERE t.notebook_id = n.id AND n.user_id = $2 AND t.category_id = $1 AND t.is_delete = FALSE`,
+			id, userID,
+		)
 		return err
-	}
-	if tag.RowsAffected() == 0 { // no such category for this user, or already deleted
-		return ErrCategoryNotFound
-	}
-	return nil
+	})
 }

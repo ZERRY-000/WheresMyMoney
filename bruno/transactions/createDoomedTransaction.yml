@@ -1,0 +1,43 @@
+info:
+  name: createDoomedTransaction
+  type: http
+  seq: 65
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{txNotebookId}}/transactions"
+  body:
+    type: json
+    data: |-
+      {
+        "type": "expense",
+        "topic": "Uses a category about to be deleted",
+        "amount": 500,
+        "category_id": "{{doomedCategoryId}}",
+        "occurred_at": "2026-10-22T09:00:00+07:00"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 201 && res.body.id) {
+          bru.setVar("doomedTransactionId", res.body.id);
+          bru.setVar("doomedTransactionUpdatedAt", res.body.updated_at);
+        }
+    - type: tests
+      code: |-
+        test("created with the category", function () {
+          expect(res.status).to.equal(201);
+          expect(res.body.category_id).to.equal(bru.getVar("doomedCategoryId"));
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -25,7 +25,7 @@
       <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, name, color string) (model.Category, error)</code></a>
         <span class="desc">แก้ชื่อและสี type เปลี่ยนไม่ได้</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
-        <span class="desc">soft delete (<code>is_delete = TRUE</code>) transaction ที่ผูกอยู่ยังเก็บ <code>category_id</code> ไว้</span></li>
+        <span class="desc">soft delete (<code>is_delete = TRUE</code>) transaction ที่ใช้อยู่กลายเป็นไม่มี category</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
         <span class="desc">service ที่เรียก repository และการสร้างใน <code>main.go</code></span></li>
     </ul>
@@ -120,19 +120,21 @@
   {{pre:backend/internal/repository/category.go:85-92}}
 
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>soft delete: ตั้ง <code>is_delete = TRUE</code> ไม่ลบแถวจริง ชื่อเดิมจึงสร้างใหม่ได้ (unique index เป็น partial เฉพาะแถวที่ยังไม่ถูกลบ)</p>
-  {{code:backend/internal/repository/category.go:94-107:s1=97-102,s2=103-105,s3=106-106}}
+  <p>soft delete: ตั้ง <code>is_delete = TRUE</code> ไม่ลบแถวจริง และใน<b> DB transaction เดียวกัน</b>ล้าง category ออกจาก transaction ของ user ที่ยังไม่ถูกลบ (<code>category_id = NULL</code>) รายการพวกนั้นจึงยังอยู่ในทุก list และยอดรวม แค่กลายเป็นไม่มี category ทั้งสองอย่างเกิดพร้อมกันหรือไม่เกิดเลย ชื่อเดิมสร้างใหม่ได้ (unique index เป็น partial เฉพาะแถวที่ยังไม่ถูกลบ)</p>
+  {{code:backend/internal/repository/category.go:94-118:s1=99-105,s2=106-108,s3=109-116,s4=117-117}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span><code>UPDATE ... SET is_delete = TRUE</code> เฉพาะแถวของ user ที่ยังไม่ถูกลบ</span></li>
-    <li class="s2"><span class="badge">2</span><span>ไม่มีแถวถูกแก้ (ไม่มี, ของคนอื่น หรือลบไปแล้ว) → <code>ErrCategoryNotFound</code></span></li>
-    <li class="s3"><span class="badge">3</span><span>สำเร็จ คืน <code>nil</code></span></li>
+    <li class="s1"><span class="badge">1</span><span>เปิด DB transaction ด้วย <code>pgx.BeginFunc</code> แล้ว <code>UPDATE ... SET is_delete = TRUE</code> เฉพาะแถวของ user ที่ยังไม่ถูกลบ</span></li>
+    <li class="s2"><span class="badge">2</span><span>ไม่มีแถวถูกแก้ (ไม่มี, ของคนอื่น หรือลบไปแล้ว) → <code>ErrCategoryNotFound</code> คืน error แล้วจะ rollback</span></li>
+    <li class="s3"><span class="badge">3</span><span><code>UPDATE transactions ... SET category_id = NULL, updated_at = now()</code> กับ transaction ของ user ที่ใช้ category นี้และยังไม่ถูกลบ เช็คเจ้าของผ่าน <code>notebooks</code> เหมือนทุก query ของ transaction</span></li>
+    <li class="s4"><span class="badge">4</span><span>ไม่มี error → <code>BeginFunc</code> commit ทั้งสอง update</span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>tx</code></td><td>DB transaction ทั้งสองคำสั่งรันบนตัวนี้ ไม่ใช่ <code>r.db</code></td></tr>
     <tr><td><code>tag</code></td><td>ผลของ <code>Exec</code> ใช้ <code>RowsAffected()</code> ดูว่าแก้ไปกี่แถว</td></tr>
   </table></div>
-  <div class="note">transaction ที่ผูกกับ category นี้ยังเก็บ <code>category_id</code> เดิม แต่จะสร้างหรือแก้ transaction ให้ชี้ไป category ที่ถูกลบแล้วไม่ได้ (<code>GetByID</code> หาไม่เจอ)</div>
+  <div class="note">กู้คืนไม่ได้: transaction เสียการผูกกับ category ถาวร ข้อมูลอื่นยังอยู่ครบ ใส่ category ใหม่ทีหลังได้ (<code>PUT /transactions/:id</code>) ส่วน transaction ที่ถูกลบไปแล้วยังเก็บ <code>category_id</code> เดิม</div>
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>service ส่งต่อให้ repository (<code>service/category.go</code>)</h3>

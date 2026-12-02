@@ -1,0 +1,32 @@
+info:
+  name: getTransactionAfterCategoryDelete
+  type: http
+  seq: 67
+
+http:
+  method: GET
+  url: "{{URL}}/transactions/{{doomedTransactionId}}"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("the transaction stays, now uncategorized", function () {
+          expect(res.status).to.equal(200);
+          expect(res.body.category_id).to.equal(null);
+          expect(res.body.amount).to.equal(500);
+        });
+
+        test("updated_at moved forward", function () {
+          expect(Date.parse(res.body.updated_at)).to.be.above(Date.parse(bru.getVar("doomedTransactionUpdatedAt")));
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

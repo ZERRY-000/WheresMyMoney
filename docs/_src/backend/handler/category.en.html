@@ -161,7 +161,7 @@
   </ol>
 
   <h2 id="Delete"><code>(h *CategoryHandler) Delete(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p><code>DELETE /categories/:id</code> soft-deletes the category.</p>
+  <p><code>DELETE /categories/:id</code> soft-deletes the category; its transactions stay, with <code>category_id</code> set to <code>null</code> (see <a href="../repository/category.en.html#Delete"><code>CategoryRepository.Delete</code></a>).</p>
   {{code:backend/internal/handler/category.go:136-145:s1=137-140,s2=141-143,s3=144-144}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
