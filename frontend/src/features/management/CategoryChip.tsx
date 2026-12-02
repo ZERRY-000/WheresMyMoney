@@ -57,25 +57,51 @@ export function CategoryChip({
 
 /**
  * Read-only chip: small inside grid cells, full size as the create popup's preview and in
- * the category bar's edit mode, where `onDelete` adds an × after the dot.
+ * the category bar's edit mode, where `onClick` makes the name and dot a button (rename)
+ * and `onDelete` adds an × after the dot: two sibling buttons, as one can't hold the other.
  */
 export function CategoryTag({
   category,
   size = 'sm',
   className,
+  onClick,
   onDelete,
 }: {
   category: ChipCategory
   size?: 'md' | 'sm'
   className?: string
+  onClick?: () => void
   onDelete?: () => void
 }) {
   return (
     <span
       style={{ backgroundColor: CATEGORY_COLORS[category.color].highlight }}
-      className={cn(chipClass(size), onDelete && 'pr-1', className)}
+      className={cn(
+        chipClass(size),
+        onDelete && 'pr-1',
+        // the button takes over the left padding, so the whole chip up to the × is clickable
+        onClick && 'pl-0 transition-shadow hover:shadow-[0_0_0_2px_rgba(0,0,0,0.15)]',
+        className,
+      )}
     >
-      <ChipContent category={category} size={size} />
+      {onClick ? (
+        <button
+          type="button"
+          aria-label={`Edit ${category.name}`}
+          title={`Edit ${category.name}`}
+          // keep focus where it was, like the ×
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onClick}
+          className={cn(
+            'inline-flex h-full min-w-0 cursor-pointer items-center justify-between rounded-l-full focus-visible:outline-2 focus-visible:outline-black',
+            size === 'md' ? 'gap-6 pl-3' : 'gap-2 pl-2.5',
+          )}
+        >
+          <ChipContent category={category} size={size} />
+        </button>
+      ) : (
+        <ChipContent category={category} size={size} />
+      )}
       {onDelete && (
         <button
           type="button"
