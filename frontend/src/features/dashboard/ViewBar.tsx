@@ -1,10 +1,10 @@
 import { cn } from '@/lib/utils'
 
-export type DashboardView = 'notebook' | 'linegraph'
+export type DashboardView = 'notebook' | 'graph'
 
 const VIEWS: [DashboardView, string][] = [
   ['notebook', 'Notebook'],
-  ['linegraph', 'Linegraph'],
+  ['graph', 'Graph'],
 ]
 
 // Figma: Frame 5 (10:650), the fixed bar at the bottom of the Dashboard. The picked view

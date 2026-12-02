@@ -42,20 +42,17 @@ export function Navbar({ variant }: { variant: 'guest' | 'member' }) {
           </NavLink>
         </nav>
       ) : (
-        <div className="ml-auto flex h-full items-center gap-2 sm:gap-4">
-          <nav className="flex h-full">
-            <NavLink to="/management" className={active}>
-              Management
-            </NavLink>
-            <NavLink to="/dashboard" className={active}>
-              Dashboard
-            </NavLink>
-            <button type="button" className={item} onClick={() => void onLogout()}>
-              Logout
-            </button>
-          </nav>
-          <div aria-label="Profile" className="size-[34px] shrink-0 bg-[#d9d9d9] sm:size-[42px]" />
-        </div>
+        <nav className="ml-auto flex h-full">
+          <NavLink to="/management" className={active}>
+            Management
+          </NavLink>
+          <NavLink to="/dashboard" className={active}>
+            Dashboard
+          </NavLink>
+          <button type="button" className={item} onClick={() => void onLogout()}>
+            Logout
+          </button>
+        </nav>
       )}
     </header>
   )

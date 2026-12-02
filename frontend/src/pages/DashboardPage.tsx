@@ -30,7 +30,7 @@ export function DashboardPage() {
   const to = params.get('to')
   const today = todayKey()
   const range: DayRange = isDayKey(from) && isDayKey(to) ? sortRange(from, to) : { from: today, to: today }
-  const view: DashboardView = params.get('view') === 'linegraph' ? 'linegraph' : 'notebook'
+  const view: DashboardView = params.get('view') === 'graph' ? 'graph' : 'notebook'
 
   function update(change: (p: URLSearchParams) => void) {
     setParams(
@@ -59,7 +59,7 @@ export function DashboardPage() {
   }
 
   let body: ReactNode
-  if (view === 'linegraph') body = <Placeholder>Line graph · not drafted yet</Placeholder>
+  if (view === 'graph') body = <Placeholder>Graph · not drafted yet</Placeholder>
   else if (notebookIds.length === 0)
     body = <Placeholder>{notebooks.isPending ? 'Loading…' : 'Pick one or more notebooks on the left.'}</Placeholder>
   else body = <NotebookTable filter={filter} notebooks={notebooks.data ?? []} categories={categories.data ?? []} />
