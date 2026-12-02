@@ -178,6 +178,21 @@ export function getTransactionSummary(filter: TransactionFilter): Promise<Transa
 }
 
 /**
+ * PUT /transactions/:id with every field (same body and checks as create): 200 with the
+ * saved row. 400 on a bad field or a category that isn't the user's or is of the other
+ * type, 404 when the transaction is missing, deleted or not the user's. It stays in its
+ * notebook.
+ */
+export function updateTransaction(id: string, input: TransactionInput): Promise<Transaction> {
+  return request('PUT', `/transactions/${encodeURIComponent(id)}`, input)
+}
+
+/** DELETE /transactions/:id: 204, 404 when missing or not the user's. A soft delete, no restore yet. */
+export function deleteTransaction(id: string): Promise<void> {
+  return request('DELETE', `/transactions/${encodeURIComponent(id)}`)
+}
+
+/**
  * POST /notebooks/:id/transactions/batch with { items: [...] } (1 to 100), all or nothing:
  * 201 with the created rows in the same order. If any item is invalid nothing is saved and
  * the ApiError's itemErrors lists every invalid item by its index in `items`.

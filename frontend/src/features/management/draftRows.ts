@@ -1,8 +1,8 @@
 // State of the unsaved rows in the Management grid, kept per notebook so switching
 // notebooks doesn't throw away what was typed.
-import { todayKey } from '@/lib/date'
-import { parseBaht } from '@/lib/money'
-import type { Category, TransactionInput, TxType } from '@/types'
+import { toDayKey, todayKey } from '@/lib/date'
+import { formatSatang, parseBaht } from '@/lib/money'
+import type { Category, Transaction, TransactionInput, TxType } from '@/types'
 
 export const FIELDS = ['date', 'type', 'category', 'topic', 'detail', 'amount'] as const
 export type Field = (typeof FIELDS)[number]
@@ -102,6 +102,60 @@ export function rowIssues(r: DraftRow, categoriesById: Map<string, Category>): P
     else if (r.type && c.type !== r.type) issues.category = `"${c.name}" is an ${c.type} category`
   }
   return issues
+}
+
+/**
+ * A saved row being edited in the grid: the transaction as loaded, and the same editable
+ * shape a draft row has (so the cells and rowIssues are shared). Not part of DraftState.
+ */
+export interface EditState {
+  tx: Transaction
+  row: DraftRow
+}
+
+export const editKey = (txId: string) => `edit:${txId}`
+
+/** The editable copy of a saved transaction. Every field counts as touched, so a problem shows at once. */
+export function fromTransaction(t: Transaction): EditState {
+  return {
+    tx: t,
+    row: {
+      key: editKey(t.id),
+      date: toDayKey(new Date(t.occurred_at)),
+      type: t.type,
+      categoryId: t.category_id,
+      topic: t.topic,
+      detail: t.detail ?? '',
+      amount: formatSatang(t.amount),
+      touched: Object.fromEntries(FIELDS.map((f) => [f, true])),
+    },
+  }
+}
+
+/**
+ * The PUT body for an edited row. Unlike toInput, it keeps the original time of day: the
+ * same date sends occurred_at back unchanged, a new date keeps the hour and minute.
+ */
+export function toUpdateInput(e: EditState): TransactionInput {
+  const input = toInput(e.row)
+  const at = new Date(e.tx.occurred_at)
+  input.occurred_at =
+    e.row.date === toDayKey(at) ? e.tx.occurred_at : new Date(`${e.row.date}T${at.toTimeString().slice(0, 8)}`).toISOString()
+  return input
+}
+
+/** True when the edited row would send exactly what is saved. */
+export function isUnchanged(e: EditState): boolean {
+  const i = toUpdateInput(e)
+  const t = e.tx
+  return (
+    i.type === t.type &&
+    i.category_id === t.category_id &&
+    i.topic === t.topic &&
+    i.detail === t.detail &&
+    i.amount === t.amount &&
+    i.occurred_at === t.occurred_at
+  )
 }
 
 /** Turns a ready row into the request body. Call only when rowIssues(r) is empty. */
