@@ -1,3 +1,4 @@
+import { X } from 'lucide-react'
 import type { ButtonHTMLAttributes } from 'react'
 
 import { CATEGORY_COLORS } from '@/lib/colors'
@@ -54,19 +55,40 @@ export function CategoryChip({
   )
 }
 
-/** Read-only chip: small inside grid cells, full size as the create popup's preview. */
+/**
+ * Read-only chip: small inside grid cells, full size as the create popup's preview and in
+ * the category bar's edit mode, where `onDelete` adds an × after the dot.
+ */
 export function CategoryTag({
   category,
   size = 'sm',
   className,
+  onDelete,
 }: {
   category: ChipCategory
   size?: 'md' | 'sm'
   className?: string
+  onDelete?: () => void
 }) {
   return (
-    <span style={{ backgroundColor: CATEGORY_COLORS[category.color].highlight }} className={cn(chipClass(size), className)}>
+    <span
+      style={{ backgroundColor: CATEGORY_COLORS[category.color].highlight }}
+      className={cn(chipClass(size), onDelete && 'pr-1', className)}
+    >
       <ChipContent category={category} size={size} />
+      {onDelete && (
+        <button
+          type="button"
+          aria-label={`Delete ${category.name}`}
+          title={`Delete ${category.name}`}
+          // keep focus where it was (the grid cell), like a chip click
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onDelete}
+          className="-ml-4 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-neutral-600 transition-colors hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-black"
+        >
+          <X className="size-3.5" />
+        </button>
+      )}
     </span>
   )
 }

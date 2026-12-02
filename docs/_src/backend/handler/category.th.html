@@ -161,7 +161,7 @@
   </ol>
 
   <h2 id="Delete"><code>(h *CategoryHandler) Delete(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p><code>DELETE /categories/:id</code> soft delete category</p>
+  <p><code>DELETE /categories/:id</code> soft delete category ส่วน transaction ที่ใช้อยู่ยังอยู่ แต่ <code>category_id</code> เป็น <code>null</code> (ดู <a href="../repository/category.html#Delete"><code>CategoryRepository.Delete</code></a>)</p>
   {{code:backend/internal/handler/category.go:136-145:s1=137-140,s2=141-143,s3=144-144}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">

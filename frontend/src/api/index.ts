@@ -138,6 +138,15 @@ export function createCategory(input: CategoryInput): Promise<Category> {
   return request('POST', '/categories', { ...input, name: input.name.trim() })
 }
 
+/**
+ * DELETE /categories/:id: 204. 404 when it's missing, already deleted or not the user's.
+ * A soft delete; in the same DB transaction its transactions get category_id = null, so
+ * they stay in every list and total as uncategorized rows. There is no restore yet.
+ */
+export function deleteCategory(id: string): Promise<void> {
+  return request('DELETE', `/categories/${encodeURIComponent(id)}`)
+}
+
 // --- transactions -------------------------------------------------------------------------
 
 // The filters shared by the transaction reads. notebook_id and category_id repeat (any of
