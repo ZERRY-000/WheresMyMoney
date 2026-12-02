@@ -1,9 +1,9 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, CircleAlert, CircleDashed, Loader2, Plus, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, type Dispatch, type KeyboardEvent, type ReactNode } from 'react'
+import { Check, CircleAlert, CircleDashed, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
-import { ApiError, createTransactionsBatch, listTransactions } from '@/api'
+import { ApiError, createTransactionsBatch, deleteTransaction, listTransactions, updateTransaction } from '@/api'
 import { Button } from '@/components/ui/button'
 import { useLoadMore } from '@/hooks/useLoadMore'
 import { dateFmt, timeFmt } from '@/lib/date'
@@ -12,13 +12,26 @@ import { cn } from '@/lib/utils'
 import type { Category, Transaction } from '@/types'
 
 import { CategoryTag } from './CategoryChip'
-import { isBlank, rowIssues, toInput, type DraftAction, type DraftRow, type Field } from './draftRows'
+import {
+  fromTransaction,
+  isBlank,
+  isUnchanged,
+  rowIssues,
+  toInput,
+  toUpdateInput,
+  type DraftAction,
+  type DraftRow,
+  type EditState,
+  type Field,
+} from './draftRows'
 
 export type FocusRequest = { key: string | 'last'; field: Field } | null
 
-const COLS = 8 // status, date, type, category, topic, detail, amount, remove
+const COLS = 8 // status, date, type, category, topic, detail, amount, actions
 
-// Excel-like grid: unsaved rows on top (editable), saved rows below (read-only, newest first).
+// Excel-like grid: unsaved rows on top (editable), saved rows below (newest first). A saved
+// row opens for editing with its pencil (or a double-click): it turns into the same cells
+// as a draft, and saves on its own with ✓ (or Enter); ✕ (or Esc) cancels.
 export function TransactionGrid({
   notebookId,
   rows,
@@ -28,6 +41,8 @@ export function TransactionGrid({
   onActiveChange,
   focusRequest,
   onFocusRequest,
+  edit,
+  onEditChange,
 }: {
   notebookId: string
   rows: DraftRow[]
@@ -37,6 +52,9 @@ export function TransactionGrid({
   onActiveChange: (key: string) => void
   focusRequest: FocusRequest
   onFocusRequest: (req: FocusRequest) => void
+  /** The saved row being edited, if any. Kept by the page so a category chip can fill it. */
+  edit: EditState | null
+  onEditChange: (e: EditState | null) => void
 }) {
   const queryClient = useQueryClient()
   const tableRef = useRef<HTMLTableElement>(null)
@@ -86,6 +104,70 @@ export function TransactionGrid({
       toast.error(`Save failed: ${err instanceof Error ? err.message : String(err)}`)
     },
   })
+
+  // --- the saved row being edited ---------------------------------------------------------
+  const editIssues = edit ? rowIssues(edit.row, byId) : {}
+  const editReady = !!edit && Object.keys(editIssues).length === 0 && !edit.row.serverError
+  const editUnchanged = !!edit && editReady && isUnchanged(edit)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  function startEdit(t: Transaction) {
+    setConfirmDelete(false)
+    const e = fromTransaction(t)
+    onEditChange(e)
+    onFocusRequest({ key: e.row.key, field: 'topic' })
+  }
+  function stopEdit() {
+    setConfirmDelete(false)
+    onEditChange(null)
+  }
+  const afterChange = () => {
+    void queryClient.invalidateQueries({ queryKey: ['transactions', notebookId] })
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+  }
+
+  const update = useMutation({
+    mutationFn: (e: EditState) => updateTransaction(e.tx.id, toUpdateInput(e)),
+    onSuccess: () => {
+      stopEdit()
+      afterChange()
+      toast.success('Saved changes')
+    },
+    // keep the row open, marked with the backend's reason (cleared by the next edit)
+    onError: (err) => {
+      const message = err instanceof Error ? err.message : String(err)
+      if (edit) onEditChange({ ...edit, row: { ...edit.row, serverError: message } })
+      toast.error(`Couldn't save: ${message}`)
+    },
+  })
+  const remove = useMutation({
+    mutationFn: (id: string) => deleteTransaction(id),
+    onSuccess: () => {
+      stopEdit()
+      afterChange()
+      toast.success('Deleted row')
+    },
+    onError: (err) => toast.error(`Couldn't delete: ${err instanceof Error ? err.message : String(err)}`),
+  })
+  const busy = update.isPending || remove.isPending
+
+  function saveEdit() {
+    if (!edit || busy) return
+    if (editUnchanged) return stopEdit()
+    if (editReady) update.mutate(edit)
+  }
+
+  // Enter saves the edited row, Esc cancels it.
+  function onSavedKeyDown(e: KeyboardEvent<HTMLTableSectionElement>) {
+    if (!edit || (e.target as HTMLElement).dataset.key !== edit.row.key) return
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      saveEdit()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      stopEdit()
+    }
+  }
 
   function onSave() {
     // Show what's missing on the rows that won't be sent.
@@ -171,7 +253,7 @@ export function TransactionGrid({
             <col />
             <col />
             <col className="w-[140px]" />
-            <col className="w-9" />
+            <col className="w-[84px]" />
           </colgroup>
           <thead className="sticky top-0 z-10 select-none bg-neutral-100">
             <tr>
@@ -216,15 +298,56 @@ export function TransactionGrid({
           </tbody>
 
           {/* saved rows */}
-          <tbody>
+          <tbody
+            onKeyDown={onSavedKeyDown}
+            onFocus={(e) => {
+              const key = (e.target as HTMLElement).dataset.key
+              if (key) onActiveChange(key)
+            }}
+          >
             <tr>
               <td colSpan={COLS} className="select-none border-y border-neutral-300 bg-neutral-50 px-3 py-1.5 text-xs text-neutral-500">
                 Saved · newest first
               </td>
             </tr>
-            {savedRows.map((t) => (
-              <SavedRowView key={t.id} tx={t} category={t.category_id ? byId.get(t.category_id) : undefined} />
-            ))}
+            {savedRows.map((t) =>
+              edit?.tx.id === t.id ? (
+                <DraftRowView
+                  key={t.id}
+                  row={edit.row}
+                  index={-1}
+                  active={edit.row.key === activeKey}
+                  ready={editReady && !editUnchanged}
+                  blank={false}
+                  issues={editIssues}
+                  categories={categories}
+                  byId={byId}
+                  onChange={(patch) => onEditChange({ ...edit, row: { ...edit.row, ...patch, serverError: undefined } })}
+                  onTouch={() => {}}
+                  onRemove={stopEdit}
+                  actions={
+                    <EditActions
+                      canSave={editReady && !editUnchanged}
+                      busy={busy}
+                      confirmDelete={confirmDelete}
+                      onSave={saveEdit}
+                      onCancel={stopEdit}
+                      onAskDelete={() => setConfirmDelete(true)}
+                      onKeep={() => setConfirmDelete(false)}
+                      onDelete={() => remove.mutate(edit.tx.id)}
+                    />
+                  }
+                />
+              ) : (
+                <SavedRowView
+                  key={t.id}
+                  tx={t}
+                  category={t.category_id ? byId.get(t.category_id) : undefined}
+                  // one row at a time: the others can't open until this one is saved or cancelled
+                  onEdit={edit ? undefined : () => startEdit(t)}
+                />
+              ),
+            )}
             {saved.isPending && <MessageRow>Loading…</MessageRow>}
             {saved.isError && <MessageRow>Could not load transactions.</MessageRow>}
             {saved.isSuccess && savedRows.length === 0 && <MessageRow>No transactions in this notebook yet.</MessageRow>}
@@ -268,6 +391,7 @@ function DraftRowView({
   onChange,
   onTouch,
   onRemove,
+  actions,
 }: {
   row: DraftRow
   index: number
@@ -280,6 +404,8 @@ function DraftRowView({
   onChange: (patch: Partial<DraftRow>) => void
   onTouch: (field: Field) => void
   onRemove: () => void
+  /** Replaces the remove button (the edited saved row puts save / cancel / delete there). */
+  actions?: ReactNode
 }) {
   // Problems show only on cells the user has left, except a category/type clash, which
   // the user just caused and should see straight away. A row with nothing typed shows none:
@@ -295,23 +421,35 @@ function DraftRowView({
   const category = row.categoryId ? byId.get(row.categoryId) : undefined
   const options = categories.filter((c) => !row.type || c.type === row.type || c.id === row.categoryId)
   const missing = Object.values(issues)
+  const editing = index < 0 // the saved row being edited (it has no draft row number)
 
   return (
     <tr
       className={cn(
         'group',
-        row.serverError ? 'bg-red-50' : ready ? 'bg-mint/60' : 'bg-white',
-        active && 'outline-2 -outline-offset-2 outline-lime-text',
+        row.serverError ? 'bg-red-50' : ready ? 'bg-mint/60' : editing ? 'bg-neutral-50' : 'bg-white',
+        (active || editing) && 'outline-2 -outline-offset-2 outline-lime-text',
       )}
     >
       <td
         className="select-none border border-neutral-200 text-center"
-        title={row.serverError ?? (ready ? 'Ready to save' : blank ? `Row ${index + 1}` : missing.join('\n'))}
+        title={
+          row.serverError ??
+          (ready
+            ? 'Ready to save'
+            : editing
+              ? ['Editing a saved row', ...missing].join('\n')
+              : blank
+                ? `Row ${index + 1}`
+                : missing.join('\n'))
+        }
       >
         {row.serverError ? (
           <CircleAlert className="mx-auto size-4 text-red-500" aria-label={`Rejected: ${row.serverError}`} />
         ) : ready ? (
           <Check className="mx-auto size-4 text-lime-text" aria-label="Ready" />
+        ) : editing ? (
+          <Pencil className="mx-auto size-4 text-neutral-500" aria-label="Editing" />
         ) : blank ? (
           <span className="text-xs text-neutral-300">{index + 1}</span>
         ) : (
@@ -392,25 +530,27 @@ function DraftRowView({
       </td>
 
       <td className="border border-neutral-200 p-0 text-center">
-        <button
-          type="button"
-          tabIndex={-1}
-          onClick={onRemove}
-          aria-label={`Remove row ${index + 1}`}
-          className="inline-flex size-9 items-center justify-center text-neutral-300 hover:text-red-500"
-        >
-          <X className="size-4" />
-        </button>
+        {actions ?? (
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={onRemove}
+            aria-label={`Remove row ${index + 1}`}
+            className="inline-flex size-9 items-center justify-center text-neutral-300 hover:text-red-500"
+          >
+            <X className="size-4" />
+          </button>
+        )}
       </td>
     </tr>
   )
 }
 
-function SavedRowView({ tx, category }: { tx: Transaction; category?: Category }) {
+function SavedRowView({ tx, category, onEdit }: { tx: Transaction; category?: Category; onEdit?: () => void }) {
   const at = new Date(tx.occurred_at)
   const td = 'h-9 border border-neutral-200 px-2'
   return (
-    <tr className="text-neutral-700 hover:bg-neutral-50">
+    <tr className="group text-neutral-700 hover:bg-neutral-50" onDoubleClick={onEdit}>
       <td className={td} />
       <td className={cn(td, 'whitespace-nowrap')}>
         {dateFmt.format(at)} <span className="text-xs text-neutral-400">{timeFmt.format(at)}</span>
@@ -423,7 +563,83 @@ function SavedRowView({ tx, category }: { tx: Transaction; category?: Category }
         {tx.type === 'income' ? '+' : '−'}
         {formatSatang(tx.amount)}
       </td>
-      <td className={td} />
+      <td className={cn(td, 'p-0 text-center')}>
+        {onEdit && (
+          <button
+            type="button"
+            onClick={onEdit}
+            aria-label={`Edit "${tx.topic}"`}
+            title="Edit (or double-click the row)"
+            className="inline-flex size-9 items-center justify-center text-neutral-300 opacity-0 transition-opacity hover:text-black focus-visible:opacity-100 group-hover:opacity-100"
+          >
+            <Pencil className="size-4" />
+          </button>
+        )}
+      </td>
     </tr>
+  )
+}
+
+const iconBtn =
+  'inline-flex size-7 items-center justify-center rounded-sm transition-colors focus-visible:outline-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-30'
+
+/** Last cell of the saved row being edited: save, cancel, and delete (asks once first). */
+function EditActions({
+  canSave,
+  busy,
+  confirmDelete,
+  onSave,
+  onCancel,
+  onAskDelete,
+  onKeep,
+  onDelete,
+}: {
+  canSave: boolean
+  busy: boolean
+  confirmDelete: boolean
+  onSave: () => void
+  onCancel: () => void
+  onAskDelete: () => void
+  onKeep: () => void
+  onDelete: () => void
+}) {
+  if (confirmDelete) {
+    return (
+      <div className="flex items-center justify-center gap-0.5 px-1" role="group" aria-label="Delete this row?">
+        <button
+          type="button"
+          autoFocus
+          onClick={onDelete}
+          disabled={busy}
+          title="Delete this row"
+          className="h-7 rounded-sm bg-red-600 px-2 text-xs text-white hover:bg-red-700 disabled:opacity-50"
+        >
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : 'Delete?'}
+        </button>
+        <button type="button" onClick={onKeep} aria-label="Keep the row" title="Keep" className={cn(iconBtn, 'text-neutral-500 hover:text-black')}>
+          <X className="size-4" />
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="flex items-center justify-center gap-0.5">
+      <button
+        type="button"
+        onClick={onSave}
+        disabled={!canSave || busy}
+        aria-label="Save changes"
+        title="Save (Enter)"
+        className={cn(iconBtn, 'text-lime-text hover:bg-mint')}
+      >
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+      </button>
+      <button type="button" onClick={onCancel} aria-label="Cancel editing" title="Cancel (Esc)" className={cn(iconBtn, 'text-neutral-500 hover:text-black')}>
+        <X className="size-4" />
+      </button>
+      <button type="button" onClick={onAskDelete} disabled={busy} aria-label="Delete row" title="Delete row" className={cn(iconBtn, 'text-neutral-400 hover:text-red-600')}>
+        <Trash2 className="size-4" />
+      </button>
+    </div>
   )
 }

@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { listCategories, listNotebooks } from '@/api'
 import { Navbar } from '@/components/Navbar'
 import { CategoryBar } from '@/features/management/CategoryBar'
-import { draftReducer, isBlank } from '@/features/management/draftRows'
+import { draftReducer, isBlank, isUnchanged, type EditState } from '@/features/management/draftRows'
 import { NotebookSidebar } from '@/features/management/NotebookSidebar'
 import { TransactionGrid, type FocusRequest } from '@/features/management/TransactionGrid'
 import type { Category } from '@/types'
@@ -21,6 +21,8 @@ export function ManagementPage() {
   const [drafts, dispatch] = useReducer(draftReducer, {})
   const [activeKey, setActiveKey] = useState<string | null>(null)
   const [focusRequest, setFocusRequest] = useState<FocusRequest>(null)
+  // the saved row being edited; one at a time, dropped when the notebook changes
+  const [edit, setEdit] = useState<EditState | null>(null)
   const rows = selectedId ? (drafts[selectedId] ?? []) : []
 
   // Like a spreadsheet, there is always at least one empty row to type into.
@@ -31,7 +33,7 @@ export function ManagementPage() {
   const pendingByNotebook = Object.fromEntries(
     Object.entries(drafts).map(([id, rs]) => [id, rs.filter((r) => !isBlank(r)).length]),
   )
-  const hasUnsaved = Object.values(pendingByNotebook).some((n) => n > 0)
+  const hasUnsaved = Object.values(pendingByNotebook).some((n) => n > 0) || (edit !== null && !isUnchanged(edit))
 
   useEffect(() => {
     if (!hasUnsaved) return
@@ -40,11 +42,17 @@ export function ManagementPage() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [hasUnsaved])
 
-  const activeRow = rows.find((r) => r.key === activeKey)
+  const editActive = edit !== null && edit.row.key === activeKey
+  const activeRow = editActive ? edit.row : rows.find((r) => r.key === activeKey)
 
-  // A chip click fills the row being edited, or the first empty row when none is.
+  // A chip click fills the row being edited (a draft or the open saved row), or the first
+  // empty draft row when none is.
   function pickCategory(c: Category) {
     if (!selectedId) return
+    if (editActive) {
+      setEdit({ ...edit, row: { ...edit.row, categoryId: c.id, type: c.type, serverError: undefined } })
+      return
+    }
     const target = activeRow ?? rows.find(isBlank)
     if (target) {
       dispatch({ kind: 'update', notebookId: selectedId, key: target.key, patch: { categoryId: c.id, type: c.type } })
@@ -67,11 +75,13 @@ export function ManagementPage() {
           pendingByNotebook={pendingByNotebook}
           onSelect={(id) => {
             setActiveKey(null)
+            setEdit(null)
             setParams({ nb: id })
           }}
           // A new notebook is picked right away, ready for its first rows.
           onCreated={(nb) => {
             setActiveKey(null)
+            setEdit(null)
             setParams({ nb: nb.id })
           }}
           // Its unsaved rows go with it. If it was the open one, fall back to the first notebook.
@@ -79,6 +89,7 @@ export function ManagementPage() {
             dispatch({ kind: 'drop', notebookId: nb.id })
             if (nb.id === selectedId) {
               setActiveKey(null)
+              setEdit(null)
               setParams({})
             }
           }}
@@ -100,6 +111,8 @@ export function ManagementPage() {
               onActiveChange={setActiveKey}
               focusRequest={focusRequest}
               onFocusRequest={onFocusRequest}
+              edit={edit}
+              onEditChange={setEdit}
             />
           ) : (
             <p className="p-8 text-neutral-400">{notebooks.isPending ? 'Loading…' : 'No notebooks yet. Add one with the + button.'}</p>
