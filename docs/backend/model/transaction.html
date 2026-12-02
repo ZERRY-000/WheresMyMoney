@@ -111,6 +111,8 @@
         <span class="desc">transaction + ชื่อสมุดและชื่อ category หนึ่งแถวของไฟล์ export</span></li>
       <li><a href="#TransactionInput"><code>type TransactionInput struct</code></a>
         <span class="desc">field ที่ user ตั้งเองได้ตอน create และ update</span></li>
+      <li><a href="#TransactionChanges"><code>type TransactionCreate, TransactionUpdate, TransactionChanges, TransactionChangesResult</code></a>
+        <span class="desc">การสร้าง แก้ และลบที่บันทึกพร้อมกัน และผลลัพธ์</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
         <span class="desc">handler สร้าง filter, repository ใช้ input และ JSON ที่ API ตอบกลับ (list และ summary)</span></li>
     </ul>
@@ -172,8 +174,8 @@ type TransactionFilter struct {
 	NotebookIDs []uuid.UUID <span class="c">// empty: all of the user's notebooks</span>
 	Type        string
 	CategoryIDs []uuid.UUID <span class="c">// empty: any category; otherwise uncategorized rows drop out</span>
-	From       *time.Time <span class="c">// inclusive</span>
-	To          *time.Time <span class="c">// exclusive</span>
+	From        *time.Time  <span class="c">// inclusive</span>
+	To          *time.Time  <span class="c">// exclusive</span>
 	After       *TransactionCursor
 	Limit       int
 }</code></pre>
@@ -250,6 +252,41 @@ type TransactionInput struct {
 }</code></pre>
   <div class="note">update ใช้ struct เดียวกันทั้งก้อน <code>PUT /transactions/:id</code> จึงแทนที่ทุก field ถ้าไม่ส่ง <code>detail</code> มา detail เดิมจะกลายเป็น <code>null</code></div>
 
+  <h2 id="TransactionChanges"><a id="TransactionCreate"></a><a id="TransactionUpdate"></a><a id="TransactionChangesResult"></a><code>type TransactionCreate, TransactionUpdate, TransactionChanges, TransactionChangesResult</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>สิ่งที่ <code>POST /transactions/changes</code> บันทึกใน DB transaction เดียว และสิ่งที่ตอบกลับ handler สร้าง <code>TransactionChanges</code> จาก body ที่ตรวจแล้ว service และ repository รับไปใช้ตรงๆ แถวใหม่บอกสมุดของตัวเอง (บันทึกครั้งเดียวได้หลายสมุด) แถวที่แก้มี id และทุก field</p>
+  <pre><code class="go"><span class="c">// TransactionCreate is one new transaction of a TransactionChanges, in its notebook.</span>
+type TransactionCreate struct {
+	NotebookID uuid.UUID
+	Input      TransactionInput
+}
+
+<span class="c">// TransactionUpdate replaces every user-set field of an existing transaction.</span>
+type TransactionUpdate struct {
+	ID    uuid.UUID
+	Input TransactionInput
+}
+
+<span class="c">// TransactionChanges is what POST /transactions/changes saves in one DB transaction:</span>
+<span class="c">// new rows (in any of the user's notebooks), edited rows and deleted rows.</span>
+type TransactionChanges struct {
+	Create []TransactionCreate
+	Update []TransactionUpdate
+	Delete []uuid.UUID
+}
+
+<span class="c">// TransactionChangesResult is the saved rows, each list in the order it was sent.</span>
+type TransactionChangesResult struct {
+	Created []Transaction `json:"created"`
+	Updated []Transaction `json:"updated"`
+	Deleted []uuid.UUID   `json:"deleted"`
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON</th><th>คืออะไร</th></tr>
+    <tr><td><code>Create</code> / <code>Update</code> / <code>Delete</code></td><td>(ไม่ได้ส่งตรงๆ)</td><td>แถวใหม่ แถวที่แก้ และ id ที่ลบ เรียงตามที่ client ส่งมา</td></tr>
+    <tr><td><code>Created</code> / <code>Updated</code></td><td><code>created</code> / <code>updated</code></td><td>แถวที่บันทึก เรียงลำดับเดิม</td></tr>
+    <tr><td><code>Deleted</code></td><td><code>deleted</code></td><td>id ที่ลบ เรียงลำดับเดิม</td></tr>
+  </table></div>
+
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>handler สร้าง filter จาก query string (<code>handler/transaction.go</code>)</h3>
   <pre><code class="go">func bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error) {
@@ -311,7 +348,7 @@ type TransactionInput struct {
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['SourceManual','SourceImport','Transaction','TransactionFilter','TransactionCursor','TransactionSummary','TransactionExportRow','TransactionInput']);
+  const DOCUMENTED = new Set(['SourceManual','SourceImport','Transaction','TransactionFilter','TransactionCursor','TransactionSummary','TransactionExportRow','TransactionInput','TransactionCreate','TransactionUpdate','TransactionChanges','TransactionChangesResult']);
   // package names used in the snippets
   const PKGS = new Set(['uuid','time','model','repository','service','handler','base64']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)

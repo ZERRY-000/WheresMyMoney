@@ -1,7 +1,7 @@
 info:
   name: bobBatchInAliceNotebook
   type: http
-  seq: 28
+  seq: 29
 
 http:
   method: POST

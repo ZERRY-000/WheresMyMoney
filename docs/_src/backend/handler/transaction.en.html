@@ -1,4 +1,4 @@
-<!--config {"lang": "en", "title": "handler/transaction.go", "documented": ["maxTopicLen", "maxDetailLen", "defaultPageSize", "maxPageSize", "maxBatchItems", "TransactionHandler", "NewTransactionHandler", "transactionRequest", "validate", "bindTransaction", "batchRequest", "itemError", "batchErrorResponse", "badItems", "errorMessage", "transactionID", "transactionErr", "transactionPage", "encodeCursor", "decodeCursor", "bindTransactionFilter", "bindTransactionPage"], "pkgs": ["base64", "errors", "http", "strconv", "strings", "time", "utf8", "uuid", "echo", "middleware", "model", "repository", "service", "handler", "appmw"]} -->
+<!--config {"lang": "en", "title": "handler/transaction.go", "documented": ["maxTopicLen", "maxDetailLen", "defaultPageSize", "maxPageSize", "maxBatchItems", "TransactionHandler", "NewTransactionHandler", "transactionRequest", "validate", "bindTransaction", "batchRequest", "itemError", "batchErrorResponse", "badItems", "errorMessage", "transactionID", "transactionErr", "transactionPage", "encodeCursor", "decodeCursor", "bindTransactionFilter", "bindTransactionPage", "changeCreate", "changeUpdate", "changesRequest", "changeError", "changesErrorResponse", "badChanges"], "pkgs": ["base64", "errors", "http", "strconv", "strings", "time", "utf8", "uuid", "echo", "middleware", "model", "repository", "service", "handler", "appmw"]} -->
   <h1><code>handler/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/handler/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
   <p>HTTP handlers for transactions: read and check the body/query string, call <code>TransactionService</code>, and turn the result into JSON or an HTTP error. Also encodes and decodes the paging cursor, and returns totals for a filter.
@@ -11,6 +11,7 @@
     <tr><td><code>GET /transactions/export?format=csv|xlsx&amp;notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="transaction_export.en.html#Export"><code>Export</code></a> (<code>transaction_export.go</code>)</td><td>200 CSV / XLSX file</td><td>400, 404</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions</code></td><td><a href="#Create"><code>Create</code></a></td><td>201 transaction</td><td>400, 404</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions/batch</code></td><td><a href="#CreateBatch"><code>CreateBatch</code></a></td><td>201 array of transactions</td><td>400, 404, 413</td></tr>
+    <tr><td><code>POST /transactions/changes</code></td><td><a href="#ApplyChanges"><code>ApplyChanges</code></a></td><td>200 <code>{created, updated, deleted}</code></td><td>400 (with <code>errors[]</code>), 404</td></tr>
     <tr><td><code>GET /transactions/:id</code></td><td><a href="#Get"><code>Get</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>PUT /transactions/:id</code></td><td><a href="#Update"><code>Update</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>DELETE /transactions/:id</code></td><td><a href="#Delete"><code>Delete</code></a></td><td>204</td><td>400, 404</td></tr>
@@ -53,6 +54,12 @@
         <span class="desc">The batch body, and the 400 that lists invalid items by index</span></li>
       <li><a href="#CreateBatch"><code>(h *TransactionHandler) CreateBatch(c *echo.Context) error</code></a>
         <span class="desc"><code>POST /notebooks/:id/transactions/batch</code>: 1 to 100 items, all or nothing</span></li>
+      <li><a href="#changesRequest"><code>type changeCreate, changeUpdate, changesRequest</code></a>
+        <span class="desc">Body of <code>POST /transactions/changes</code>: create, update and delete lists</span></li>
+      <li><a href="#changeError"><code>type changeError, changesErrorResponse; badChanges(c, errs) error</code></a>
+        <span class="desc">The 400 that lists every bad change by op and index</span></li>
+      <li><a href="#ApplyChanges"><code>(h *TransactionHandler) ApplyChanges(c *echo.Context) error</code></a>
+        <span class="desc"><code>POST /transactions/changes</code>: creates, edits and deletes together, all or nothing</span></li>
       <li><a href="#errorMessage"><code>errorMessage(err error) string</code></a>
         <span class="desc">The text of an error, as put in <code>errors[].message</code></span></li>
       <li><a href="#Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code></a>
@@ -254,21 +261,52 @@
   </table></div>
   <div class="note">This route takes a body of up to 512 KB (other routes: 64 KB), because 100 items with full-length details come to about 340 KB. It is behind JWT, so someone who isn't logged in can't send a body this big. Over the limit gives <span class="err">413</span>.</div>
 
+  <h2 id="changesRequest"><a id="changeCreate"></a><a id="changeUpdate"></a><code>type changeCreate, changeUpdate, changesRequest</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The body of <code>POST /transactions/changes</code>: three lists, each may be missing. A create is the single create body plus <code>notebook_id</code> (so one request can add rows to several notebooks); an update is the <code>PUT</code> body plus <code>id</code>; a delete is just the id. <code>transactionRequest</code> is embedded, so its JSON fields sit at the same level and <code>item.validate</code> works on each item.</p>
+  {{pre:backend/internal/handler/transaction.go:349-367}}
+
+  <h2 id="changeError"><a id="changesErrorResponse"></a><a id="badChanges"></a><code>type changeError, changesErrorResponse; badChanges(c, errs) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The 400 body when some changes are invalid: like <code>batchErrorResponse</code>, plus <code>op</code> naming the list, so the client knows which row each error belongs to.</p>
+  {{pre:backend/internal/handler/transaction.go:369-384}}
+<pre><code>{"message": "some changes are invalid",
+ "errors": [{"op": "create", "index": 1, "message": "amount must be a positive number of satang"},
+            {"op": "update", "index": 0, "message": "transaction not found"}]}</code></pre>
+
+  <h2 id="ApplyChanges"><code>(h *TransactionHandler) ApplyChanges(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p><code>POST /transactions/changes</code> saves new rows, edited rows and deleted rows together, 1 to <code>maxBatchItems</code> in all, <b>all or nothing</b> (200 with the saved rows). Like <code>CreateBatch</code> it checks in two rounds and a 400 lists every bad item, here by <code>op</code> and <code>index</code>. The Management page's Save button uses it.</p>
+  {{code:backend/internal/handler/transaction.go:390-456:s1=391-397,s2=399-442,s3=444-451,s4=452-455}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Bind the body → bad JSON: <span class="err">400</span> <code>invalid request body</code>; 0 or more than 100 items in all: <span class="err">400</span> <code>changes must have 1 to 100 items</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>Round 1, no DB: every create and update goes through <code>validate</code>; a create needs <code>notebook_id</code>, an update needs <code>id</code>; the same id twice across update and delete → <code>transaction appears more than once</code>. Any error → <span class="err">400</span> listing them all</span></li>
+    <li class="s3"><span class="badge">3</span><span>Round 2: <code>h.svc.ApplyChanges</code> checks notebooks, categories and ids; a <code>*service.BatchError</code> → <span class="err">400</span>, each message from <code>transactionErr</code> (<code>notebook not found</code>, <code>transaction not found</code>, <code>category not found</code>, <code>category type does not match transaction type</code>)</span></li>
+    <li class="s4"><span class="badge">4</span><span>Another error (a row deleted in between: <span class="err">404</span>, DB: <span class="err">500</span>), otherwise <code>200</code> with <code>{created, updated, deleted}</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>req</code></td><td>The body as sent</td></tr>
+    <tr><td><code>now</code></td><td>One time for every new row without <code>occurred_at</code></td></tr>
+    <tr><td><code>ch</code></td><td>The checked changes for the service, only the items that passed</td></tr>
+    <tr><td><code>errs / bad</code></td><td>The bad items so far, and a helper that adds one</td></tr>
+    <tr><td><code>seen</code></td><td>Ids already in update or delete, so an id can appear once</td></tr>
+  </table></div>
+  <div class="note">The route has its own 512 KB body limit (<code>router.go</code>), like the batch route.</div>
+
   <h2 id="errorMessage"><code>errorMessage(err error) string</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The text an error is sent with: the <code>Message</code> of an <code>echo.HTTPError</code>, otherwise <code>err.Error()</code>. <code>CreateBatch</code> uses it with <code>transactionErr</code>, so the text in <code>errors[]</code> matches what the single endpoint answers.</p>
-  {{pre:backend/internal/handler/transaction.go:349-357}}
+  {{pre:backend/internal/handler/transaction.go:458-466}}
 
   <h2 id="Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>GET /transactions/:id</code>. Bad id: <span class="err">400</span>; missing or someone else's: <span class="err">404</span>.</p>
-  {{pre:backend/internal/handler/transaction.go:359-369}}
+  {{pre:backend/internal/handler/transaction.go:468-478}}
 
   <h2 id="Update"><code>(h *TransactionHandler) Update(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>PUT /transactions/:id</code> replaces every field, so send them all (a field left out, like <code>detail</code>, becomes <code>null</code>). A transaction can't move to another notebook.</p>
-  {{pre:backend/internal/handler/transaction.go:371-385}}
+  {{pre:backend/internal/handler/transaction.go:480-494}}
 
   <h2 id="Delete"><code>(h *TransactionHandler) Delete(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>DELETE /transactions/:id</code>, soft delete. Answers <code>204 No Content</code>; deleting again gives <span class="err">404</span>.</p>
-  {{pre:backend/internal/handler/transaction.go:387-396}}
+  {{pre:backend/internal/handler/transaction.go:496-505}}
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>Attach the routes (<code>router/router.go</code>)</h3>
@@ -293,3 +331,11 @@ curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&
 # → 400 {"message": "some items are invalid", "errors": [{"index": 1, "message": "topic is required"}]}
 #   nothing was saved, not even item 0; fix item 1 and send the whole batch again
 # → after the fix: 201 [{...Lunch...}, {...}]</code></pre>
+
+  <h3>Save a create, an edit and a delete together (<code>POST /transactions/changes</code>)</h3>
+<pre><code>curl -X POST localhost:1323/transactions/changes -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"create": [{"notebook_id": "&lt;notebook-id&gt;", "type": "expense", "topic": "Lunch", "amount": 8500}],
+       "update": [{"id": "&lt;transaction-id&gt;", "type": "expense", "topic": "Bus", "amount": 2000}],
+       "delete": ["&lt;other-transaction-id&gt;"]}'
+# → 200 {"created": [{...Lunch...}], "updated": [{...Bus...}], "deleted": ["&lt;other-transaction-id&gt;"]}
+# one bad item → 400 {"message": "some changes are invalid", "errors": [{"op": "...", "index": 0, "message": "..."}]}, nothing saved</code></pre>

@@ -1,0 +1,38 @@
+info:
+  name: createChangesVictim
+  type: http
+  seq: 68
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{txNotebookId}}/transactions"
+  body:
+    type: json
+    data: |-
+      {
+        "type": "expense",
+        "topic": "Deleted by POST /transactions/changes",
+        "amount": 300,
+        "occurred_at": "2026-10-23T09:00:00+07:00"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 201) bru.setVar("changesVictimId", res.body.id);
+    - type: tests
+      code: |-
+        test("returns 201 Created", function () {
+          expect(res.status).to.equal(201);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

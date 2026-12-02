@@ -117,8 +117,14 @@
         <span class="desc">One transaction</span></li>
       <li><a href="#Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">Checks notebook and category, then inserts as <code>SourceManual</code></span></li>
+      <li><a href="#categoryTypes"><code>categoryTypes(ctx, userID uuid.UUID, ins []model.TransactionInput) (map[uuid.UUID]string, error)</code></a>
+        <span class="desc">Looks each category up once: id → type</span></li>
+      <li><a href="#categoryErr"><code>categoryErr(types map[uuid.UUID]string, in model.TransactionInput) error</code></a>
+        <span class="desc">The problem with one input's category, or nil</span></li>
       <li><a href="#CreateBatch"><code>CreateBatch(ctx, userID, notebookID uuid.UUID, ins []model.TransactionInput) ([]model.Transaction, error)</code></a>
         <span class="desc">Checks the notebook and every category, then inserts them all, all or nothing</span></li>
+      <li><a href="#ApplyChanges"><code>ApplyChanges(ctx, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error)</code></a>
+        <span class="desc">Checks every create, update and delete, then saves them all, all or nothing</span></li>
       <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">Checks the category, then replaces every field</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
@@ -147,12 +153,14 @@
   </table></div>
 
   <h2 id="ItemError"><a id="BatchError"></a><code>type ItemError, BatchError</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The error of <code>CreateBatch</code> when some items have a bad category. An <code>ItemError</code> is the problem with one item (<code>Index</code> is its position in the input); a <code>BatchError</code> holds every item that failed, and means nothing was saved.
+  <p>The error of <code>CreateBatch</code> and <code>ApplyChanges</code> when some items fail a check. An <code>ItemError</code> is the problem with one item: <code>Index</code> is its position, and for <code>ApplyChanges</code> <code>Op</code> names the list it is in. A <code>BatchError</code> holds every item that failed, and means nothing was saved.
     The handler checks for it with <code>errors.As</code> and answers a 400 with one <code>errors[]</code> entry per item.</p>
   <pre><code class="go"><span class="c">// ItemError is a problem with one item of a batch; Index is its position in the input.</span>
+<span class="c">// Op names the list for ApplyChanges ("create", "update", "delete"); CreateBatch leaves it "".</span>
 type ItemError struct {
+	Op    string
 	Index int
-	Err   error <span class="c">// ErrInvalidCategory or ErrCategoryTypeMismatch</span>
+	Err   error <span class="c">// ErrInvalidCategory, ErrCategoryTypeMismatch, or a repository not-found error</span>
 }
 
 <span class="c">// BatchError lists every item of a batch that failed a check. Nothing was saved.</span>
@@ -165,9 +173,10 @@ func (e *BatchError) Error() string {
 }</code></pre>
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>
-    <tr><td><code>Index</code></td><td>The item's position in <code>ins</code>, the same as in the body's <code>items</code></td></tr>
-    <tr><td><code>Err</code></td><td><code>ErrInvalidCategory</code> or <code>ErrCategoryTypeMismatch</code></td></tr>
-    <tr><td><code>Items</code></td><td>Every item that failed, in index order</td></tr>
+    <tr><td><code>Op</code></td><td><code>"create"</code>, <code>"update"</code> or <code>"delete"</code> for <code>ApplyChanges</code>; <code>""</code> for <code>CreateBatch</code></td></tr>
+    <tr><td><code>Index</code></td><td>The item's position in its list, the same as in the request body</td></tr>
+    <tr><td><code>Err</code></td><td><code>ErrInvalidCategory</code>, <code>ErrCategoryTypeMismatch</code>, <code>repository.ErrNotebookNotFound</code> or <code>repository.ErrTransactionNotFound</code></td></tr>
+    <tr><td><code>Items</code></td><td>Every item that failed, in list and index order</td></tr>
   </table></div>
 
   <h2 id="TransactionService"><a id="NewTransactionService"></a><code>NewTransactionService(repo, notebooks, categories) *TransactionService</code> <a class="top" href="#top">↑ Contents</a></h2>
@@ -318,40 +327,63 @@ func (s *TransactionService) Export(ctx context.Context, userID uuid.UUID, f mod
     <li class="s3"><span class="badge">3</span><span>Insert, always with source <code>model.SourceManual</code></span></li>
   </ol>
 
+  <h2 id="categoryTypes"><code>categoryTypes(ctx, userID uuid.UUID, ins []model.TransactionInput) (map[uuid.UUID]string, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Looks up each category used by <code>ins</code> once, however many items use it, and returns category id → its type. A category that isn't one of the user's active ones is kept as <code>""</code>; any other DB error is returned at once (<span class="err">500</span>). Shared by <code>CreateBatch</code> and <code>ApplyChanges</code>.</p>
+  <pre><code class="go"><span class="c">// categoryTypes looks up each category used by ins once, however many items use it:</span>
+<span class="c">// category id -&gt; its type, or "" when it isn't one of the user's active categories.</span>
+func (s *TransactionService) categoryTypes(ctx context.Context, userID uuid.UUID, ins []model.TransactionInput) (map[uuid.UUID]string, error) {
+	types := map[uuid.UUID]string{}
+	for _, in := range ins {
+		if in.CategoryID == nil {
+			continue
+		}
+		if _, seen := types[*in.CategoryID]; seen {
+			continue
+		}
+		c, err := s.categories.GetByID(ctx, userID, *in.CategoryID)
+		if err != nil &amp;&amp; !errors.Is(err, repository.ErrCategoryNotFound) {
+			return nil, err
+		}
+		types[*in.CategoryID] = c.Type <span class="c">// zero Category when not found, so ""</span>
+	}
+	return types, nil
+}</code></pre>
+  <div class="note">100 items under the same category make one DB call, unlike calling <code>checkCategory</code> for each item.</div>
+
+  <h2 id="categoryErr"><code>categoryErr(types map[uuid.UUID]string, in model.TransactionInput) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The problem with <code>in</code>'s category, given the types from <code>categoryTypes</code>: <code>nil</code> when there is no category or it fits, <code>ErrInvalidCategory</code> when it isn't the user's, <code>ErrCategoryTypeMismatch</code> when its type differs. No DB call.</p>
+  <pre><code class="go"><span class="c">// categoryErr is the problem with in's category given the looked-up types, or nil.</span>
+func categoryErr(types map[uuid.UUID]string, in model.TransactionInput) error {
+	if in.CategoryID == nil {
+		return nil
+	}
+	switch typ := types[*in.CategoryID]; {
+	case typ == "":
+		return ErrInvalidCategory
+	case typ != in.Type:
+		return ErrCategoryTypeMismatch
+	}
+	return nil
+}</code></pre>
+
   <h2 id="CreateBatch"><code>CreateBatch(ctx, userID, notebookID uuid.UUID, ins []model.TransactionInput) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Adds every input to the notebook, all or nothing. It checks the same things as <code>Create</code>, but looks each category up only once, however many items use it. If any item's category isn't the user's, or is of another type, it returns a <code>*BatchError</code> listing those items and saves nothing.</p>
+  <p>Adds every input to the notebook, all or nothing. It checks the same things as <code>Create</code>, but looks each category up only once. If any item's category isn't the user's, or is of another type, it returns a <code>*BatchError</code> listing those items and saves nothing.</p>
   <div class="code">
-<div><span class="c">// CreateBatch creates every input in the notebook, all or nothing. Each category is</span></div>
-<div><span class="c">// looked up once, however many items use it. If any item has a category that isn't the</span></div>
-<div><span class="c">// user's, or of another type, it returns a *BatchError listing them and saves nothing.</span></div>
+<div><span class="c">// CreateBatch creates every input in the notebook, all or nothing. If any item has a</span></div>
+<div><span class="c">// category that isn't the user's, or of another type, it returns a *BatchError listing</span></div>
+<div><span class="c">// them and saves nothing.</span></div>
 <div>func (s *TransactionService) CreateBatch(ctx context.Context, userID uuid.UUID, notebookID uuid.UUID, ins []model.TransactionInput) ([]model.Transaction, error) {</div>
 <div class="s1">	if _, err := s.notebooks.GetByID(ctx, userID, notebookID); err != nil {</div>
 <div class="s1">		return nil, err</div>
 <div class="s1">	}</div>
-<div class="s2">	types := map[uuid.UUID]string{} <span class="c">// category id -&gt; its type; "" when it isn't the user's</span></div>
-<div class="s2">	for _, in := range ins {</div>
-<div class="s2">		if in.CategoryID == nil {</div>
-<div class="s2">			continue</div>
-<div class="s2">		}</div>
-<div class="s2">		if _, seen := types[*in.CategoryID]; seen {</div>
-<div class="s2">			continue</div>
-<div class="s2">		}</div>
-<div class="s2">		c, err := s.categories.GetByID(ctx, userID, *in.CategoryID)</div>
-<div class="s2">		if err != nil &amp;&amp; !errors.Is(err, repository.ErrCategoryNotFound) {</div>
-<div class="s2">			return nil, err</div>
-<div class="s2">		}</div>
-<div class="s2">		types[*in.CategoryID] = c.Type <span class="c">// zero Category when not found, so ""</span></div>
+<div class="s2">	types, err := s.categoryTypes(ctx, userID, ins)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return nil, err</div>
 <div class="s2">	}</div>
 <div class="s3">	var bad []ItemError</div>
 <div class="s3">	for i, in := range ins {</div>
-<div class="s3">		if in.CategoryID == nil {</div>
-<div class="s3">			continue</div>
-<div class="s3">		}</div>
-<div class="s3">		switch typ := types[*in.CategoryID]; {</div>
-<div class="s3">		case typ == "":</div>
-<div class="s3">			bad = append(bad, ItemError{Index: i, Err: ErrInvalidCategory})</div>
-<div class="s3">		case typ != in.Type:</div>
-<div class="s3">			bad = append(bad, ItemError{Index: i, Err: ErrCategoryTypeMismatch})</div>
+<div class="s3">		if err := categoryErr(types, in); err != nil {</div>
+<div class="s3">			bad = append(bad, ItemError{Index: i, Err: err})</div>
 <div class="s3">		}</div>
 <div class="s3">	}</div>
 <div class="s3">	if len(bad) &gt; 0 {</div>
@@ -363,8 +395,8 @@ func (s *TransactionService) Export(ctx context.Context, userID uuid.UUID, f mod
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>The notebook must be the user's → otherwise <code>repository.ErrNotebookNotFound</code> (<span class="err">404</span>)</span></li>
-    <li class="s2"><span class="badge">2</span><span>Look up each distinct category id once and keep its type in <code>types</code>; not found is kept as <code>""</code>, and any other DB error is returned at once (<span class="err">500</span>)</span></li>
-    <li class="s3"><span class="badge">3</span><span>Go through every item: <code>""</code> → <code>ErrInvalidCategory</code>, another type → <code>ErrCategoryTypeMismatch</code>; if any → <code>*BatchError</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>Look up the categories with <code>categoryTypes</code> (a DB error → <span class="err">500</span>)</span></li>
+    <li class="s3"><span class="badge">3</span><span>Check every item with <code>categoryErr</code>; any bad one → <code>*BatchError</code></span></li>
     <li class="s4"><span class="badge">4</span><span>All pass → <code>repo.CreateBatch</code> inserts them all in one DB transaction, with source <code>model.SourceManual</code></span></li>
   </ol>
   <div class="table-wrap"><table>
@@ -373,7 +405,91 @@ func (s *TransactionService) Export(ctx context.Context, userID uuid.UUID, f mod
     <tr><td><code>types</code></td><td>Category id → its type (<code>""</code> = not the user's, or deleted)</td></tr>
     <tr><td><code>bad</code></td><td>The items with a bad category</td></tr>
   </table></div>
-  <div class="note">100 items under the same category make one DB call, unlike calling <code>checkCategory</code> for each item.</div>
+
+  <h2 id="ApplyChanges"><code>ApplyChanges(ctx, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Saves new, edited and deleted rows together, <b>all or nothing</b> (<code>POST /transactions/changes</code>). It checks everything before writing: every create's notebook is the user's, every category is the user's and of the same type, and every updated or deleted id is one of the user's active transactions. Any problem returns a <code>*BatchError</code> listing every bad item by <code>Op</code> and <code>Index</code>, and nothing is saved.</p>
+  <div class="code">
+<div><span class="c">// ApplyChanges saves creates, updates and deletes together, all or nothing. It checks</span></div>
+<div><span class="c">// everything first: each create's notebook is the user's, each category is the user's and</span></div>
+<div><span class="c">// of the same type, and each updated or deleted id is one of the user's active</span></div>
+<div><span class="c">// transactions. Any problem returns a *BatchError listing every bad item (with its Op and</span></div>
+<div><span class="c">// Index) and saves nothing.</span></div>
+<div>func (s *TransactionService) ApplyChanges(ctx context.Context, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error) {</div>
+<div>	var bad []ItemError</div>
+<div></div>
+<div class="s1">	notebookOK := map[uuid.UUID]bool{}</div>
+<div class="s1">	for _, c := range ch.Create {</div>
+<div class="s1">		if _, seen := notebookOK[c.NotebookID]; seen {</div>
+<div class="s1">			continue</div>
+<div class="s1">		}</div>
+<div class="s1">		_, err := s.notebooks.GetByID(ctx, userID, c.NotebookID)</div>
+<div class="s1">		if err != nil &amp;&amp; !errors.Is(err, repository.ErrNotebookNotFound) {</div>
+<div class="s1">			return model.TransactionChangesResult{}, err</div>
+<div class="s1">		}</div>
+<div class="s1">		notebookOK[c.NotebookID] = err == nil</div>
+<div class="s1">	}</div>
+<div></div>
+<div class="s2">	ins := make([]model.TransactionInput, 0, len(ch.Create)+len(ch.Update))</div>
+<div class="s2">	for _, c := range ch.Create {</div>
+<div class="s2">		ins = append(ins, c.Input)</div>
+<div class="s2">	}</div>
+<div class="s2">	ids := make([]uuid.UUID, 0, len(ch.Update)+len(ch.Delete))</div>
+<div class="s2">	for _, u := range ch.Update {</div>
+<div class="s2">		ins = append(ins, u.Input)</div>
+<div class="s2">		ids = append(ids, u.ID)</div>
+<div class="s2">	}</div>
+<div class="s2">	ids = append(ids, ch.Delete...)</div>
+<div class="s2">	types, err := s.categoryTypes(ctx, userID, ins)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return model.TransactionChangesResult{}, err</div>
+<div class="s2">	}</div>
+<div class="s2">	active, err := s.repo.ActiveIDs(ctx, userID, ids)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return model.TransactionChangesResult{}, err</div>
+<div class="s2">	}</div>
+<div></div>
+<div class="s3">	for i, c := range ch.Create {</div>
+<div class="s3">		if !notebookOK[c.NotebookID] {</div>
+<div class="s3">			bad = append(bad, ItemError{Op: "create", Index: i, Err: repository.ErrNotebookNotFound})</div>
+<div class="s3">		} else if err := categoryErr(types, c.Input); err != nil {</div>
+<div class="s3">			bad = append(bad, ItemError{Op: "create", Index: i, Err: err})</div>
+<div class="s3">		}</div>
+<div class="s3">	}</div>
+<div class="s3">	for i, u := range ch.Update {</div>
+<div class="s3">		if !active[u.ID] {</div>
+<div class="s3">			bad = append(bad, ItemError{Op: "update", Index: i, Err: repository.ErrTransactionNotFound})</div>
+<div class="s3">		} else if err := categoryErr(types, u.Input); err != nil {</div>
+<div class="s3">			bad = append(bad, ItemError{Op: "update", Index: i, Err: err})</div>
+<div class="s3">		}</div>
+<div class="s3">	}</div>
+<div class="s3">	for i, id := range ch.Delete {</div>
+<div class="s3">		if !active[id] {</div>
+<div class="s3">			bad = append(bad, ItemError{Op: "delete", Index: i, Err: repository.ErrTransactionNotFound})</div>
+<div class="s3">		}</div>
+<div class="s3">	}</div>
+<div class="s3">	if len(bad) &gt; 0 {</div>
+<div class="s3">		return model.TransactionChangesResult{}, &amp;BatchError{Items: bad}</div>
+<div class="s3">	}</div>
+<div class="s4">	return s.repo.ApplyChanges(ctx, userID, ch)</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Look up each distinct create notebook once; not the user's is kept as <code>false</code>, any other DB error is returned (<span class="err">500</span>)</span></li>
+    <li class="s2"><span class="badge">2</span><span>Gather the inputs of creates and updates, and the ids of updates and deletes; look up the categories (<code>categoryTypes</code>) and which ids are active (<code>repo.ActiveIDs</code>), one query each</span></li>
+    <li class="s3"><span class="badge">3</span><span>Check each item: create → notebook, then category; update → id, then category; delete → id. Any bad one → <code>*BatchError</code> (<span class="err">400</span> in the handler)</span></li>
+    <li class="s4"><span class="badge">4</span><span>All pass → <code>repo.ApplyChanges</code> writes everything in one DB transaction</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>ch</code></td><td>The changes, fields already checked by the handler</td></tr>
+    <tr><td><code>notebookOK</code></td><td>Create notebook id → whether it is the user's</td></tr>
+    <tr><td><code>ins</code></td><td>Inputs of every create, then every update, for <code>categoryTypes</code></td></tr>
+    <tr><td><code>ids</code></td><td>Ids of every update and delete, for <code>repo.ActiveIDs</code></td></tr>
+    <tr><td><code>active</code></td><td>Which of <code>ids</code> are the user's active transactions</td></tr>
+    <tr><td><code>bad</code></td><td>Every item that failed</td></tr>
+  </table></div>
+  <div class="note">The checks and the write are separate queries, so a row deleted in between is caught by <code>repo.ApplyChanges</code> itself: it rolls everything back and returns <code>ErrTransactionNotFound</code> (<span class="err">404</span>).</div>
 
   <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Checks the category, then replaces every field. Ownership of the transaction is checked in <code>repo.Update</code>'s query; not found gives <code>ErrTransactionNotFound</code>.</p>
@@ -452,7 +568,7 @@ func (h *TransactionHandler) Summary(c *echo.Context) error {
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['ErrInvalidCategory','ErrCategoryTypeMismatch','ItemError','BatchError','TransactionService','NewTransactionService','checkCategory','checkNotebooks']);
+  const DOCUMENTED = new Set(['ErrInvalidCategory','ErrCategoryTypeMismatch','ItemError','BatchError','TransactionService','NewTransactionService','checkCategory','checkNotebooks','categoryTypes','categoryErr']);
   // package names used in the snippets
   const PKGS = new Set(['context','errors','fmt','uuid','model','repository','service','handler','middleware','http']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)

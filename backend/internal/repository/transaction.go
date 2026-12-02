@@ -212,26 +212,117 @@ func (r *TransactionRepository) CreateBatch(ctx context.Context, notebookID uuid
 	return created, nil
 }
 
+// updateTransaction is the UPDATE of Update and ApplyChanges. Arguments: category_id,
+// type, topic, detail, amount, occurred_at, id, user id. No row: not the user's, or deleted.
+const updateTransaction = `UPDATE transactions t
+	SET category_id = $1, type = $2, topic = $3, detail = $4, amount = $5, occurred_at = $6, updated_at = now()
+	FROM notebooks n
+	WHERE n.id = t.notebook_id AND t.id = $7 AND n.user_id = $8 AND n.is_delete = FALSE AND t.is_delete = FALSE
+	RETURNING ` + transactionColumns
+
+// deleteTransaction is the soft delete of Delete and ApplyChanges. Arguments: id, user id.
+const deleteTransaction = `UPDATE transactions t SET is_delete = TRUE, updated_at = now()
+	FROM notebooks n
+	WHERE n.id = t.notebook_id AND t.id = $1 AND n.user_id = $2 AND n.is_delete = FALSE AND t.is_delete = FALSE`
+
 // Update replaces the user-set fields. The caller must have checked the category, if any.
 func (r *TransactionRepository) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error) {
-	return scanTransaction(r.db.QueryRow(ctx,
-		`UPDATE transactions t
-		SET category_id = $1, type = $2, topic = $3, detail = $4, amount = $5, occurred_at = $6, updated_at = now()
-		FROM notebooks n
-		WHERE n.id = t.notebook_id AND t.id = $7 AND n.user_id = $8 AND n.is_delete = FALSE AND t.is_delete = FALSE
-		RETURNING `+transactionColumns,
+	return scanTransaction(r.db.QueryRow(ctx, updateTransaction,
 		in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, id, userID,
 	))
 }
 
+// ActiveIDs returns which of ids are the user's active transactions (in an active notebook).
+func (r *TransactionRepository) ActiveIDs(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	found := make(map[uuid.UUID]bool, len(ids))
+	if len(ids) == 0 {
+		return found, nil
+	}
+	rows, err := r.db.Query(ctx,
+		`SELECT t.id FROM transactions t JOIN notebooks n ON n.id = t.notebook_id
+		WHERE t.id = ANY($1) AND n.user_id = $2 AND n.is_delete = FALSE AND t.is_delete = FALSE`,
+		ids, userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		found[id] = true
+	}
+	return found, rows.Err()
+}
+
+// ApplyChanges inserts, updates and soft-deletes in one DB transaction, sent to Postgres
+// together in one pgx.Batch: either everything is saved or nothing is. An update or
+// delete that finds no row (deleted since the caller checked) returns
+// ErrTransactionNotFound and rolls everything back. The caller must have checked the
+// notebooks, categories and ids, as for Create and Update.
+func (r *TransactionRepository) ApplyChanges(ctx context.Context, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error) {
+	batch := &pgx.Batch{}
+	for _, c := range ch.Create {
+		id, err := uuid.NewV7()
+		if err != nil {
+			return model.TransactionChangesResult{}, err
+		}
+		in := c.Input
+		batch.Queue(insertTransaction, id, c.NotebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, model.SourceManual)
+	}
+	for _, u := range ch.Update {
+		in := u.Input
+		batch.Queue(updateTransaction, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, u.ID, userID)
+	}
+	for _, id := range ch.Delete {
+		batch.Queue(deleteTransaction, id, userID)
+	}
+
+	res := model.TransactionChangesResult{
+		Created: make([]model.Transaction, 0, len(ch.Create)),
+		Updated: make([]model.Transaction, 0, len(ch.Update)),
+		Deleted: make([]uuid.UUID, 0, len(ch.Delete)),
+	}
+	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		results := tx.SendBatch(ctx, batch)
+		defer results.Close()
+		for range ch.Create {
+			t, err := scanTransaction(results.QueryRow())
+			if err != nil {
+				return err // BeginFunc rolls back
+			}
+			res.Created = append(res.Created, t)
+		}
+		for range ch.Update {
+			t, err := scanTransaction(results.QueryRow()) // no row: ErrTransactionNotFound
+			if err != nil {
+				return err
+			}
+			res.Updated = append(res.Updated, t)
+		}
+		for _, id := range ch.Delete {
+			tag, err := results.Exec()
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return ErrTransactionNotFound
+			}
+			res.Deleted = append(res.Deleted, id)
+		}
+		return results.Close()
+	})
+	if err != nil {
+		return model.TransactionChangesResult{}, err
+	}
+	return res, nil
+}
+
 // Delete soft-deletes a transaction by setting is_delete = TRUE.
 func (r *TransactionRepository) Delete(ctx context.Context, userID uuid.UUID, id uuid.UUID) error {
-	tag, err := r.db.Exec(ctx,
-		`UPDATE transactions t SET is_delete = TRUE, updated_at = now()
-		FROM notebooks n
-		WHERE n.id = t.notebook_id AND t.id = $1 AND n.user_id = $2 AND n.is_delete = FALSE AND t.is_delete = FALSE`,
-		id, userID,
-	)
+	tag, err := r.db.Exec(ctx, deleteTransaction, id, userID)
 	if err != nil {
 		return err
 	}

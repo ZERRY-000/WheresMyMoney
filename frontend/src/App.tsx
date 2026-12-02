@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider, type QueryKey } from '@tanstack/react-query'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 
 import { ApiError, isUnauthorized, ME_KEY } from '@/api'
 import { RequireAuth } from '@/components/RequireAuth'
@@ -7,6 +7,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { LandingPage } from '@/pages/LandingPage'
 import { LoginPage } from '@/pages/LoginPage'
+import { LogoutPage } from '@/pages/LogoutPage'
 import { ManagementPage } from '@/pages/ManagementPage'
 
 // A 401 from any call means the session is gone (cookie expired, user deleted): refetch
@@ -29,18 +30,21 @@ const queryClient: QueryClient = new QueryClient({
   mutationCache: new MutationCache({ onError: (err) => onUnauthorized(err) }),
 })
 
+// A data router (not <BrowserRouter>), so Management can use useBlocker to ask before
+// leaving with unsaved changes. Logout is a route too, so leaving through it is asked as well.
+const router = createBrowserRouter([
+  { path: '/', element: <LandingPage /> },
+  { path: '/login', element: <LoginPage /> },
+  { path: '/logout', element: <LogoutPage /> },
+  { path: '/management', element: <RequireAuth><ManagementPage /></RequireAuth> },
+  { path: '/dashboard', element: <RequireAuth><DashboardPage /></RequireAuth> },
+  { path: '*', element: <Navigate to="/" replace /> },
+])
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/management" element={<RequireAuth><ManagementPage /></RequireAuth>} />
-          <Route path="/dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
+      <RouterProvider router={router} />
       <Toaster position="bottom-right" />
     </QueryClientProvider>
   )

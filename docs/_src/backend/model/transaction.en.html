@@ -1,4 +1,4 @@
-<!--config {"lang": "en", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionSummary", "TransactionExportRow", "TransactionInput"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
+<!--config {"lang": "en", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionSummary", "TransactionExportRow", "TransactionInput", "TransactionCreate", "TransactionUpdate", "TransactionChanges", "TransactionChangesResult"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
   <h1><code>model/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/model/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
   <p>The transaction structs: one row of the <code>transactions</code> table (<code>Transaction</code>), what the user sends on create/update (<code>TransactionInput</code>), the conditions and position of a paged list (<code>TransactionFilter</code>, <code>TransactionCursor</code>), the totals (<code>TransactionSummary</code>), and a row of an export file (<code>TransactionExportRow</code>).
@@ -21,6 +21,8 @@
         <span class="desc">A transaction plus its notebook and category names; one row of an export file</span></li>
       <li><a href="#TransactionInput"><code>type TransactionInput struct</code></a>
         <span class="desc">The fields the user sets on create and update</span></li>
+      <li><a href="#TransactionChanges"><code>type TransactionCreate, TransactionUpdate, TransactionChanges, TransactionChangesResult</code></a>
+        <span class="desc">Creates, updates and deletes saved together, and the result</span></li>
       <li><a href="#examples">Usage examples</a>
         <span class="desc">The handler building a filter, the repository using an input, and the JSON the API returns (list and summary)</span></li>
     </ul>
@@ -106,6 +108,16 @@
   <p>The fields the user can set. The handler checks the body and builds this struct (<code>validate</code> in <code>handler/transaction.go</code>), for create, update and every item of a batch. It has no <code>ID</code>, <code>NotebookID</code>, <code>Source</code> or timestamps, because the server sets those.</p>
   {{pre:backend/internal/model/transaction.go:63-71}}
   <div class="note">Update uses the whole struct, so <code>PUT /transactions/:id</code> replaces every field: if <code>detail</code> isn't sent, the old detail becomes <code>null</code>.</div>
+
+  <h2 id="TransactionChanges"><a id="TransactionCreate"></a><a id="TransactionUpdate"></a><a id="TransactionChangesResult"></a><code>type TransactionCreate, TransactionUpdate, TransactionChanges, TransactionChangesResult</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>What <code>POST /transactions/changes</code> saves in one DB transaction, and what it answers. The handler builds <code>TransactionChanges</code> from the checked body; the service and repository take it as is. A create carries its notebook (one save can cover several notebooks); an update carries the id and every field.</p>
+  {{pre:backend/internal/model/transaction.go:73-98}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON</th><th>What it is</th></tr>
+    <tr><td><code>Create</code> / <code>Update</code> / <code>Delete</code></td><td>(not sent as is)</td><td>The new rows, edited rows and deleted ids, in the order the client sent them</td></tr>
+    <tr><td><code>Created</code> / <code>Updated</code></td><td><code>created</code> / <code>updated</code></td><td>The saved rows, in the same order</td></tr>
+    <tr><td><code>Deleted</code></td><td><code>deleted</code></td><td>The deleted ids, in the same order</td></tr>
+  </table></div>
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>The handler builds a filter from the query string (<code>handler/transaction.go</code>)</h3>

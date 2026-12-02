@@ -1,0 +1,32 @@
+info:
+  name: applyChangesNoToken
+  type: http
+  seq: 74
+
+http:
+  method: POST
+  url: "{{URL}}/transactions/changes"
+  body:
+    type: json
+    data: |-
+      { "delete": ["{{changesCreatedId}}"] }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // login left a token cookie in Bruno's jar; drop it so this request really has no token
+        await bru.cookies.delete("token");
+    - type: tests
+      code: |-
+        test("no token returns 401", function () {
+          expect(res.status).to.equal(401);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

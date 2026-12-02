@@ -346,6 +346,115 @@ func (h *TransactionHandler) CreateBatch(c *echo.Context) error {
 	return c.JSON(http.StatusCreated, created)
 }
 
+// changeCreate is one new row of POST /transactions/changes: a transaction body plus the
+// notebook it goes in.
+type changeCreate struct {
+	NotebookID *uuid.UUID `json:"notebook_id"`
+	transactionRequest
+}
+
+// changeUpdate is one edited row: the id plus every field, as for PUT /transactions/:id.
+type changeUpdate struct {
+	ID *uuid.UUID `json:"id"`
+	transactionRequest
+}
+
+// changesRequest is the body of POST /transactions/changes. Each list may be missing.
+type changesRequest struct {
+	Create []changeCreate `json:"create"`
+	Update []changeUpdate `json:"update"`
+	Delete []uuid.UUID    `json:"delete"`
+}
+
+// changeError says what is wrong with one item: Op is the list ("create", "update",
+// "delete") and Index its position in that list.
+type changeError struct {
+	Op      string `json:"op"`
+	Index   int    `json:"index"`
+	Message string `json:"message"`
+}
+
+type changesErrorResponse struct {
+	Message string        `json:"message"`
+	Errors  []changeError `json:"errors"`
+}
+
+func badChanges(c *echo.Context, errs []changeError) error {
+	return c.JSON(http.StatusBadRequest, changesErrorResponse{Message: "some changes are invalid", Errors: errs})
+}
+
+// ApplyChanges is POST /transactions/changes: it saves new rows (in any of the user's
+// notebooks), edited rows and deleted rows together, 1 to maxBatchItems in all, all or
+// nothing. Like CreateBatch it checks in two rounds, first the fields (no DB), then the
+// notebooks, categories and ids, and a 400 lists every bad item by op and index.
+func (h *TransactionHandler) ApplyChanges(c *echo.Context) error {
+	var req changesRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	if n := len(req.Create) + len(req.Update) + len(req.Delete); n == 0 || n > maxBatchItems {
+		return echo.NewHTTPError(http.StatusBadRequest, "changes must have 1 to 100 items")
+	}
+
+	now := time.Now() // one time for every new row without occurred_at
+	var ch model.TransactionChanges
+	var errs []changeError
+	bad := func(op string, i int, msg string) { errs = append(errs, changeError{Op: op, Index: i, Message: msg}) }
+
+	for i, item := range req.Create {
+		in, err := item.validate(now)
+		switch {
+		case item.NotebookID == nil:
+			bad("create", i, "notebook_id is required")
+		case err != nil:
+			bad("create", i, err.Error())
+		default:
+			ch.Create = append(ch.Create, model.TransactionCreate{NotebookID: *item.NotebookID, Input: in})
+		}
+	}
+	seen := map[uuid.UUID]bool{} // an id may appear once across update and delete
+	for i, item := range req.Update {
+		in, err := item.validate(now)
+		switch {
+		case item.ID == nil:
+			bad("update", i, "id is required")
+		case seen[*item.ID]:
+			bad("update", i, "transaction appears more than once")
+		case err != nil:
+			bad("update", i, err.Error())
+		default:
+			ch.Update = append(ch.Update, model.TransactionUpdate{ID: *item.ID, Input: in})
+		}
+		if item.ID != nil {
+			seen[*item.ID] = true
+		}
+	}
+	for i, id := range req.Delete {
+		if seen[id] {
+			bad("delete", i, "transaction appears more than once")
+		} else {
+			ch.Delete = append(ch.Delete, id)
+		}
+		seen[id] = true
+	}
+	if len(errs) > 0 {
+		return badChanges(c, errs)
+	}
+
+	res, err := h.svc.ApplyChanges(c.Request().Context(), middleware.UserID(c), ch)
+	var batchErr *service.BatchError
+	if errors.As(err, &batchErr) {
+		for _, item := range batchErr.Items {
+			bad(item.Op, item.Index, errorMessage(transactionErr(item.Err)))
+		}
+		return badChanges(c, errs)
+	}
+	if err != nil {
+		return transactionErr(err)
+	}
+	return c.JSON(http.StatusOK, res)
+}
+
 // errorMessage is the text an error is sent with: the message of an echo.HTTPError,
 // otherwise the error itself.
 func errorMessage(err error) string {

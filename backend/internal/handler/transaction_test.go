@@ -117,3 +117,81 @@ func TestCreateBatchListsEveryInvalidItem(t *testing.T) {
 		t.Errorf("got %+v\nwant message %q and errors %+v", got, "some items are invalid", want)
 	}
 }
+
+// postChanges sends body to ApplyChanges. The handler has no service: every case here must
+// be answered before the service would be called.
+func postChanges(t *testing.T, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	e := echo.New()
+	e.POST("/transactions/changes", NewTransactionHandler(nil).ApplyChanges)
+	request := httptest.NewRequest(http.MethodPost, "/transactions/changes", strings.NewReader(body))
+	request.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	recorder := httptest.NewRecorder()
+	e.ServeHTTP(recorder, request)
+	return recorder
+}
+
+const (
+	changeNotebook = `"notebook_id": "0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7d"`
+	changeTxA      = "0192f0c4-7a3e-7b8a-9c1d-00000000000a"
+	changeTxB      = "0192f0c4-7a3e-7b8a-9c1d-00000000000b"
+)
+
+func TestApplyChangesRejectsTheWholeRequest(t *testing.T) {
+	tooMany := `{"delete": [` + strings.TrimSuffix(strings.Repeat(`"`+changeTxA+`",`, maxBatchItems+1), ",") + `]}`
+	testCases := []struct{ name, body, wantMessage string }{
+		{"body is not JSON", `{"create": [`, "invalid request body"},
+		{"no lists", `{}`, "changes must have 1 to 100 items"},
+		{"empty lists", `{"create": [], "update": [], "delete": []}`, "changes must have 1 to 100 items"},
+		{"101 items", tooMany, "changes must have 1 to 100 items"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			recorder := postChanges(t, testCase.body)
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400 (body %s)", recorder.Code, recorder.Body)
+			}
+			var got struct{ Message string }
+			if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Message != testCase.wantMessage {
+				t.Errorf("message = %q, want %q", got.Message, testCase.wantMessage)
+			}
+		})
+	}
+}
+
+func TestApplyChangesListsEveryInvalidItem(t *testing.T) {
+	body := `{
+		"create": [
+			{` + changeNotebook + `, "type": "expense", "topic": "ok", "amount": 100},
+			{"type": "expense", "topic": "no notebook", "amount": 100},
+			{` + changeNotebook + `, "type": "expense", "topic": "   ", "amount": 100}
+		],
+		"update": [
+			{"id": "` + changeTxA + `", "type": "expense", "topic": "ok", "amount": 100},
+			{"type": "expense", "topic": "no id", "amount": 100},
+			{"id": "` + changeTxB + `", "type": "expense", "topic": "x", "amount": 0}
+		],
+		"delete": ["` + changeTxA + `"]
+	}`
+	recorder := postChanges(t, body)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (body %s)", recorder.Code, recorder.Body)
+	}
+	var got changesErrorResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []changeError{
+		{Op: "create", Index: 1, Message: "notebook_id is required"},
+		{Op: "create", Index: 2, Message: "topic is required"},
+		{Op: "update", Index: 1, Message: "id is required"},
+		{Op: "update", Index: 2, Message: "amount must be a positive number of satang"},
+		{Op: "delete", Index: 0, Message: "transaction appears more than once"}, // already in update
+	}
+	if got.Message != "some changes are invalid" || !slices.Equal(got.Errors, want) {
+		t.Errorf("got %+v\nwant message %q and errors %+v", got, "some changes are invalid", want)
+	}
+}
