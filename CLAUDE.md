@@ -31,3 +31,4 @@ golang-migrate, files named `NNNNNN_name.up.sql` / `.down.sql`.
 - Seed mock data: `cd backend && go run ./cmd/seed [-reset]` (users `alice@seed.local` / `bob@seed.local`, password `password123`; `-reset` hard-deletes only `@seed.local` users' data)
 - Check: `cd backend && go build ./... && go test ./...`
 - Frontend: `cd frontend && npm run dev` (port 5173, proxies `/api` to 1323); check with `npm run build && npm run lint`
+- Whole stack in containers: `docker compose --profile app up -d --build` (db, migrate, api on 1323, web on http://localhost:8080; api reads `backend/.env`). Seed: `docker compose --profile app run --rm --entrypoint /app/seed api`. In Git Bash prefix compose with `MSYS_NO_PATHCONV=1`. Don't run it alongside a native `go run` (both use 1323).
