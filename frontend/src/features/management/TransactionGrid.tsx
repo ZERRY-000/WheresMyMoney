@@ -1,9 +1,9 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, CircleDashed, Loader2, Plus, X } from 'lucide-react'
+import { Check, CircleAlert, CircleDashed, Loader2, Plus, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, type Dispatch, type KeyboardEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
-import { createTransactionsBatch, listTransactions } from '@/api'
+import { ApiError, createTransactionsBatch, listTransactions } from '@/api'
 import { Button } from '@/components/ui/button'
 import { useLoadMore } from '@/hooks/useLoadMore'
 import { dateFmt, timeFmt } from '@/lib/date'
@@ -59,7 +59,8 @@ export function TransactionGrid({
   const status = rows.map((r) => {
     const issues = rowIssues(r, byId)
     const blank = isBlank(r)
-    return { issues, blank, ready: !blank && Object.keys(issues).length === 0 }
+    // A row the backend rejected waits for an edit, so Save doesn't send it back unchanged.
+    return { issues, blank, ready: !blank && Object.keys(issues).length === 0 && !r.serverError }
   })
   const readyRows = rows.filter((_, i) => status[i].ready)
   const startedCount = status.filter((s) => !s.blank).length
@@ -73,7 +74,17 @@ export function TransactionGrid({
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       toast.success(`Saved ${created.length} row${created.length > 1 ? 's' : ''}`)
     },
-    onError: (err) => toast.error(`Save failed: ${err instanceof Error ? err.message : String(err)}`),
+    onError: (err, v) => {
+      // All or nothing: a 400 lists every bad item by its index in what was sent.
+      if (err instanceof ApiError && err.itemErrors.length > 0) {
+        const errors = err.itemErrors.flatMap((e) => (v.rows[e.index] ? [{ key: v.rows[e.index].key, message: e.message }] : []))
+        dispatch({ kind: 'rejected', notebookId: v.notebookId, errors })
+        const n = errors.length
+        toast.error(`${n} row${n > 1 ? 's' : ''} rejected, nothing was saved. Fix the red rows and save again.`)
+        return
+      }
+      toast.error(`Save failed: ${err instanceof Error ? err.message : String(err)}`)
+    },
   })
 
   function onSave() {
@@ -286,12 +297,20 @@ function DraftRowView({
   const missing = Object.values(issues)
 
   return (
-    <tr className={cn('group', ready ? 'bg-mint/60' : 'bg-white', active && 'outline-2 -outline-offset-2 outline-lime-text')}>
+    <tr
+      className={cn(
+        'group',
+        row.serverError ? 'bg-red-50' : ready ? 'bg-mint/60' : 'bg-white',
+        active && 'outline-2 -outline-offset-2 outline-lime-text',
+      )}
+    >
       <td
         className="select-none border border-neutral-200 text-center"
-        title={ready ? 'Ready to save' : blank ? `Row ${index + 1}` : missing.join('\n')}
+        title={row.serverError ?? (ready ? 'Ready to save' : blank ? `Row ${index + 1}` : missing.join('\n'))}
       >
-        {ready ? (
+        {row.serverError ? (
+          <CircleAlert className="mx-auto size-4 text-red-500" aria-label={`Rejected: ${row.serverError}`} />
+        ) : ready ? (
           <Check className="mx-auto size-4 text-lime-text" aria-label="Ready" />
         ) : blank ? (
           <span className="text-xs text-neutral-300">{index + 1}</span>

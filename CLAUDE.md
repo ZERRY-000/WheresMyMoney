@@ -1,10 +1,10 @@
 # WheresMyMoney
-Expense tracker: Go backend (Echo v5, pgx v5, JWT), Postgres 17 in Docker. Frontend: Vite + React + TS SPA (mockup on mock data so far).
+Expense tracker: Go backend (Echo v5, pgx v5, JWT), Postgres 17 in Docker. Frontend: Vite + React + TS SPA on the real API (cookie login).
 
 ## Layout
 - `backend/internal/{handler,service,repository,model,middleware,router}`: requests go handler → service → repository.
 - New resources follow the notebook code as the pattern.
-- `frontend/src`: `api/` (the only data layer; mock now, real `fetch` later), `mock/`, `pages/`, `features/<page>/`, `components/ui/` (shadcn). Tailwind v4 colour tokens from the Figma draft are in `index.css`.
+- `frontend/src`: `api/` (the only data layer: `fetch('/api/...')`, failures throw `ApiError`), `pages/`, `features/<page>/`, `components/ui/` (shadcn). Tailwind v4 colour tokens from the Figma draft are in `index.css`.
 - `backend/migrations`: SQL migrations. `docs/er-diagram.drawio`: ER diagram of the schema.
 - `bruno/`: Bruno API test collection (YAML). Env file holds only `URL`; scripts use `bru.setVar`, never `setEnvVar`, so no token is written to git.
 - `docs/backend/<package>/`: HTML docs per Go file, built from `docs/_src/` by the `html-docs` skill.

@@ -11,7 +11,7 @@ export default defineConfig({
   },
   server: {
     // Same origin as the page, so the backend's auth cookie works without CORS.
-    // Unused while src/api is mocked.
+    // src/api calls /api/...; the prefix is stripped before it reaches the Go API.
     proxy: {
       '/api': {
         target: 'http://localhost:1323',

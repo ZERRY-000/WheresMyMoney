@@ -48,10 +48,20 @@ export function AuthButton({ className, ...props }: ButtonHTMLAttributes<HTMLBut
     <button
       {...props}
       className={cn(
-        'mt-1 h-[54px] w-[140px] select-none bg-[#101010] text-2xl text-white shadow-[6px_6px_0_0_var(--color-lime)] transition-transform active:translate-x-[3px] active:translate-y-[3px] active:shadow-[3px_3px_0_0_var(--color-lime)]',
+        'mt-1 h-[54px] w-[140px] select-none bg-[#101010] text-2xl text-white shadow-[6px_6px_0_0_var(--color-lime)] transition-transform active:translate-x-[3px] active:translate-y-[3px] active:shadow-[3px_3px_0_0_var(--color-lime)] disabled:cursor-wait disabled:opacity-60',
         className,
       )}
     />
+  )
+}
+
+/** The backend's error under the form ("invalid email or password", ...). Not in the draft. */
+export function FormError({ message }: { message: string | null }) {
+  if (!message) return null
+  return (
+    <p role="alert" className="w-full text-sm text-red-600">
+      {message}
+    </p>
   )
 }
 

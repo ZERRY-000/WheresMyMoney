@@ -16,6 +16,9 @@ export interface DraftRow {
   detail: string
   amount: string // what the user typed, in baht
   touched: Partial<Record<Field, boolean>>
+  // Why the backend rejected this row on the last save (POST .../batch errors[].message).
+  // Cleared as soon as the row is edited.
+  serverError?: string
 }
 
 export type DraftState = Record<string, DraftRow[]> // notebook id -> rows
@@ -27,6 +30,7 @@ export type DraftAction =
   | { kind: 'touchAll'; notebookId: string }
   | { kind: 'remove'; notebookId: string; key: string }
   | { kind: 'removeMany'; notebookId: string; keys: string[] }
+  | { kind: 'rejected'; notebookId: string; errors: { key: string; message: string }[] } // a batch save's 400
   | { kind: 'drop'; notebookId: string } // the notebook was deleted: forget all its rows
 
 export function newRow(partial: Partial<DraftRow> = {}): DraftRow {
@@ -52,7 +56,7 @@ export function draftReducer(state: DraftState, a: DraftAction): DraftState {
     case 'add':
       return set([...rows, newRow(a.row)])
     case 'update':
-      return patchRow(a.key, (r) => ({ ...r, ...a.patch }))
+      return patchRow(a.key, (r) => ({ ...r, ...a.patch, serverError: undefined }))
     case 'touch':
       return patchRow(a.key, (r) => ({ ...r, touched: { ...r.touched, [a.field]: true } }))
     case 'touchAll':
@@ -61,6 +65,10 @@ export function draftReducer(state: DraftState, a: DraftAction): DraftState {
       return set(rows.filter((r) => r.key !== a.key))
     case 'removeMany':
       return set(rows.filter((r) => !a.keys.includes(r.key)))
+    case 'rejected': {
+      const byKey = new Map(a.errors.map((e) => [e.key, e.message]))
+      return set(rows.map((r) => (byKey.has(r.key) ? { ...r, serverError: byKey.get(r.key) } : r)))
+    }
     case 'drop': {
       const next = { ...state }
       delete next[a.notebookId]
