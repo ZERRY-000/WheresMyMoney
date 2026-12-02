@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react'
 import type { Category, TxType } from '@/types'
 
 import { CategoryChip, CategoryTag } from './CategoryChip'
-import { CreateCategoryDialog } from './CreateCategoryDialog'
+import { CreateCategoryDialog, EditCategoryDialog } from './CreateCategoryDialog'
 import { DeleteCategoryDialog } from './DeleteCategoryDialog'
 
 // Figma: category-bar (1:313). One row per type. On Management a click puts the category
 // into the grid row being edited; on the Dashboard it toggles a filter. The parent decides.
 // The "+" at the end of a row opens the create popup with that row's type, on both pages.
-// "Edit" switches the chips to delete mode: a click does nothing, the × asks to delete.
+// "Edit" switches the chips to edit mode: a click opens the popup to rename or recolour, the
+// × asks to delete.
 export function CategoryBar({
   categories,
   selectedIds,
@@ -25,6 +26,7 @@ export function CategoryBar({
 }) {
   const [createType, setCreateType] = useState<TxType | null>(null)
   const [editing, setEditing] = useState(false)
+  const [toEdit, setToEdit] = useState<Category | null>(null)
   const [toDelete, setToDelete] = useState<Category | null>(null)
   const rows: [TxType, string][] = [
     ['expense', 'Expense'],
@@ -32,7 +34,7 @@ export function CategoryBar({
   ]
 
   // Esc leaves edit mode, unless a popup is open (then Esc only closes the popup).
-  const popupOpen = createType !== null || toDelete !== null
+  const popupOpen = createType !== null || toEdit !== null || toDelete !== null
   useEffect(() => {
     if (!editing || popupOpen) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setEditing(false)
@@ -60,6 +62,7 @@ export function CategoryBar({
           {editing ? <Check className="size-3" /> : <Pencil className="size-3" />}
           {editing ? 'Done' : 'Edit'}
         </button>
+        {editing && <span className="text-xs text-neutral-500">click to rename · × to delete</span>}
       </div>
       <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-auto">
         {rows.map(([type, label]) => (
@@ -71,7 +74,13 @@ export function CategoryBar({
                 .filter((c) => c.type === type)
                 .map((c) =>
                   editing ? (
-                    <CategoryTag key={c.id} category={c} size="md" onDelete={() => setToDelete(c)} />
+                    <CategoryTag
+                      key={c.id}
+                      category={c}
+                      size="md"
+                      onClick={() => setToEdit(c)}
+                      onDelete={() => setToDelete(c)}
+                    />
                   ) : (
                     <CategoryChip
                       key={c.id}
@@ -98,6 +107,7 @@ export function CategoryBar({
         ))}
       </div>
       <CreateCategoryDialog type={createType} onClose={() => setCreateType(null)} />
+      <EditCategoryDialog category={toEdit} onClose={() => setToEdit(null)} />
       <DeleteCategoryDialog category={toDelete} onClose={() => setToDelete(null)} />
     </div>
   )

@@ -143,6 +143,15 @@ export function createCategory(input: CategoryInput): Promise<Category> {
 }
 
 /**
+ * PUT /categories/:id with { name, color }: 200 with the updated category. The same 400s
+ * and 409 as create, and 404 when it's missing, deleted or not the user's. No type: a
+ * category's type can't change. Transactions point at it by id, so they follow the rename.
+ */
+export function updateCategory(id: string, input: Pick<CategoryInput, 'name' | 'color'>): Promise<Category> {
+  return request('PUT', `/categories/${encodeURIComponent(id)}`, { ...input, name: input.name.trim() })
+}
+
+/**
  * DELETE /categories/:id: 204. 404 when it's missing, already deleted or not the user's.
  * A soft delete; in the same DB transaction its transactions get category_id = null, so
  * they stay in every list and total as uncategorized rows. There is no restore yet.
