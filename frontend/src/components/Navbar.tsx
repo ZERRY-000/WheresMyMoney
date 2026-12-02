@@ -31,6 +31,9 @@ export function Navbar({ variant }: { variant: 'guest' | 'member' }) {
           <NavLink to="/dashboard" className={active}>
             Dashboard
           </NavLink>
+          <NavLink to="/account" className={active}>
+            Account
+          </NavLink>
           {/* a route (pages/LogoutPage), so Management can ask about unsaved changes before it runs */}
           <NavLink to="/logout" className={item}>
             Logout

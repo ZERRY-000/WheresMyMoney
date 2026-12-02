@@ -101,6 +101,31 @@ export function getMe(): Promise<User> {
   return request('GET', '/users/me')
 }
 
+/**
+ * PUT /users/me with only the fields that change: 200 with the user. 400 on an empty
+ * username or a bad email, 409 "email already taken".
+ */
+export function updateMe(input: { username?: string; email?: string }): Promise<User> {
+  return request('PUT', '/users/me', input)
+}
+
+/**
+ * PUT /users/me/password: 204. 400 when current_password is empty or the new one isn't
+ * 8-72 characters (bytes, as on register), 403 "current password is wrong". The session
+ * stays logged in: tokens issued before the change stay valid until they expire.
+ */
+export function changePassword(input: { current_password: string; new_password: string }): Promise<void> {
+  return request('PUT', '/users/me/password', input)
+}
+
+/**
+ * DELETE /users/me: 204. A soft delete; the user's token stops working at once (the JWT
+ * middleware checks the user still exists), and their data goes with them.
+ */
+export function deleteMe(): Promise<void> {
+  return request('DELETE', '/users/me')
+}
+
 // --- notebooks ----------------------------------------------------------------------------
 
 /** GET /notebooks: the user's active notebooks. */
