@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Playwright output (test runs, HTML report, browser cache)
+test-results/
+playwright-report/
+playwright/.cache/
