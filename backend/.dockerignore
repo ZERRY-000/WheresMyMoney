@@ -1,0 +1,4 @@
+# .env holds JWT_SECRET: compose passes it at run time, it must never be baked into the image
+.env
+*.exe
+.git

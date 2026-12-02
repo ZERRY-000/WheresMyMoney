@@ -1,3 +1,6 @@
+# `docker compose up -d` starts only Postgres (for running the API and frontend natively).
+# `docker compose --profile app up -d --build` runs the whole stack: db, migrations, API
+# and the web app on http://localhost:8080.
 services:
   db:
     image: postgres:17
@@ -11,6 +14,51 @@ services:
       POSTGRES_DB: wheresmymoney
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "wheresmymoney"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Applies backend/migrations, then exits. api waits for it to finish successfully.
+  migrate:
+    profiles: ["app"]
+    image: migrate/migrate:v4.18.3
+    volumes:
+      - ./backend/migrations:/migrations:ro
+    command: ["-path", "/migrations", "-database", "postgres://postgres:postgres@db:5432/wheresmymoney?sslmode=disable", "up"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    profiles: ["app"]
+    build: ./backend
+    container_name: wheresmymoney-api
+    restart: unless-stopped
+    # JWT_SECRET (and COOKIE_SECURE) come from the same backend/.env as `go run`;
+    # only what differs inside compose is overridden below
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/wheresmymoney?sslmode=disable
+      PORT: "1323"
+      # the page's origin: SameOriginWrites rejects writes from any other
+      CORS_ORIGINS: http://localhost:8080
+    ports:
+      - "1323:1323" # for Bruno and curl; the web app goes through nginx instead
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    profiles: ["app"]
+    build: ./frontend
+    container_name: wheresmymoney-web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
 
 volumes:
   pgdata:
