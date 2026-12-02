@@ -1,12 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { toast } from 'sonner'
 
-import { listCategories, listNotebooks } from '@/api'
+import { exportTransactions, listCategories, listNotebooks } from '@/api'
 import { Navbar } from '@/components/Navbar'
 import { DateBar } from '@/features/dashboard/DateBar'
 import { NotebookTable } from '@/features/dashboard/NotebookTable'
-import { ViewBar, type DashboardView } from '@/features/dashboard/ViewBar'
+import { ViewBar, type DashboardView, type ExportFormat } from '@/features/dashboard/ViewBar'
 import { CategoryBar } from '@/features/management/CategoryBar'
 import { NotebookSidebar } from '@/features/management/NotebookSidebar'
 import { dayRangeToFilter, isDayKey, sortRange, todayKey, type DayRange } from '@/lib/date'
@@ -58,6 +59,14 @@ export function DashboardPage() {
     ...dayRangeToFilter(range),
   }
 
+  // The same filter NotebookTable reads, so the file holds exactly the rows on screen.
+  // App.tsx's MutationCache only sends a 401 to /login and shows nothing, so this is the
+  // one toast.
+  const exporter = useMutation({
+    mutationFn: (format: ExportFormat) => exportTransactions(filter, format),
+    onError: (err) => toast.error(`Export failed: ${err instanceof Error ? err.message : String(err)}`),
+  })
+
   let body: ReactNode
   if (view === 'graph') body = <Placeholder>Graph · not drafted yet</Placeholder>
   else if (notebookIds.length === 0)
@@ -99,7 +108,13 @@ export function DashboardPage() {
               })
             }
           />
-          <ViewBar value={view} onChange={(v) => update((p) => p.set('view', v))} />
+          <ViewBar
+            value={view}
+            onChange={(v) => update((p) => p.set('view', v))}
+            onExport={(format) => exporter.mutate(format)}
+            exporting={exporter.isPending ? exporter.variables : null}
+            canExport={notebookIds.length > 0}
+          />
         </main>
       </div>
     </div>

@@ -43,7 +43,9 @@ export class ApiError extends Error {
 
 export const isUnauthorized = (err: unknown) => err instanceof ApiError && err.status === 401
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+// Sends one call and returns the response only when it is 2xx; anything else becomes an
+// ApiError. Shared by request() (JSON) and exportTransactions() (a file).
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
   let res: Response
   try {
     res = await fetch(BASE + path, {
@@ -55,15 +57,20 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   } catch {
     throw new ApiError(0, 'Cannot reach the server')
   }
-  if (res.status === 204) return undefined as T
-  // Error bodies are { message } (Echo), plus errors[] on the batch route. A proxy error
-  // (API not running) has no JSON, so fall back to the status text.
-  const data: unknown = await res.json().catch(() => null)
   if (!res.ok) {
+    // Error bodies are { message } (Echo), plus errors[] on the batch route. A proxy error
+    // (API not running) has no JSON, so fall back to the status text.
+    const data: unknown = await res.json().catch(() => null)
     const { message, errors } = (data ?? {}) as { message?: string; errors?: ItemError[] }
     throw new ApiError(res.status, message || res.statusText || `HTTP ${res.status}`, errors ?? [])
   }
-  return data as T
+  return res
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await send(method, path, body)
+  if (res.status === 204) return undefined as T
+  return (await res.json().catch(() => null)) as T
 }
 
 // --- auth ---------------------------------------------------------------------------------
@@ -179,6 +186,31 @@ export function listTransactions(params: TransactionFilter & { cursor?: string |
 /** GET /transactions/summary with the same filters as listTransactions (no paging). */
 export function getTransactionSummary(filter: TransactionFilter): Promise<TransactionSummary> {
   return request('GET', `/transactions/summary?${filterQuery(filter)}`)
+}
+
+/**
+ * GET /transactions/export with the same filters plus format: every matching row as a CSV
+ * or XLSX file, which the browser then saves. A fetch rather than a plain link, so a 400
+ * or 401 comes back as an ApiError (a toast) instead of a page of JSON.
+ */
+export async function exportTransactions(filter: TransactionFilter, format: 'csv' | 'xlsx'): Promise<void> {
+  const q = filterQuery(filter)
+  q.set('format', format)
+  const res = await send('GET', `/transactions/export?${q}`)
+  const blob = await res.blob()
+  // The backend names it (transactions-YYYYMMDD.csv, in Thai time); the header is readable
+  // here because the page and the API share an origin.
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? `transactions.${format}`
+
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.append(a) // Firefox only clicks a link that is in the page
+  a.click()
+  a.remove()
+  // Some browsers read the URL after click() returns, so free it a moment later.
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 /**
