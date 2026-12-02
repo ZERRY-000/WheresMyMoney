@@ -171,8 +171,8 @@ const (
 type TransactionFilter struct {
 	NotebookIDs []uuid.UUID <span class="c">// empty: all of the user's notebooks</span>
 	Type        string
-	CategoryID  *uuid.UUID
-	From        *time.Time <span class="c">// inclusive</span>
+	CategoryIDs []uuid.UUID <span class="c">// empty: any category; otherwise uncategorized rows drop out</span>
+	From       *time.Time <span class="c">// inclusive</span>
 	To          *time.Time <span class="c">// exclusive</span>
 	After       *TransactionCursor
 	Limit       int
@@ -181,7 +181,7 @@ type TransactionFilter struct {
     <tr><th>Field</th><th>Query param</th><th>What it is</th></tr>
     <tr><td><code>NotebookIDs</code></td><td><code>notebook_id</code> (repeatable)</td><td>Selected notebooks; empty = all of the user's notebooks</td></tr>
     <tr><td><code>Type</code></td><td><code>type</code></td><td><code>"income"</code> / <code>"expense"</code></td></tr>
-    <tr><td><code>CategoryID</code></td><td><code>category_id</code></td><td>One category</td></tr>
+    <tr><td><code>CategoryIDs</code></td><td><code>category_id</code> (repeatable)</td><td>Selected categories, any of them matches; empty = any category. When set, transactions with no category drop out</td></tr>
     <tr><td><code>From</code></td><td><code>from</code></td><td>From this time, <b>inclusive</b>: <code>occurred_at &gt;= From</code></td></tr>
     <tr><td><code>To</code></td><td><code>to</code></td><td>Before this time, <b>exclusive</b>: <code>occurred_at &lt; To</code>; send the start of the next month, no need to work out the last day</td></tr>
     <tr><td><code>After</code></td><td><code>cursor</code></td><td>Continue after this position; <code>nil</code> = first page</td></tr>

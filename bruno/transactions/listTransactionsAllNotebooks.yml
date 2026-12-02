@@ -1,7 +1,7 @@
 info:
   name: listTransactionsAllNotebooks
   type: http
-  seq: 21
+  seq: 23
 
 http:
   method: GET

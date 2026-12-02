@@ -2,14 +2,50 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
+
+func TestBindTransactionFilterCategoryIDs(t *testing.T) {
+	const a, b = "0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c01", "0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c02"
+	testCases := []struct {
+		name, query string
+		want        []uuid.UUID
+	}{
+		{"none", "", nil},
+		{"one", "?category_id=" + a, []uuid.UUID{uuid.MustParse(a)}},
+		{"two", "?category_id=" + a + "&category_id=" + b, []uuid.UUID{uuid.MustParse(a), uuid.MustParse(b)}},
+		{"same twice counts once", "?category_id=" + a + "&category_id=" + a, []uuid.UUID{uuid.MustParse(a)}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			c := echo.New().NewContext(httptest.NewRequest(http.MethodGet, "/transactions"+testCase.query, nil), httptest.NewRecorder())
+			f, err := bindTransactionFilter(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(f.CategoryIDs, testCase.want) {
+				t.Errorf("CategoryIDs = %v, want %v", f.CategoryIDs, testCase.want)
+			}
+		})
+	}
+}
+
+func TestBindTransactionFilterRejectsBadCategoryID(t *testing.T) {
+	c := echo.New().NewContext(httptest.NewRequest(http.MethodGet, "/transactions?category_id=0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c01&category_id=abc", nil), httptest.NewRecorder())
+	_, err := bindTransactionFilter(c)
+	var he *echo.HTTPError
+	if !errors.As(err, &he) || he.Code != http.StatusBadRequest || he.Message != "invalid category id" {
+		t.Errorf("err = %v, want 400 invalid category id", err)
+	}
+}
 
 const batchNotebook = "/notebooks/0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7d/transactions/batch"
 

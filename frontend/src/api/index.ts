@@ -97,8 +97,7 @@ export function createCategory(input: CategoryInput): Promise<Category> {
 }
 
 // The filters shared by both transaction reads. Query string: notebook_id (repeatable),
-// category_id, from, to. category_id takes one id in the backend today; the Dashboard
-// filters several, so it is planned to become repeatable too (_script/next-task.txt).
+// category_id (repeatable, any of them matches; uncategorized rows drop out), from, to.
 function matches(t: Transaction, f: TransactionFilter): boolean {
   if (t.is_delete) return false
   // The backend joins notebooks with is_delete = FALSE, so a deleted notebook's rows drop out.

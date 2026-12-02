@@ -1,7 +1,7 @@
 info:
   name: createBatchInvalidItems
   type: http
-  seq: 54
+  seq: 56
 
 http:
   method: POST

@@ -367,7 +367,7 @@ func encodeCursor(cur model.TransactionCursor) string {
   <p>Reads the filters shared by <code>GET /transactions</code>, <code>GET /transactions/summary</code> and <code>GET /transactions/export</code> from the query string: <code>notebook_id</code>, <code>type</code>, <code>category_id</code>, <code>from</code>, <code>to</code>. Every param is optional; a bad value gives <span class="err">400</span> with a message saying what is wrong. It doesn't read <code>limit</code> or <code>cursor</code> (see <code>bindTransactionPage</code>).</p>
   <div class="code">
 <div><span class="c">// bindTransactionFilter reads the filters shared by GET /transactions and</span></div>
-<div><span class="c">// GET /transactions/summary: notebook_id (repeatable), type, category_id, from, to (RFC 3339).</span></div>
+<div><span class="c">// GET /transactions/summary: notebook_id (repeatable), type, category_id (repeatable), from, to (RFC 3339).</span></div>
 <div>func bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error) {</div>
 <div class="s1">	q := c.QueryParams()</div>
 <div class="s1">	var f model.TransactionFilter</div>
@@ -389,12 +389,16 @@ func encodeCursor(cur model.TransactionCursor) string {
 <div class="s2">		}</div>
 <div class="s2">		f.Type = typ</div>
 <div class="s2">	}</div>
-<div class="s2">	if s := q.Get("category_id"); s != "" {</div>
+<div class="s2">	seen = map[uuid.UUID]bool{}</div>
+<div class="s2">	for _, s := range q["category_id"] {</div>
 <div class="s2">		id, err := uuid.Parse(s)</div>
 <div class="s2">		if err != nil {</div>
 <div class="s2">			return f, echo.NewHTTPError(http.StatusBadRequest, "invalid category id")</div>
 <div class="s2">		}</div>
-<div class="s2">		f.CategoryID = &amp;id</div>
+<div class="s2">		if !seen[id] {</div>
+<div class="s2">			seen[id] = true</div>
+<div class="s2">			f.CategoryIDs = append(f.CategoryIDs, id)</div>
+<div class="s2">		}</div>
 <div class="s2">	}</div>
 <div class="s3">	for name, dst := range map[string]**time.Time{"from": &amp;f.From, "to": &amp;f.To} {</div>
 <div class="s3">		if s := q.Get(name); s != "" {</div>
@@ -414,7 +418,7 @@ func encodeCursor(cur model.TransactionCursor) string {
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span><code>notebook_id</code> is repeatable, read with <code>q["notebook_id"]</code> (all values); not a UUID → <span class="err">400</span> <code>invalid notebook id</code>; the same id twice counts once</span></li>
-    <li class="s2"><span class="badge">2</span><span><code>type</code> not income/expense → <span class="err">400</span>; <code>category_id</code> not a UUID → <span class="err">400</span></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>type</code> not income/expense → <span class="err">400</span>. <code>category_id</code> is repeatable too, read the same way as <code>notebook_id</code>; not a UUID → <span class="err">400</span> <code>invalid category id</code>; the same id twice counts once</span></li>
     <li class="s3"><span class="badge">3</span><span><code>from</code> / <code>to</code> must be RFC 3339 with time and timezone, e.g. <code>2026-01-01T00:00:00+07:00</code> → otherwise <span class="err">400</span>; with both, <code>from</code> must be before <code>to</code> → otherwise <span class="err">400</span> <code>from must be before to</code></span></li>
     <li class="s4"><span class="badge">4</span><span>Return the filter, with <code>After</code> and <code>Limit</code> still empty</span></li>
   </ol>
@@ -422,7 +426,7 @@ func encodeCursor(cur model.TransactionCursor) string {
     <tr><th>Name</th><th>What it is</th></tr>
     <tr><td><code>q</code></td><td>The whole query string (<code>url.Values</code>)</td></tr>
     <tr><td><code>f</code></td><td>The filter being built, starting empty (no filter)</td></tr>
-    <tr><td><code>seen</code></td><td>Notebooks already added, to drop duplicates</td></tr>
+    <tr><td><code>seen</code></td><td>Ids already added, to drop duplicates (a new map for notebooks, then for categories)</td></tr>
     <tr><td><code>dst</code></td><td>Pointer to <code>f.From</code> or <code>f.To</code>, so one loop handles both</td></tr>
   </table></div>
   <div class="note">In a URL, the <code>+</code> of a timezone (<code>+07:00</code>) is read as a space. Send it as <code>%2B07:00</code>, or use <code>Z</code> (UTC).</div>
@@ -717,7 +721,7 @@ func errorMessage(err error) string {
 	<span class="c">// JWT, so only a logged-in user can send a body this big.</span>
 	notebooks.POST("/:id/transactions/batch", tx.CreateBatch, middleware.BodyLimit(batchBodyLimit))</code></pre>
   <pre><code class="go">	transactions := e.Group("/transactions", requireAuth)
-	transactions.GET("", tx.List)            <span class="c">// ?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor=</span>
+	transactions.GET("", tx.List)            <span class="c">// ?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor= (ids repeatable)</span>
 	transactions.GET("/summary", tx.Summary) <span class="c">// same filters as above, without limit and cursor</span>
 	transactions.GET("/export", tx.Export)   <span class="c">// same filters as summary, plus format=csv|xlsx</span>
 	transactions.GET("/:id", tx.Get)

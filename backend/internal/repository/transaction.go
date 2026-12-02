@@ -61,8 +61,8 @@ func transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []an
 	if f.Type != "" {
 		add("t.type = $%d", f.Type)
 	}
-	if f.CategoryID != nil {
-		add("t.category_id = $%d", *f.CategoryID)
+	if len(f.CategoryIDs) > 0 {
+		add("t.category_id = ANY($%d)", f.CategoryIDs)
 	}
 	if f.From != nil {
 		add("t.occurred_at >= $%d", *f.From)

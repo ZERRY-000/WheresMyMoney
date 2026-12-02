@@ -1,7 +1,7 @@
 info:
   name: exportNoToken
   type: http
-  seq: 50
+  seq: 52
 
 http:
   method: GET

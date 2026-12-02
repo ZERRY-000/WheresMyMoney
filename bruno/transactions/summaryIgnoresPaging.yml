@@ -1,7 +1,7 @@
 info:
   name: summaryIgnoresPaging
   type: http
-  seq: 41
+  seq: 43
 
 http:
   method: GET

@@ -1,7 +1,7 @@
 info:
   name: listBatchNotebook
   type: http
-  seq: 53
+  seq: 55
 
 http:
   method: GET

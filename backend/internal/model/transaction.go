@@ -31,8 +31,8 @@ type Transaction struct {
 type TransactionFilter struct {
 	NotebookIDs []uuid.UUID // empty: all of the user's notebooks
 	Type        string
-	CategoryID  *uuid.UUID
-	From        *time.Time // inclusive
+	CategoryIDs []uuid.UUID // empty: any category; otherwise uncategorized rows drop out
+	From       *time.Time // inclusive
 	To          *time.Time // exclusive
 	After       *TransactionCursor
 	Limit       int
