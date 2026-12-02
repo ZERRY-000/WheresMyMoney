@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -9,6 +10,9 @@ import (
 	"wheresmymoney/internal/model"
 	"wheresmymoney/internal/repository"
 )
+
+// ErrWrongPassword means the current password given to ChangePassword doesn't match.
+var ErrWrongPassword = errors.New("current password is wrong")
 
 type UserService struct {
 	repo *repository.UserRepository
@@ -42,4 +46,22 @@ func (s *UserService) Update(ctx context.Context, id uuid.UUID, username, email 
 }
 func (s *UserService) Delete(ctx context.Context, id uuid.UUID) error {
 	return s.repo.Delete(ctx, id)
+}
+
+// ChangePassword checks the current password, then stores a hash of the next one.
+// JWTs are stateless, so a token issued before the change (on this or another device)
+// stays valid until it expires; only a future login needs the new password.
+func (s *UserService) ChangePassword(ctx context.Context, id uuid.UUID, current, next string) error {
+	hash, err := s.repo.PasswordHash(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(current)); err != nil {
+		return ErrWrongPassword
+	}
+	newHash, err := bcrypt.GenerateFromPassword([]byte(next), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	return s.repo.SetPassword(ctx, id, string(newHash))
 }

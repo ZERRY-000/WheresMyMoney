@@ -81,3 +81,37 @@ func (h *UserHandler) DeleteMe(c *echo.Context) error {
 	}
 	return c.NoContent(http.StatusNoContent)
 }
+
+type changePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+}
+
+// ChangePassword needs the current password, so a stolen session alone can't lock the
+// owner out. JWTs are stateless: a token issued before the change stays valid until it
+// expires, so other devices stay logged in until then.
+func (h *UserHandler) ChangePassword(c *echo.Context) error {
+	var req changePasswordRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	if req.CurrentPassword == "" {
+		return echo.NewHTTPError(http.StatusBadRequest, "current_password is required")
+	}
+	// same rule as register; bcrypt rejects inputs over 72 bytes
+	if len(req.NewPassword) < 8 || len(req.NewPassword) > 72 {
+		return echo.NewHTTPError(http.StatusBadRequest, "password must be 8-72 characters")
+	}
+
+	err := h.svc.ChangePassword(c.Request().Context(), middleware.UserID(c), req.CurrentPassword, req.NewPassword)
+	if errors.Is(err, service.ErrWrongPassword) {
+		return echo.NewHTTPError(http.StatusForbidden, "current password is wrong")
+	}
+	if errors.Is(err, repository.ErrUserNotFound) {
+		return echo.NewHTTPError(http.StatusNotFound, "user not found")
+	}
+	if err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusNoContent)
+}
