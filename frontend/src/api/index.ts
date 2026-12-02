@@ -3,11 +3,11 @@
 // an origin and the httpOnly token cookie that /auth/login sets is sent with every call.
 import type {
   Category,
+  ChangesInput,
+  ChangesResult,
   CategoryInput,
   Notebook,
-  Transaction,
   TransactionFilter,
-  TransactionInput,
   TransactionPage,
   TransactionSummary,
   User,
@@ -15,8 +15,12 @@ import type {
 
 const BASE = '/api'
 
-/** One entry of a 400 from the batch route: the item at `index` is invalid. */
+/**
+ * One entry of a 400 from POST /transactions/changes: the item at `index` of the `op`
+ * list (create, update or delete) is invalid.
+ */
 export interface ItemError {
+  op: 'create' | 'update' | 'delete'
   index: number
   message: string
 }
@@ -178,25 +182,13 @@ export function getTransactionSummary(filter: TransactionFilter): Promise<Transa
 }
 
 /**
- * PUT /transactions/:id with every field (same body and checks as create): 200 with the
- * saved row. 400 on a bad field or a category that isn't the user's or is of the other
- * type, 404 when the transaction is missing, deleted or not the user's. It stays in its
- * notebook.
+ * POST /transactions/changes: saves new rows (each in its notebook), edited rows (every
+ * field replaced, as PUT /transactions/:id) and deleted rows in one DB transaction, 1 to
+ * 100 items in all. 200 with the saved rows, each list in the order sent. If anything is
+ * wrong nothing is saved, and the ApiError's itemErrors lists every bad item by op and
+ * index (bad field, notebook or transaction not found, category not the user's or of the
+ * other type).
  */
-export function updateTransaction(id: string, input: TransactionInput): Promise<Transaction> {
-  return request('PUT', `/transactions/${encodeURIComponent(id)}`, input)
-}
-
-/** DELETE /transactions/:id: 204, 404 when missing or not the user's. A soft delete, no restore yet. */
-export function deleteTransaction(id: string): Promise<void> {
-  return request('DELETE', `/transactions/${encodeURIComponent(id)}`)
-}
-
-/**
- * POST /notebooks/:id/transactions/batch with { items: [...] } (1 to 100), all or nothing:
- * 201 with the created rows in the same order. If any item is invalid nothing is saved and
- * the ApiError's itemErrors lists every invalid item by its index in `items`.
- */
-export function createTransactionsBatch(notebookId: string, items: TransactionInput[]): Promise<Transaction[]> {
-  return request('POST', `/notebooks/${encodeURIComponent(notebookId)}/transactions/batch`, { items })
+export function saveChanges(changes: ChangesInput): Promise<ChangesResult> {
+  return request('POST', '/transactions/changes', changes)
 }

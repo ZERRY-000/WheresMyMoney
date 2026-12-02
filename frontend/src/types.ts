@@ -63,6 +63,21 @@ export interface TransactionInput {
   occurred_at: string
 }
 
+// Body of POST /transactions/changes (handler/transaction.go changesRequest). Each list
+// may be empty; 1 to 100 items in all.
+export interface ChangesInput {
+  create: (TransactionInput & { notebook_id: string })[]
+  update: (TransactionInput & { id: string })[]
+  delete: string[] // transaction ids
+}
+
+// 200 of POST /transactions/changes (model.TransactionChangesResult), in the order sent.
+export interface ChangesResult {
+  created: Transaction[]
+  updated: Transaction[]
+  deleted: string[]
+}
+
 export interface TransactionPage {
   items: Transaction[]
   next_cursor: string | null // null on the last page
