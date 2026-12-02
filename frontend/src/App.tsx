@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import { ApiError, isUnauthorized, ME_KEY } from '@/api'
 import { RequireAuth } from '@/components/RequireAuth'
 import { Toaster } from '@/components/ui/sonner'
+import { AccountPage } from '@/pages/AccountPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { LandingPage } from '@/pages/LandingPage'
 import { LoginPage } from '@/pages/LoginPage'
@@ -38,6 +39,7 @@ const router = createBrowserRouter([
   { path: '/logout', element: <LogoutPage /> },
   { path: '/management', element: <RequireAuth><ManagementPage /></RequireAuth> },
   { path: '/dashboard', element: <RequireAuth><DashboardPage /></RequireAuth> },
+  { path: '/account', element: <RequireAuth><AccountPage /></RequireAuth> },
   { path: '*', element: <Navigate to="/" replace /> },
 ])
 

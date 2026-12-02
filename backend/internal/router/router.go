@@ -57,6 +57,7 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	me.GET("", h.GetMe)
 	me.PUT("", h.UpdateMe)
 	me.DELETE("", h.DeleteMe)
+	me.PUT("/password", h.ChangePassword) // tokens issued before the change stay valid until they expire
 
 	notebooks := e.Group("/notebooks", requireAuth)
 	notebooks.GET("", nb.List)

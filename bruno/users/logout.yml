@@ -1,7 +1,7 @@
 info:
   name: logout
   type: http
-  seq: 7
+  seq: 12
 
 http:
   method: POST

@@ -59,6 +59,34 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (model.Us
 	return u, err
 }
 
+// PasswordHash loads only the bcrypt hash of an active user, for changing the password.
+// The column is nullable (000003), so a NULL comes back as "", which no password matches.
+func (r *UserRepository) PasswordHash(ctx context.Context, id uuid.UUID) (string, error) {
+	var hash string
+	err := r.db.QueryRow(ctx,
+		`SELECT COALESCE(password_hash, '') FROM users WHERE id = $1 AND is_delete = FALSE`, id,
+	).Scan(&hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrUserNotFound
+	}
+	return hash, err
+}
+
+// SetPassword replaces an active user's bcrypt hash. users has no updated_at column, so
+// only the hash changes.
+func (r *UserRepository) SetPassword(ctx context.Context, id uuid.UUID, passwordHash string) error {
+	tag, err := r.db.Exec(ctx,
+		`UPDATE users SET password_hash = $1 WHERE id = $2 AND is_delete = FALSE`, passwordHash, id,
+	)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 { // no such user, or deleted meanwhile
+		return ErrUserNotFound
+	}
+	return nil
+}
+
 func (r *UserRepository) Create(ctx context.Context, username, email, passwordHash string) (model.User, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
