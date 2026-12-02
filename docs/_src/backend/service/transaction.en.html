@@ -154,10 +154,10 @@
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>The handler calls <code>Search</code> and turns the cursor into <code>next_cursor</code> (<code>handler/transaction.go</code>)</h3>
-  {{pre:backend/internal/handler/transaction.go:224-242}}
+  {{pre:backend/internal/handler/transaction.go:228-246}}
   <h3>The handler calls <code>Summary</code> with a filter that has no limit or cursor (<code>handler/transaction.go</code>)</h3>
-  {{pre:backend/internal/handler/transaction.go:244-256}}
+  {{pre:backend/internal/handler/transaction.go:248-260}}
   <h3>The handler calls <code>CreateBatch</code> and turns a <code>*BatchError</code> into <code>errors[]</code> (<code>handler/transaction.go</code>)</h3>
-  {{pre:backend/internal/handler/transaction.go:331-342}}
+  {{pre:backend/internal/handler/transaction.go:335-346}}
   <h3>Built in <code>cmd/api/main.go</code> (sharing <code>nbRepo</code>, <code>catRepo</code> with the other services)</h3>
   {{pre:backend/cmd/api/main.go:51-56}}

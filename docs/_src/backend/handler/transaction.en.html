@@ -155,11 +155,11 @@
 
   <h2 id="bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Reads the filters shared by <code>GET /transactions</code>, <code>GET /transactions/summary</code> and <code>GET /transactions/export</code> from the query string: <code>notebook_id</code>, <code>type</code>, <code>category_id</code>, <code>from</code>, <code>to</code>. Every param is optional; a bad value gives <span class="err">400</span> with a message saying what is wrong. It doesn't read <code>limit</code> or <code>cursor</code> (see <code>bindTransactionPage</code>).</p>
-  {{code:backend/internal/handler/transaction.go:154-197:s1=157-170,s2=171-183,s3=184-195,s4=196-196}}
+  {{code:backend/internal/handler/transaction.go:154-201:s1=157-170,s2=171-187,s3=188-199,s4=200-200}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span><code>notebook_id</code> is repeatable, read with <code>q["notebook_id"]</code> (all values); not a UUID → <span class="err">400</span> <code>invalid notebook id</code>; the same id twice counts once</span></li>
-    <li class="s2"><span class="badge">2</span><span><code>type</code> not income/expense → <span class="err">400</span>; <code>category_id</code> not a UUID → <span class="err">400</span></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>type</code> not income/expense → <span class="err">400</span>. <code>category_id</code> is repeatable too, read the same way as <code>notebook_id</code>; not a UUID → <span class="err">400</span> <code>invalid category id</code>; the same id twice counts once</span></li>
     <li class="s3"><span class="badge">3</span><span><code>from</code> / <code>to</code> must be RFC 3339 with time and timezone, e.g. <code>2026-01-01T00:00:00+07:00</code> → otherwise <span class="err">400</span>; with both, <code>from</code> must be before <code>to</code> → otherwise <span class="err">400</span> <code>from must be before to</code></span></li>
     <li class="s4"><span class="badge">4</span><span>Return the filter, with <code>After</code> and <code>Limit</code> still empty</span></li>
   </ol>
@@ -167,14 +167,14 @@
     <tr><th>Name</th><th>What it is</th></tr>
     <tr><td><code>q</code></td><td>The whole query string (<code>url.Values</code>)</td></tr>
     <tr><td><code>f</code></td><td>The filter being built, starting empty (no filter)</td></tr>
-    <tr><td><code>seen</code></td><td>Notebooks already added, to drop duplicates</td></tr>
+    <tr><td><code>seen</code></td><td>Ids already added, to drop duplicates (a new map for notebooks, then for categories)</td></tr>
     <tr><td><code>dst</code></td><td>Pointer to <code>f.From</code> or <code>f.To</code>, so one loop handles both</td></tr>
   </table></div>
   <div class="note">In a URL, the <code>+</code> of a timezone (<code>+07:00</code>) is read as a space. Send it as <code>%2B07:00</code>, or use <code>Z</code> (UTC).</div>
 
   <h2 id="bindTransactionPage"><code>bindTransactionPage(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Only for <code>GET /transactions</code>: reads the filters with <code>bindTransactionFilter</code>, then the paging params.</p>
-  {{code:backend/internal/handler/transaction.go:199-222:s1=201-204,s2=205-213,s3=214-220}}
+  {{code:backend/internal/handler/transaction.go:203-226:s1=205-208,s2=209-217,s3=218-224}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Read the filters with <code>bindTransactionFilter</code> → <span class="err">400</span></span></li>
@@ -190,7 +190,7 @@
 
   <h2 id="List"><code>(h *TransactionHandler) List(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>GET /transactions</code> returns one page from the selected notebooks (none selected = all), newest first. For the next page, send <code>next_cursor</code> back as <code>?cursor=</code> <b>with the same filters</b>.</p>
-  {{code:backend/internal/handler/transaction.go:224-242:s1=228-231,s2=232-235,s3=236-240,s4=241-241}}
+  {{code:backend/internal/handler/transaction.go:228-246:s1=232-235,s2=236-239,s3=240-244,s4=245-245}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Read the filters and paging with <code>bindTransactionPage</code> → <span class="err">400</span></span></li>
@@ -202,7 +202,7 @@
 
   <h2 id="Summary"><code>(h *TransactionHandler) Summary(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>GET /transactions/summary</code> returns income, expense, balance and count of the transactions matching the same filters as <code>List</code>, in satang. Used to show the totals of the selected notebooks or time range without fetching and adding up every page.</p>
-  {{code:backend/internal/handler/transaction.go:244-256:s1=247-250,s2=251-254,s3=255-255}}
+  {{code:backend/internal/handler/transaction.go:248-260:s1=251-254,s2=255-258,s3=259-259}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Read the filters with <code>bindTransactionFilter</code> → <span class="err">400</span></span></li>
@@ -213,7 +213,7 @@
 
   <h2 id="Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>POST /notebooks/:id/transactions</code>; <code>:id</code> is the notebook id.</p>
-  {{code:backend/internal/handler/transaction.go:258-274:s1=261-264,s2=265-268,s3=269-272,s4=273-273}}
+  {{code:backend/internal/handler/transaction.go:262-278:s1=265-268,s2=269-272,s3=273-276,s4=277-277}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Parse the notebook id with <code>notebookID</code> (from <code>handler/notebook.go</code>) → <span class="err">400</span></span></li>
@@ -225,7 +225,7 @@
   <h2 id="batchRequest"><a id="itemError"></a><a id="batchErrorResponse"></a><a id="badItems"></a><code>type batchRequest, itemError, batchErrorResponse</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>batchRequest</code> is the body of <code>POST /notebooks/:id/transactions/batch</code>: <code>{"items": [...]}</code>, each item the same as the single endpoint's body.
     When some items are invalid, the 400 is a <code>batchErrorResponse</code> with one <code>itemError</code> per invalid item, so the UI can mark those rows by <code>index</code>. <code>badItems</code> writes that response.</p>
-  {{pre:backend/internal/handler/transaction.go:276-297}}
+  {{pre:backend/internal/handler/transaction.go:280-301}}
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>What it is</th></tr>
     <tr><td><code>items</code></td><td>The transactions to add, 1 to 100</td></tr>
@@ -237,7 +237,7 @@
   <h2 id="CreateBatch"><code>(h *TransactionHandler) CreateBatch(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>POST /notebooks/:id/transactions/batch</code> adds 1 to <code>maxBatchItems</code> transactions to a notebook at once, <b>all or nothing</b>. If any item is invalid, nothing is saved, and the 400 lists every invalid item with its index.
     Items are checked in two rounds: first the fields (no DB); if they all pass, the service checks the notebook and the categories. Success is <code>201</code> with the created rows, in the order sent.</p>
-  {{code:backend/internal/handler/transaction.go:299-343:s1=304-314,s2=316-329,s3=331-338,s4=339-342}}
+  {{code:backend/internal/handler/transaction.go:303-347:s1=308-318,s2=320-333,s3=335-342,s4=343-346}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Parse the notebook id → <span class="err">400</span>; bind the body → <span class="err">400</span> <code>invalid request body</code>; <code>items</code> empty or over 100 → <span class="err">400</span> <code>items must have 1 to 100 transactions</code></span></li>
@@ -256,19 +256,19 @@
 
   <h2 id="errorMessage"><code>errorMessage(err error) string</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The text an error is sent with: the <code>Message</code> of an <code>echo.HTTPError</code>, otherwise <code>err.Error()</code>. <code>CreateBatch</code> uses it with <code>transactionErr</code>, so the text in <code>errors[]</code> matches what the single endpoint answers.</p>
-  {{pre:backend/internal/handler/transaction.go:345-353}}
+  {{pre:backend/internal/handler/transaction.go:349-357}}
 
   <h2 id="Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>GET /transactions/:id</code>. Bad id: <span class="err">400</span>; missing or someone else's: <span class="err">404</span>.</p>
-  {{pre:backend/internal/handler/transaction.go:355-365}}
+  {{pre:backend/internal/handler/transaction.go:359-369}}
 
   <h2 id="Update"><code>(h *TransactionHandler) Update(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>PUT /transactions/:id</code> replaces every field, so send them all (a field left out, like <code>detail</code>, becomes <code>null</code>). A transaction can't move to another notebook.</p>
-  {{pre:backend/internal/handler/transaction.go:367-381}}
+  {{pre:backend/internal/handler/transaction.go:371-385}}
 
   <h2 id="Delete"><code>(h *TransactionHandler) Delete(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>DELETE /transactions/:id</code>, soft delete. Answers <code>204 No Content</code>; deleting again gives <span class="err">404</span>.</p>
-  {{pre:backend/internal/handler/transaction.go:383-392}}
+  {{pre:backend/internal/handler/transaction.go:387-396}}
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>Attach the routes (<code>router/router.go</code>)</h3>

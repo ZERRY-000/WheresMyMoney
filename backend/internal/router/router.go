@@ -76,7 +76,7 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	categories.DELETE("/:id", cat.Delete)
 
 	transactions := e.Group("/transactions", requireAuth)
-	transactions.GET("", tx.List)            // ?notebook_id=&type=&category_id=&from=&to=&limit=&cursor=
+	transactions.GET("", tx.List)            // ?notebook_id=&type=&category_id=&from=&to=&limit=&cursor= (ids repeatable)
 	transactions.GET("/summary", tx.Summary) // same filters as above, without limit and cursor
 	transactions.GET("/export", tx.Export)   // same filters as summary, plus format=csv|xlsx
 	transactions.GET("/:id", tx.Get)

@@ -1,7 +1,7 @@
 info:
   name: summaryByType
   type: http
-  seq: 39
+  seq: 41
 
 http:
   method: GET

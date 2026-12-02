@@ -1,7 +1,7 @@
 info:
   name: updateTransactionTypeMismatch
   type: http
-  seq: 30
+  seq: 32
 
 http:
   method: PUT

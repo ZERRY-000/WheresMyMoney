@@ -66,7 +66,7 @@
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Conditions that are always there: the notebook is the user's (<code>$1</code>), and neither notebook nor transaction is deleted</span></li>
     <li class="s2"><span class="badge">2</span><span><code>add</code>: appends the values to <code>args</code> and puts their parameter numbers into the <code>%d</code>s, so no <code>$n</code> is counted by hand and the numbers stay consecutive whichever conditions are present</span></li>
-    <li class="s3"><span class="badge">3</span><span>Add only the conditions that are set: notebooks (<code>= ANY($n)</code> takes an array), type, category, time range, and the cursor <code>(t.occurred_at, t.id) &lt; ($n, $m)</code> (a row comparison, pair by pair)</span></li>
+    <li class="s3"><span class="badge">3</span><span>Add only the conditions that are set: notebooks and categories (<code>= ANY($n)</code> takes an array; a <code>NULL</code> category never matches), type, time range, and the cursor <code>(t.occurred_at, t.id) &lt; ($n, $m)</code> (a row comparison, pair by pair)</span></li>
     <li class="s4"><span class="badge">4</span><span>Return the joined conditions and <code>args</code>; the caller can append its own parameters to <code>args</code> (e.g. <code>LIMIT</code> in <code>Search</code>)</span></li>
   </ol>
   <div class="table-wrap"><table>

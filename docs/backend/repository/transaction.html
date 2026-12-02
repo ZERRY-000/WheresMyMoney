@@ -190,8 +190,8 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
 <div class="s3">	if f.Type != "" {</div>
 <div class="s3">		add("t.type = $%d", f.Type)</div>
 <div class="s3">	}</div>
-<div class="s3">	if f.CategoryID != nil {</div>
-<div class="s3">		add("t.category_id = $%d", *f.CategoryID)</div>
+<div class="s3">	if len(f.CategoryIDs) &gt; 0 {</div>
+<div class="s3">		add("t.category_id = ANY($%d)", f.CategoryIDs)</div>
 <div class="s3">	}</div>
 <div class="s3">	if f.From != nil {</div>
 <div class="s3">		add("t.occurred_at &gt;= $%d", *f.From)</div>
@@ -209,7 +209,7 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>เงื่อนไขที่มีเสมอ: สมุดเป็นของ user (<code>$1</code>), สมุดและรายการยังไม่ถูกลบ</span></li>
     <li class="s2"><span class="badge">2</span><span><code>add</code>: เพิ่มค่าเข้า <code>args</code> แล้วแทนเลข parameter ลงใน <code>%d</code> ทำให้ไม่ต้องนับเลข <code>$n</code> เอง ถึงเงื่อนไขจะมีหรือไม่มีก็ได้เลขต่อเนื่องเสมอ</span></li>
-    <li class="s3"><span class="badge">3</span><span>เพิ่มเงื่อนไขเฉพาะที่ตั้งไว้: สมุด (<code>= ANY($n)</code> รับเป็น array), type, category, ช่วงเวลา และ cursor <code>(t.occurred_at, t.id) &lt; ($n, $m)</code> (เทียบทีละคู่แบบ row comparison)</span></li>
+    <li class="s3"><span class="badge">3</span><span>เพิ่มเงื่อนไขเฉพาะที่ตั้งไว้: สมุดและ category (<code>= ANY($n)</code> รับเป็น array, category ที่เป็น <code>NULL</code> ไม่มีทางตรง), type, ช่วงเวลา และ cursor <code>(t.occurred_at, t.id) &lt; ($n, $m)</code> (เทียบทีละคู่แบบ row comparison)</span></li>
     <li class="s4"><span class="badge">4</span><span>คืนเงื่อนไขที่ต่อกันแล้วกับ <code>args</code> caller จะต่อ parameter ของตัวเองท้าย <code>args</code> ได้อีก (เช่น <code>LIMIT</code> ใน <code>Search</code>)</span></li>
   </ol>
   <div class="table-wrap"><table>

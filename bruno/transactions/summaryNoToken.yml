@@ -1,7 +1,7 @@
 info:
   name: summaryNoToken
   type: http
-  seq: 45
+  seq: 47
 
 http:
   method: GET

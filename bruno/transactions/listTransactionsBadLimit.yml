@@ -1,7 +1,7 @@
 info:
   name: listTransactionsBadLimit
   type: http
-  seq: 24
+  seq: 26
 
 http:
   method: GET

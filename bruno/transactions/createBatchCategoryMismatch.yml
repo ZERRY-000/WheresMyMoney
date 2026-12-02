@@ -1,7 +1,7 @@
 info:
   name: createBatchCategoryMismatch
   type: http
-  seq: 55
+  seq: 57
 
 http:
   method: POST

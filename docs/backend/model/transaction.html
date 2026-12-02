@@ -171,8 +171,8 @@ const (
 type TransactionFilter struct {
 	NotebookIDs []uuid.UUID <span class="c">// empty: all of the user's notebooks</span>
 	Type        string
-	CategoryID  *uuid.UUID
-	From        *time.Time <span class="c">// inclusive</span>
+	CategoryIDs []uuid.UUID <span class="c">// empty: any category; otherwise uncategorized rows drop out</span>
+	From       *time.Time <span class="c">// inclusive</span>
 	To          *time.Time <span class="c">// exclusive</span>
 	After       *TransactionCursor
 	Limit       int
@@ -181,7 +181,7 @@ type TransactionFilter struct {
     <tr><th>Field</th><th>query param</th><th>คืออะไร</th></tr>
     <tr><td><code>NotebookIDs</code></td><td><code>notebook_id</code> (ใส่ซ้ำได้)</td><td>สมุดที่เลือก ว่าง = ทุกสมุดของ user</td></tr>
     <tr><td><code>Type</code></td><td><code>type</code></td><td><code>"income"</code> / <code>"expense"</code></td></tr>
-    <tr><td><code>CategoryID</code></td><td><code>category_id</code></td><td>category เดียว</td></tr>
+    <tr><td><code>CategoryIDs</code></td><td><code>category_id</code> (ใส่ซ้ำได้)</td><td>category ที่เลือก ตรงตัวไหนก็ได้ ว่าง = ทุก category ถ้าตั้งไว้ รายการที่ไม่มี category จะไม่ติดมา</td></tr>
     <tr><td><code>From</code></td><td><code>from</code></td><td>ตั้งแต่เวลานี้ (<b>รวม</b>) <code>occurred_at &gt;= From</code></td></tr>
     <tr><td><code>To</code></td><td><code>to</code></td><td>ก่อนเวลานี้ (<b>ไม่รวม</b>) <code>occurred_at &lt; To</code> ส่งต้นเดือนถัดไปได้เลยไม่ต้องคิดวันสุดท้าย</td></tr>
     <tr><td><code>After</code></td><td><code>cursor</code></td><td>เริ่มต่อจากตำแหน่งนี้ <code>nil</code> = หน้าแรก</td></tr>

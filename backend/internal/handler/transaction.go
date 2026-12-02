@@ -152,7 +152,7 @@ func decodeCursor(s string) (model.TransactionCursor, error) {
 }
 
 // bindTransactionFilter reads the filters shared by GET /transactions and
-// GET /transactions/summary: notebook_id (repeatable), type, category_id, from, to (RFC 3339).
+// GET /transactions/summary: notebook_id (repeatable), type, category_id (repeatable), from, to (RFC 3339).
 func bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error) {
 	q := c.QueryParams()
 	var f model.TransactionFilter
@@ -174,12 +174,16 @@ func bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error) {
 		}
 		f.Type = typ
 	}
-	if s := q.Get("category_id"); s != "" {
+	seen = map[uuid.UUID]bool{}
+	for _, s := range q["category_id"] {
 		id, err := uuid.Parse(s)
 		if err != nil {
 			return f, echo.NewHTTPError(http.StatusBadRequest, "invalid category id")
 		}
-		f.CategoryID = &id
+		if !seen[id] {
+			seen[id] = true
+			f.CategoryIDs = append(f.CategoryIDs, id)
+		}
 	}
 	for name, dst := range map[string]**time.Time{"from": &f.From, "to": &f.To} {
 		if s := q.Get(name); s != "" {
