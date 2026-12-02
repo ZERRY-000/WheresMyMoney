@@ -1,0 +1,38 @@
+info:
+  name: applyChangesDeletedId
+  type: http
+  seq: 73
+
+http:
+  method: POST
+  url: "{{URL}}/transactions/changes"
+  body:
+    type: json
+    data: |-
+      {
+        "update": [
+          { "id": "{{changesCreatedId}}", "type": "income", "topic": "Fine", "amount": 1 }
+        ],
+        "delete": ["{{changesVictimId}}"]
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("an already deleted id is not found, and nothing is saved", function () {
+          expect(res.status).to.equal(400);
+          expect(res.body.errors).to.deep.equal([
+            { op: "delete", index: 0, message: "transaction not found" }
+          ]);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -14,6 +14,7 @@ const (
 	bodyLimit      = 64 * 1024  // bytes, every route but the batch one
 	batchBodyLimit = 512 * 1024 // bytes, POST /notebooks/:id/transactions/batch
 	batchPath      = "/notebooks/:id/transactions/batch"
+	changesPath    = "/transactions/changes"
 )
 
 func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.NotebookHandler, cat *handler.CategoryHandler, tx *handler.TransactionHandler, users appmw.UserChecker, jwtSecret string, corsOrigins []string) *echo.Echo {
@@ -21,11 +22,11 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.Recover())
 	// every endpoint takes small JSON, so a bigger body gets 413 before it's read.
-	// The batch route is skipped here and gets its own larger limit below, so the rest
+	// The two batch routes are skipped here and get their own larger limit below, so the rest
 	// stay at 64 KB (a future file upload route would do the same).
 	e.Use(middleware.BodyLimitWithConfig(middleware.BodyLimitConfig{
 		LimitBytes: bodyLimit,
-		Skipper:    func(c *echo.Context) bool { return c.Path() == batchPath },
+		Skipper:    func(c *echo.Context) bool { return c.Path() == batchPath || c.Path() == changesPath },
 	}))
 	// before the JWT groups, so a preflight (OPTIONS, no token) gets 204 instead of 401,
 	// and error responses like 401 still carry the CORS headers the browser needs to read them
@@ -76,7 +77,9 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	categories.DELETE("/:id", cat.Delete)
 
 	transactions := e.Group("/transactions", requireAuth)
-	transactions.GET("", tx.List)            // ?notebook_id=&type=&category_id=&from=&to=&limit=&cursor= (ids repeatable)
+	transactions.GET("", tx.List) // ?notebook_id=&type=&category_id=&from=&to=&limit=&cursor= (ids repeatable)
+	// creates + updates + deletes in one DB transaction, up to 100 items: same limit as batch
+	transactions.POST("/changes", tx.ApplyChanges, middleware.BodyLimit(batchBodyLimit))
 	transactions.GET("/summary", tx.Summary) // same filters as above, without limit and cursor
 	transactions.GET("/export", tx.Export)   // same filters as summary, plus format=csv|xlsx
 	transactions.GET("/:id", tx.Get)

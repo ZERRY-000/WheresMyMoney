@@ -19,9 +19,11 @@ var (
 )
 
 // ItemError is a problem with one item of a batch; Index is its position in the input.
+// Op names the list for ApplyChanges ("create", "update", "delete"); CreateBatch leaves it "".
 type ItemError struct {
+	Op    string
 	Index int
-	Err   error // ErrInvalidCategory or ErrCategoryTypeMismatch
+	Err   error // ErrInvalidCategory, ErrCategoryTypeMismatch, or a repository not-found error
 }
 
 // BatchError lists every item of a batch that failed a check. Nothing was saved.
@@ -122,14 +124,10 @@ func (s *TransactionService) Create(ctx context.Context, userID uuid.UUID, noteb
 	return s.repo.Create(ctx, notebookID, model.SourceManual, in)
 }
 
-// CreateBatch creates every input in the notebook, all or nothing. Each category is
-// looked up once, however many items use it. If any item has a category that isn't the
-// user's, or of another type, it returns a *BatchError listing them and saves nothing.
-func (s *TransactionService) CreateBatch(ctx context.Context, userID uuid.UUID, notebookID uuid.UUID, ins []model.TransactionInput) ([]model.Transaction, error) {
-	if _, err := s.notebooks.GetByID(ctx, userID, notebookID); err != nil {
-		return nil, err
-	}
-	types := map[uuid.UUID]string{} // category id -> its type; "" when it isn't the user's
+// categoryTypes looks up each category used by ins once, however many items use it:
+// category id -> its type, or "" when it isn't one of the user's active categories.
+func (s *TransactionService) categoryTypes(ctx context.Context, userID uuid.UUID, ins []model.TransactionInput) (map[uuid.UUID]string, error) {
+	types := map[uuid.UUID]string{}
 	for _, in := range ins {
 		if in.CategoryID == nil {
 			continue
@@ -143,22 +141,108 @@ func (s *TransactionService) CreateBatch(ctx context.Context, userID uuid.UUID, 
 		}
 		types[*in.CategoryID] = c.Type // zero Category when not found, so ""
 	}
+	return types, nil
+}
+
+// categoryErr is the problem with in's category given the looked-up types, or nil.
+func categoryErr(types map[uuid.UUID]string, in model.TransactionInput) error {
+	if in.CategoryID == nil {
+		return nil
+	}
+	switch typ := types[*in.CategoryID]; {
+	case typ == "":
+		return ErrInvalidCategory
+	case typ != in.Type:
+		return ErrCategoryTypeMismatch
+	}
+	return nil
+}
+
+// CreateBatch creates every input in the notebook, all or nothing. If any item has a
+// category that isn't the user's, or of another type, it returns a *BatchError listing
+// them and saves nothing.
+func (s *TransactionService) CreateBatch(ctx context.Context, userID uuid.UUID, notebookID uuid.UUID, ins []model.TransactionInput) ([]model.Transaction, error) {
+	if _, err := s.notebooks.GetByID(ctx, userID, notebookID); err != nil {
+		return nil, err
+	}
+	types, err := s.categoryTypes(ctx, userID, ins)
+	if err != nil {
+		return nil, err
+	}
 	var bad []ItemError
 	for i, in := range ins {
-		if in.CategoryID == nil {
-			continue
-		}
-		switch typ := types[*in.CategoryID]; {
-		case typ == "":
-			bad = append(bad, ItemError{Index: i, Err: ErrInvalidCategory})
-		case typ != in.Type:
-			bad = append(bad, ItemError{Index: i, Err: ErrCategoryTypeMismatch})
+		if err := categoryErr(types, in); err != nil {
+			bad = append(bad, ItemError{Index: i, Err: err})
 		}
 	}
 	if len(bad) > 0 {
 		return nil, &BatchError{Items: bad}
 	}
 	return s.repo.CreateBatch(ctx, notebookID, model.SourceManual, ins)
+}
+
+// ApplyChanges saves creates, updates and deletes together, all or nothing. It checks
+// everything first: each create's notebook is the user's, each category is the user's and
+// of the same type, and each updated or deleted id is one of the user's active
+// transactions. Any problem returns a *BatchError listing every bad item (with its Op and
+// Index) and saves nothing.
+func (s *TransactionService) ApplyChanges(ctx context.Context, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error) {
+	var bad []ItemError
+
+	notebookOK := map[uuid.UUID]bool{}
+	for _, c := range ch.Create {
+		if _, seen := notebookOK[c.NotebookID]; seen {
+			continue
+		}
+		_, err := s.notebooks.GetByID(ctx, userID, c.NotebookID)
+		if err != nil && !errors.Is(err, repository.ErrNotebookNotFound) {
+			return model.TransactionChangesResult{}, err
+		}
+		notebookOK[c.NotebookID] = err == nil
+	}
+
+	ins := make([]model.TransactionInput, 0, len(ch.Create)+len(ch.Update))
+	for _, c := range ch.Create {
+		ins = append(ins, c.Input)
+	}
+	ids := make([]uuid.UUID, 0, len(ch.Update)+len(ch.Delete))
+	for _, u := range ch.Update {
+		ins = append(ins, u.Input)
+		ids = append(ids, u.ID)
+	}
+	ids = append(ids, ch.Delete...)
+	types, err := s.categoryTypes(ctx, userID, ins)
+	if err != nil {
+		return model.TransactionChangesResult{}, err
+	}
+	active, err := s.repo.ActiveIDs(ctx, userID, ids)
+	if err != nil {
+		return model.TransactionChangesResult{}, err
+	}
+
+	for i, c := range ch.Create {
+		if !notebookOK[c.NotebookID] {
+			bad = append(bad, ItemError{Op: "create", Index: i, Err: repository.ErrNotebookNotFound})
+		} else if err := categoryErr(types, c.Input); err != nil {
+			bad = append(bad, ItemError{Op: "create", Index: i, Err: err})
+		}
+	}
+	for i, u := range ch.Update {
+		if !active[u.ID] {
+			bad = append(bad, ItemError{Op: "update", Index: i, Err: repository.ErrTransactionNotFound})
+		} else if err := categoryErr(types, u.Input); err != nil {
+			bad = append(bad, ItemError{Op: "update", Index: i, Err: err})
+		}
+	}
+	for i, id := range ch.Delete {
+		if !active[id] {
+			bad = append(bad, ItemError{Op: "delete", Index: i, Err: repository.ErrTransactionNotFound})
+		}
+	}
+	if len(bad) > 0 {
+		return model.TransactionChangesResult{}, &BatchError{Items: bad}
+	}
+	return s.repo.ApplyChanges(ctx, userID, ch)
 }
 func (s *TransactionService) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error) {
 	if err := s.checkCategory(ctx, userID, in); err != nil {

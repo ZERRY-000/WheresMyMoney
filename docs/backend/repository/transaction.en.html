@@ -122,8 +122,14 @@
         <span class="desc">Inserts with a UUID v7 (no ownership check; the caller must do it)</span></li>
       <li><a href="#CreateBatch"><code>CreateBatch(ctx, notebookID uuid.UUID, source string, ins []model.TransactionInput) ([]model.Transaction, error)</code></a>
         <span class="desc">Inserts every row in one DB transaction, all or nothing</span></li>
+      <li><a href="#updateTransaction"><code>const updateTransaction, deleteTransaction</code></a>
+        <span class="desc">The UPDATE and the soft delete shared by the single and the batch paths</span></li>
       <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">Replaces every user-set field</span></li>
+      <li><a href="#ActiveIDs"><code>ActiveIDs(ctx, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error)</code></a>
+        <span class="desc">Which ids are the user's active transactions</span></li>
+      <li><a href="#ApplyChanges"><code>ApplyChanges(ctx, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error)</code></a>
+        <span class="desc">Inserts, updates and deletes in one DB transaction, all or nothing</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">Soft delete (<code>is_delete = TRUE</code>)</span></li>
       <li><a href="#examples">Usage examples</a>
@@ -457,34 +463,148 @@ const insertTransaction = `INSERT INTO transactions AS t (id, notebook_id, categ
   </table></div>
   <div class="note">Tested on the real DB: 3 rows where row 2 points at a category that doesn't exist gave a foreign key error, and the notebook's row count didn't change (row 1 wasn't saved either).</div>
 
+  <h2 id="updateTransaction"><a id="deleteTransaction"></a><code>const updateTransaction, deleteTransaction</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The SQL of an update and a soft delete, shared by <code>Update</code> / <code>Delete</code> and <code>ApplyChanges</code> so both paths check the same things: <code>FROM notebooks n</code> checks ownership, and both the notebook and the transaction must not be deleted. An update with no row comes back as <code>pgx.ErrNoRows</code>; a delete changes 0 rows.</p>
+  <pre><code class="go"><span class="c">// updateTransaction is the UPDATE of Update and ApplyChanges. Arguments: category_id,</span>
+<span class="c">// type, topic, detail, amount, occurred_at, id, user id. No row: not the user's, or deleted.</span>
+const updateTransaction = `UPDATE transactions t
+	SET category_id = $1, type = $2, topic = $3, detail = $4, amount = $5, occurred_at = $6, updated_at = now()
+	FROM notebooks n
+	WHERE n.id = t.notebook_id AND t.id = $7 AND n.user_id = $8 AND n.is_delete = FALSE AND t.is_delete = FALSE
+	RETURNING ` + transactionColumns
+
+<span class="c">// deleteTransaction is the soft delete of Delete and ApplyChanges. Arguments: id, user id.</span>
+const deleteTransaction = `UPDATE transactions t SET is_delete = TRUE, updated_at = now()
+	FROM notebooks n
+	WHERE n.id = t.notebook_id AND t.id = $1 AND n.user_id = $2 AND n.is_delete = FALSE AND t.is_delete = FALSE`</code></pre>
+
   <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Replaces every user-set field and sets <code>updated_at = now()</code>. <code>UPDATE ... FROM notebooks n</code> checks ownership in the same query. Not found gives <code>ErrTransactionNotFound</code>. Checking the category is the caller's job, and a transaction can't move to another notebook.</p>
+  <p>Replaces every user-set field and sets <code>updated_at = now()</code>, with <code>updateTransaction</code>. Not found gives <code>ErrTransactionNotFound</code> (through <code>scanTransaction</code>). Checking the category is the caller's job, and a transaction can't move to another notebook.</p>
   <pre><code class="go"><span class="c">// Update replaces the user-set fields. The caller must have checked the category, if any.</span>
 func (r *TransactionRepository) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error) {
-	return scanTransaction(r.db.QueryRow(ctx,
-		`UPDATE transactions t
-		SET category_id = $1, type = $2, topic = $3, detail = $4, amount = $5, occurred_at = $6, updated_at = now()
-		FROM notebooks n
-		WHERE n.id = t.notebook_id AND t.id = $7 AND n.user_id = $8 AND n.is_delete = FALSE AND t.is_delete = FALSE
-		RETURNING `+transactionColumns,
+	return scanTransaction(r.db.QueryRow(ctx, updateTransaction,
 		in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, id, userID,
 	))
 }</code></pre>
 
+  <h2 id="ActiveIDs"><code>ActiveIDs(ctx, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Returns which of <code>ids</code> are the user's active transactions (in an active notebook), in one query with <code>= ANY($1)</code>. An id that is missing, someone else's or deleted is simply not in the map. No ids → empty map, no query.</p>
+  <pre><code class="go"><span class="c">// ActiveIDs returns which of ids are the user's active transactions (in an active notebook).</span>
+func (r *TransactionRepository) ActiveIDs(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	found := make(map[uuid.UUID]bool, len(ids))
+	if len(ids) == 0 {
+		return found, nil
+	}
+	rows, err := r.db.Query(ctx,
+		`SELECT t.id FROM transactions t JOIN notebooks n ON n.id = t.notebook_id
+		WHERE t.id = ANY($1) AND n.user_id = $2 AND n.is_delete = FALSE AND t.is_delete = FALSE`,
+		ids, userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&amp;id); err != nil {
+			return nil, err
+		}
+		found[id] = true
+	}
+	return found, rows.Err()
+}</code></pre>
+
+  <h2 id="ApplyChanges"><code>ApplyChanges(ctx, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Inserts, updates and soft-deletes in <b>one DB transaction</b>, sent to Postgres together in one <code>pgx.Batch</code> (one round trip): everything is saved or nothing is. Returns the saved rows, each list in the order it was sent. The caller must have checked the notebooks, categories and ids (<code>TransactionService.ApplyChanges</code>).</p>
+  <div class="code">
+<div><span class="c">// ApplyChanges inserts, updates and soft-deletes in one DB transaction, sent to Postgres</span></div>
+<div><span class="c">// together in one pgx.Batch: either everything is saved or nothing is. An update or</span></div>
+<div><span class="c">// delete that finds no row (deleted since the caller checked) returns</span></div>
+<div><span class="c">// ErrTransactionNotFound and rolls everything back. The caller must have checked the</span></div>
+<div><span class="c">// notebooks, categories and ids, as for Create and Update.</span></div>
+<div>func (r *TransactionRepository) ApplyChanges(ctx context.Context, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error) {</div>
+<div class="s1">	batch := &amp;pgx.Batch{}</div>
+<div class="s1">	for _, c := range ch.Create {</div>
+<div class="s1">		id, err := uuid.NewV7()</div>
+<div class="s1">		if err != nil {</div>
+<div class="s1">			return model.TransactionChangesResult{}, err</div>
+<div class="s1">		}</div>
+<div class="s1">		in := c.Input</div>
+<div class="s1">		batch.Queue(insertTransaction, id, c.NotebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, model.SourceManual)</div>
+<div class="s1">	}</div>
+<div class="s1">	for _, u := range ch.Update {</div>
+<div class="s1">		in := u.Input</div>
+<div class="s1">		batch.Queue(updateTransaction, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, u.ID, userID)</div>
+<div class="s1">	}</div>
+<div class="s1">	for _, id := range ch.Delete {</div>
+<div class="s1">		batch.Queue(deleteTransaction, id, userID)</div>
+<div class="s1">	}</div>
+<div></div>
+<div class="s2">	res := model.TransactionChangesResult{</div>
+<div class="s2">		Created: make([]model.Transaction, 0, len(ch.Create)),</div>
+<div class="s2">		Updated: make([]model.Transaction, 0, len(ch.Update)),</div>
+<div class="s2">		Deleted: make([]uuid.UUID, 0, len(ch.Delete)),</div>
+<div class="s2">	}</div>
+<div class="s3">	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {</div>
+<div class="s3">		results := tx.SendBatch(ctx, batch)</div>
+<div class="s3">		defer results.Close()</div>
+<div class="s3">		for range ch.Create {</div>
+<div class="s3">			t, err := scanTransaction(results.QueryRow())</div>
+<div class="s3">			if err != nil {</div>
+<div class="s3">				return err <span class="c">// BeginFunc rolls back</span></div>
+<div class="s3">			}</div>
+<div class="s3">			res.Created = append(res.Created, t)</div>
+<div class="s3">		}</div>
+<div class="s3">		for range ch.Update {</div>
+<div class="s3">			t, err := scanTransaction(results.QueryRow()) <span class="c">// no row: ErrTransactionNotFound</span></div>
+<div class="s3">			if err != nil {</div>
+<div class="s3">				return err</div>
+<div class="s3">			}</div>
+<div class="s3">			res.Updated = append(res.Updated, t)</div>
+<div class="s3">		}</div>
+<div class="s3">		for _, id := range ch.Delete {</div>
+<div class="s3">			tag, err := results.Exec()</div>
+<div class="s3">			if err != nil {</div>
+<div class="s3">				return err</div>
+<div class="s3">			}</div>
+<div class="s3">			if tag.RowsAffected() == 0 {</div>
+<div class="s3">				return ErrTransactionNotFound</div>
+<div class="s3">			}</div>
+<div class="s3">			res.Deleted = append(res.Deleted, id)</div>
+<div class="s3">		}</div>
+<div class="s3">		return results.Close()</div>
+<div class="s3">	})</div>
+<div class="s4">	if err != nil {</div>
+<div class="s4">		return model.TransactionChangesResult{}, err</div>
+<div class="s4">	}</div>
+<div class="s4">	return res, nil</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Queue every statement in order: <code>insertTransaction</code> per create (new <code>uuid.NewV7()</code>, source <code>model.SourceManual</code>), <code>updateTransaction</code> per update, <code>deleteTransaction</code> per delete</span></li>
+    <li class="s2"><span class="badge">2</span><span>Make the result lists, sized to fit</span></li>
+    <li class="s3"><span class="badge">3</span><span>Inside <code>pgx.BeginFunc</code>, read the results in the same order. Any error returns and rolls back; an update with no row gives <code>ErrTransactionNotFound</code> (from <code>scanTransaction</code>), and a delete with 0 rows does too</span></li>
+    <li class="s4"><span class="badge">4</span><span>Error → empty result and the error; otherwise the saved rows</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>batch</code></td><td>Every statement, sent together</td></tr>
+    <tr><td><code>res</code></td><td>The created and updated rows and the deleted ids</td></tr>
+    <tr><td><code>results</code></td><td>The batch's results, read one by one in queue order</td></tr>
+    <tr><td><code>tag</code></td><td>A delete's result; <code>RowsAffected()</code> 0 means the row was gone</td></tr>
+  </table></div>
+  <div class="note">The "not found" checks here only catch a row deleted after the service checked it (a race); then nothing at all is saved.</div>
+
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Soft delete: sets <code>is_delete = TRUE</code> instead of removing the row.</p>
+  <p>Soft delete with <code>deleteTransaction</code>: sets <code>is_delete = TRUE</code> instead of removing the row.</p>
   <div class="code">
 <div><span class="c">// Delete soft-deletes a transaction by setting is_delete = TRUE.</span></div>
 <div>func (r *TransactionRepository) Delete(ctx context.Context, userID uuid.UUID, id uuid.UUID) error {</div>
-<div class="s1">	tag, err := r.db.Exec(ctx,</div>
-<div class="s1">		`UPDATE transactions t SET is_delete = TRUE, updated_at = now()</div>
-<div class="s1">		FROM notebooks n</div>
-<div class="s1">		WHERE n.id = t.notebook_id AND t.id = $1 AND n.user_id = $2 AND n.is_delete = FALSE AND t.is_delete = FALSE`,</div>
-<div class="s1">		id, userID,</div>
-<div class="s1">	)</div>
-<div class="s1">	if err != nil {</div>
-<div class="s1">		return err</div>
-<div class="s1">	}</div>
+<div class="s1">	tag, err := r.db.Exec(ctx, deleteTransaction, id, userID)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return err</div>
+<div class="s2">	}</div>
 <div class="s2">	if tag.RowsAffected() == 0 { <span class="c">// no such transaction for this user, or already deleted</span></div>
 <div class="s2">		return ErrTransactionNotFound</div>
 <div class="s2">	}</div>
@@ -493,8 +613,8 @@ func (r *TransactionRepository) Update(ctx context.Context, userID uuid.UUID, id
 </div>
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span><code>UPDATE ... FROM notebooks</code>, only on the user's transaction that isn't deleted yet</span></li>
-    <li class="s2"><span class="badge">2</span><span>No row changed (missing, someone else's, or already deleted) → <code>ErrTransactionNotFound</code></span></li>
+    <li class="s1"><span class="badge">1</span><span>Run <code>deleteTransaction</code>, only on the user's transaction that isn't deleted yet</span></li>
+    <li class="s2"><span class="badge">2</span><span>A DB error is returned; no row changed (missing, someone else's, or already deleted) → <code>ErrTransactionNotFound</code></span></li>
     <li class="s3"><span class="badge">3</span><span>Success: return <code>nil</code></span></li>
   </ol>
 
@@ -538,7 +658,7 @@ func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f mod
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','transactionWhere','Search','Export','Summary','insertTransaction','Create','CreateBatch','Update','Delete']);
+  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','transactionWhere','Search','Export','Summary','insertTransaction','Create','CreateBatch','Update','Delete','updateTransaction','deleteTransaction','ActiveIDs','ApplyChanges']);
   // package names used in the snippets
   const PKGS = new Set(['context','errors','fmt','strconv','strings','uuid','pgx','pgxpool','model','repository','service']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)

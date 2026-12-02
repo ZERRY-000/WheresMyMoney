@@ -1,0 +1,42 @@
+info:
+  name: applyChangesInvalid
+  type: http
+  seq: 71
+
+http:
+  method: POST
+  url: "{{URL}}/transactions/changes"
+  body:
+    type: json
+    data: |-
+      {
+        "create": [
+          { "notebook_id": "{{txNotebookId}}", "type": "expense", "topic": "Never saved", "amount": 100 },
+          { "notebook_id": "{{txNotebookId}}", "type": "expense", "topic": "Bad amount", "amount": 0 }
+        ],
+        "update": [
+          { "id": "{{doomedTransactionId}}", "type": "expense", "topic": "Should not be saved", "amount": 1 }
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 400 listing the bad item by op and index", function () {
+          expect(res.status).to.equal(400);
+          expect(res.body.message).to.equal("some changes are invalid");
+          expect(res.body.errors).to.deep.equal([
+            { op: "create", index: 1, message: "amount must be a positive number of satang" }
+          ]);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

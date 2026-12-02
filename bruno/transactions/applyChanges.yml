@@ -1,0 +1,61 @@
+info:
+  name: applyChanges
+  type: http
+  seq: 69
+
+http:
+  method: POST
+  url: "{{URL}}/transactions/changes"
+  body:
+    type: json
+    data: |-
+      {
+        "create": [
+          { "notebook_id": "{{txNotebookId}}", "type": "income", "topic": "  Created by changes  ", "amount": 1500, "occurred_at": "2026-10-24T09:00:00+07:00" }
+        ],
+        "update": [
+          { "id": "{{doomedTransactionId}}", "type": "expense", "topic": "Edited by changes", "amount": 777, "category_id": "{{categoryId}}", "occurred_at": "2026-10-22T09:00:00+07:00" }
+        ],
+        "delete": ["{{changesVictimId}}"]
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 200) bru.setVar("changesCreatedId", res.body.created[0].id);
+    - type: tests
+      code: |-
+        test("returns 200 OK", function () {
+          expect(res.status).to.equal(200);
+        });
+
+        test("creates in the given notebook, trimmed", function () {
+          expect(res.body.created).to.have.length(1);
+          expect(res.body.created[0].notebook_id).to.equal(bru.getVar("txNotebookId"));
+          expect(res.body.created[0].topic).to.equal("Created by changes");
+          expect(res.body.created[0].source).to.equal("manual");
+        });
+
+        test("updates every field", function () {
+          expect(res.body.updated).to.have.length(1);
+          const t = res.body.updated[0];
+          expect(t.id).to.equal(bru.getVar("doomedTransactionId"));
+          expect(t.topic).to.equal("Edited by changes");
+          expect(t.amount).to.equal(777);
+          expect(t.category_id).to.equal(bru.getVar("categoryId"));
+        });
+
+        test("deletes", function () {
+          expect(res.body.deleted).to.deep.equal([bru.getVar("changesVictimId")]);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

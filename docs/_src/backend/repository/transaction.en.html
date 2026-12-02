@@ -1,4 +1,4 @@
-<!--config {"lang": "en", "title": "repository/transaction.go", "documented": ["ErrTransactionNotFound", "transactionColumns", "TransactionRepository", "NewTransactionRepository", "scanTransaction", "transactionWhere", "Search", "Export", "Summary", "insertTransaction", "Create", "CreateBatch", "Update", "Delete"], "pkgs": ["context", "errors", "fmt", "strconv", "strings", "uuid", "pgx", "pgxpool", "model", "repository", "service"]} -->
+<!--config {"lang": "en", "title": "repository/transaction.go", "documented": ["ErrTransactionNotFound", "transactionColumns", "TransactionRepository", "NewTransactionRepository", "scanTransaction", "transactionWhere", "Search", "Export", "Summary", "insertTransaction", "Create", "CreateBatch", "Update", "Delete", "updateTransaction", "deleteTransaction", "ActiveIDs", "ApplyChanges"], "pkgs": ["context", "errors", "fmt", "strconv", "strings", "uuid", "pgx", "pgxpool", "model", "repository", "service"]} -->
   <h1><code>repository/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/repository/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
   <p>The layer that talks to Postgres for the <code>transactions</code> table: filtered paged list, export of every row, totals, get, create (one at a time and in a batch), update and soft delete.
@@ -32,8 +32,14 @@
         <span class="desc">Inserts with a UUID v7 (no ownership check; the caller must do it)</span></li>
       <li><a href="#CreateBatch"><code>CreateBatch(ctx, notebookID uuid.UUID, source string, ins []model.TransactionInput) ([]model.Transaction, error)</code></a>
         <span class="desc">Inserts every row in one DB transaction, all or nothing</span></li>
+      <li><a href="#updateTransaction"><code>const updateTransaction, deleteTransaction</code></a>
+        <span class="desc">The UPDATE and the soft delete shared by the single and the batch paths</span></li>
       <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">Replaces every user-set field</span></li>
+      <li><a href="#ActiveIDs"><code>ActiveIDs(ctx, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error)</code></a>
+        <span class="desc">Which ids are the user's active transactions</span></li>
+      <li><a href="#ApplyChanges"><code>ApplyChanges(ctx, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error)</code></a>
+        <span class="desc">Inserts, updates and deletes in one DB transaction, all or nothing</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">Soft delete (<code>is_delete = TRUE</code>)</span></li>
       <li><a href="#examples">Usage examples</a>
@@ -182,26 +188,53 @@
   </table></div>
   <div class="note">Tested on the real DB: 3 rows where row 2 points at a category that doesn't exist gave a foreign key error, and the notebook's row count didn't change (row 1 wasn't saved either).</div>
 
-  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Replaces every user-set field and sets <code>updated_at = now()</code>. <code>UPDATE ... FROM notebooks n</code> checks ownership in the same query. Not found gives <code>ErrTransactionNotFound</code>. Checking the category is the caller's job, and a transaction can't move to another notebook.</p>
-  {{pre:backend/internal/repository/transaction.go:215-225}}
+  <h2 id="updateTransaction"><a id="deleteTransaction"></a><code>const updateTransaction, deleteTransaction</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The SQL of an update and a soft delete, shared by <code>Update</code> / <code>Delete</code> and <code>ApplyChanges</code> so both paths check the same things: <code>FROM notebooks n</code> checks ownership, and both the notebook and the transaction must not be deleted. An update with no row comes back as <code>pgx.ErrNoRows</code>; a delete changes 0 rows.</p>
+  {{pre:backend/internal/repository/transaction.go:215-226}}
 
-  <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Soft delete: sets <code>is_delete = TRUE</code> instead of removing the row.</p>
-  {{code:backend/internal/repository/transaction.go:227-242:s1=229-237,s2=238-240,s3=241-241}}
+  <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Replaces every user-set field and sets <code>updated_at = now()</code>, with <code>updateTransaction</code>. Not found gives <code>ErrTransactionNotFound</code> (through <code>scanTransaction</code>). Checking the category is the caller's job, and a transaction can't move to another notebook.</p>
+  {{pre:backend/internal/repository/transaction.go:228-233}}
+
+  <h2 id="ActiveIDs"><code>ActiveIDs(ctx, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Returns which of <code>ids</code> are the user's active transactions (in an active notebook), in one query with <code>= ANY($1)</code>. An id that is missing, someone else's or deleted is simply not in the map. No ids → empty map, no query.</p>
+  {{pre:backend/internal/repository/transaction.go:235-258}}
+
+  <h2 id="ApplyChanges"><code>ApplyChanges(ctx, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Inserts, updates and soft-deletes in <b>one DB transaction</b>, sent to Postgres together in one <code>pgx.Batch</code> (one round trip): everything is saved or nothing is. Returns the saved rows, each list in the order it was sent. The caller must have checked the notebooks, categories and ids (<code>TransactionService.ApplyChanges</code>).</p>
+  {{code:backend/internal/repository/transaction.go:260-321:s1=266-281,s2=283-287,s3=288-316,s4=317-320}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span><code>UPDATE ... FROM notebooks</code>, only on the user's transaction that isn't deleted yet</span></li>
-    <li class="s2"><span class="badge">2</span><span>No row changed (missing, someone else's, or already deleted) → <code>ErrTransactionNotFound</code></span></li>
+    <li class="s1"><span class="badge">1</span><span>Queue every statement in order: <code>insertTransaction</code> per create (new <code>uuid.NewV7()</code>, source <code>model.SourceManual</code>), <code>updateTransaction</code> per update, <code>deleteTransaction</code> per delete</span></li>
+    <li class="s2"><span class="badge">2</span><span>Make the result lists, sized to fit</span></li>
+    <li class="s3"><span class="badge">3</span><span>Inside <code>pgx.BeginFunc</code>, read the results in the same order. Any error returns and rolls back; an update with no row gives <code>ErrTransactionNotFound</code> (from <code>scanTransaction</code>), and a delete with 0 rows does too</span></li>
+    <li class="s4"><span class="badge">4</span><span>Error → empty result and the error; otherwise the saved rows</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>batch</code></td><td>Every statement, sent together</td></tr>
+    <tr><td><code>res</code></td><td>The created and updated rows and the deleted ids</td></tr>
+    <tr><td><code>results</code></td><td>The batch's results, read one by one in queue order</td></tr>
+    <tr><td><code>tag</code></td><td>A delete's result; <code>RowsAffected()</code> 0 means the row was gone</td></tr>
+  </table></div>
+  <div class="note">The "not found" checks here only catch a row deleted after the service checked it (a race); then nothing at all is saved.</div>
+
+  <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Soft delete with <code>deleteTransaction</code>: sets <code>is_delete = TRUE</code> instead of removing the row.</p>
+  {{code:backend/internal/repository/transaction.go:323-333:s1=325-325,s2=326-331,s3=332-332}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Run <code>deleteTransaction</code>, only on the user's transaction that isn't deleted yet</span></li>
+    <li class="s2"><span class="badge">2</span><span>A DB error is returned; no row changed (missing, someone else's, or already deleted) → <code>ErrTransactionNotFound</code></span></li>
     <li class="s3"><span class="badge">3</span><span>Success: return <code>nil</code></span></li>
   </ol>
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>The service calls <code>Search</code>, fetching one extra row (<code>service/transaction.go</code>)</h3>
-  {{pre:backend/internal/service/transaction.go:76-95}}
+  {{pre:backend/internal/service/transaction.go:78-97}}
   <h3>The seed calls <code>Create</code> directly (<code>cmd/seed/main.go</code>)</h3>
   {{pre:backend/cmd/seed/main.go:195-197}}
   <h3>The service calls <code>CreateBatch</code> once every category is checked (<code>service/transaction.go</code>)</h3>
-  {{pre:backend/internal/service/transaction.go:158-161}}
+  {{pre:backend/internal/service/transaction.go:178-181}}
   <h3>Built in <code>cmd/api/main.go</code></h3>
   {{pre:backend/cmd/api/main.go:55-55}}

@@ -1,4 +1,4 @@
-<!--config {"lang": "th", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionSummary", "TransactionExportRow", "TransactionInput"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
+<!--config {"lang": "th", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionSummary", "TransactionExportRow", "TransactionInput", "TransactionCreate", "TransactionUpdate", "TransactionChanges", "TransactionChangesResult"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
   <h1><code>model/transaction.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/model/transaction.go</code> · <a href="transaction.en.html">English</a></p>
   <p>struct ของ transaction: หนึ่งแถวในตาราง <code>transactions</code> (<code>Transaction</code>), ข้อมูลที่ user ส่งมาตอนสร้าง/แก้ (<code>TransactionInput</code>) เงื่อนไขกับตำแหน่งของ list แบบแบ่งหน้า (<code>TransactionFilter</code>, <code>TransactionCursor</code>) ยอดรวม (<code>TransactionSummary</code>) และแถวของไฟล์ export (<code>TransactionExportRow</code>)
@@ -21,6 +21,8 @@
         <span class="desc">transaction + ชื่อสมุดและชื่อ category หนึ่งแถวของไฟล์ export</span></li>
       <li><a href="#TransactionInput"><code>type TransactionInput struct</code></a>
         <span class="desc">field ที่ user ตั้งเองได้ตอน create และ update</span></li>
+      <li><a href="#TransactionChanges"><code>type TransactionCreate, TransactionUpdate, TransactionChanges, TransactionChangesResult</code></a>
+        <span class="desc">การสร้าง แก้ และลบที่บันทึกพร้อมกัน และผลลัพธ์</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
         <span class="desc">handler สร้าง filter, repository ใช้ input และ JSON ที่ API ตอบกลับ (list และ summary)</span></li>
     </ul>
@@ -106,6 +108,16 @@
   <p>field ที่ user ตั้งได้ handler ตรวจแล้วสร้าง struct นี้ (<code>validate</code> ใน <code>handler/transaction.go</code>) ใช้ทั้งตอน create, update และทุกรายการของ batch ไม่มี <code>ID</code>, <code>NotebookID</code>, <code>Source</code> และเวลา เพราะ server เป็นคนกำหนดเอง</p>
   {{pre:backend/internal/model/transaction.go:63-71}}
   <div class="note">update ใช้ struct เดียวกันทั้งก้อน <code>PUT /transactions/:id</code> จึงแทนที่ทุก field ถ้าไม่ส่ง <code>detail</code> มา detail เดิมจะกลายเป็น <code>null</code></div>
+
+  <h2 id="TransactionChanges"><a id="TransactionCreate"></a><a id="TransactionUpdate"></a><a id="TransactionChangesResult"></a><code>type TransactionCreate, TransactionUpdate, TransactionChanges, TransactionChangesResult</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>สิ่งที่ <code>POST /transactions/changes</code> บันทึกใน DB transaction เดียว และสิ่งที่ตอบกลับ handler สร้าง <code>TransactionChanges</code> จาก body ที่ตรวจแล้ว service และ repository รับไปใช้ตรงๆ แถวใหม่บอกสมุดของตัวเอง (บันทึกครั้งเดียวได้หลายสมุด) แถวที่แก้มี id และทุก field</p>
+  {{pre:backend/internal/model/transaction.go:73-98}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON</th><th>คืออะไร</th></tr>
+    <tr><td><code>Create</code> / <code>Update</code> / <code>Delete</code></td><td>(ไม่ได้ส่งตรงๆ)</td><td>แถวใหม่ แถวที่แก้ และ id ที่ลบ เรียงตามที่ client ส่งมา</td></tr>
+    <tr><td><code>Created</code> / <code>Updated</code></td><td><code>created</code> / <code>updated</code></td><td>แถวที่บันทึก เรียงลำดับเดิม</td></tr>
+    <tr><td><code>Deleted</code></td><td><code>deleted</code></td><td>id ที่ลบ เรียงลำดับเดิม</td></tr>
+  </table></div>
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>handler สร้าง filter จาก query string (<code>handler/transaction.go</code>)</h3>

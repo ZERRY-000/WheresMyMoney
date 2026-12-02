@@ -101,6 +101,7 @@
     <tr><td><code>GET /transactions/export?format=csv|xlsx&amp;notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="transaction_export.html#Export"><code>Export</code></a> (<code>transaction_export.go</code>)</td><td>200 ไฟล์ CSV / XLSX</td><td>400, 404</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions</code></td><td><a href="#Create"><code>Create</code></a></td><td>201 transaction</td><td>400, 404</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions/batch</code></td><td><a href="#CreateBatch"><code>CreateBatch</code></a></td><td>201 array ของ transaction</td><td>400, 404, 413</td></tr>
+    <tr><td><code>POST /transactions/changes</code></td><td><a href="#ApplyChanges"><code>ApplyChanges</code></a></td><td>200 <code>{created, updated, deleted}</code></td><td>400 (มี <code>errors[]</code>), 404</td></tr>
     <tr><td><code>GET /transactions/:id</code></td><td><a href="#Get"><code>Get</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>PUT /transactions/:id</code></td><td><a href="#Update"><code>Update</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>DELETE /transactions/:id</code></td><td><a href="#Delete"><code>Delete</code></a></td><td>204</td><td>400, 404</td></tr>
@@ -143,6 +144,12 @@
         <span class="desc">body ของ batch และรูปแบบ 400 ที่บอกรายการที่ผิดตาม index</span></li>
       <li><a href="#CreateBatch"><code>(h *TransactionHandler) CreateBatch(c *echo.Context) error</code></a>
         <span class="desc"><code>POST /notebooks/:id/transactions/batch</code> เพิ่ม 1–100 รายการ ได้หมดหรือไม่ได้เลย</span></li>
+      <li><a href="#changesRequest"><code>type changeCreate, changeUpdate, changesRequest</code></a>
+        <span class="desc">body ของ <code>POST /transactions/changes</code>: list create, update, delete</span></li>
+      <li><a href="#changeError"><code>type changeError, changesErrorResponse; badChanges(c, errs) error</code></a>
+        <span class="desc">400 ที่บอกทุกรายการที่ผิดตาม op และ index</span></li>
+      <li><a href="#ApplyChanges"><code>(h *TransactionHandler) ApplyChanges(c *echo.Context) error</code></a>
+        <span class="desc"><code>POST /transactions/changes</code>: สร้าง แก้ ลบพร้อมกัน ได้หมดหรือไม่ได้เลย</span></li>
       <li><a href="#errorMessage"><code>errorMessage(err error) string</code></a>
         <span class="desc">ข้อความของ error ที่ใส่ใน <code>errors[].message</code></span></li>
       <li><a href="#Get"><code>(h *TransactionHandler) Get(c *echo.Context) error</code></a>
@@ -657,6 +664,138 @@ func badItems(c *echo.Context, errs []itemError) error {
   </table></div>
   <div class="note">route นี้รับ body ได้ถึง 512 KB (route อื่น 64 KB) เพราะ 100 รายการที่ detail ยาวเต็มจะใหญ่ราว 340 KB และอยู่หลัง JWT คนที่ไม่ได้ login จึงส่ง body ใหญ่ไม่ได้ เกินได้ <span class="err">413</span></div>
 
+  <h2 id="changesRequest"><a id="changeCreate"></a><a id="changeUpdate"></a><code>type changeCreate, changeUpdate, changesRequest</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>body ของ <code>POST /transactions/changes</code>: มี 3 list จะไม่ส่งบาง list ก็ได้ create คือ body ของการสร้างทีละรายการบวก <code>notebook_id</code> (request เดียวจึงเพิ่มแถวได้หลายสมุด) update คือ body ของ <code>PUT</code> บวก <code>id</code> delete มีแค่ id <code>transactionRequest</code> ถูก embed ไว้ field JSON ของมันจึงอยู่ระดับเดียวกัน และเรียก <code>item.validate</code> กับแต่ละรายการได้</p>
+  <pre><code class="go"><span class="c">// changeCreate is one new row of POST /transactions/changes: a transaction body plus the</span>
+<span class="c">// notebook it goes in.</span>
+type changeCreate struct {
+	NotebookID *uuid.UUID `json:"notebook_id"`
+	transactionRequest
+}
+
+<span class="c">// changeUpdate is one edited row: the id plus every field, as for PUT /transactions/:id.</span>
+type changeUpdate struct {
+	ID *uuid.UUID `json:"id"`
+	transactionRequest
+}
+
+<span class="c">// changesRequest is the body of POST /transactions/changes. Each list may be missing.</span>
+type changesRequest struct {
+	Create []changeCreate `json:"create"`
+	Update []changeUpdate `json:"update"`
+	Delete []uuid.UUID    `json:"delete"`
+}</code></pre>
+
+  <h2 id="changeError"><a id="changesErrorResponse"></a><a id="badChanges"></a><code>type changeError, changesErrorResponse; badChanges(c, errs) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>body ของ 400 เมื่อมีบางรายการผิด: เหมือน <code>batchErrorResponse</code> แต่มี <code>op</code> บอกว่าอยู่ใน list ไหน client จึงรู้ว่า error แต่ละอันเป็นของแถวไหน</p>
+  <pre><code class="go"><span class="c">// changeError says what is wrong with one item: Op is the list ("create", "update",</span>
+<span class="c">// "delete") and Index its position in that list.</span>
+type changeError struct {
+	Op      string `json:"op"`
+	Index   int    `json:"index"`
+	Message string `json:"message"`
+}
+
+type changesErrorResponse struct {
+	Message string        `json:"message"`
+	Errors  []changeError `json:"errors"`
+}
+
+func badChanges(c *echo.Context, errs []changeError) error {
+	return c.JSON(http.StatusBadRequest, changesErrorResponse{Message: "some changes are invalid", Errors: errs})
+}</code></pre>
+<pre><code>{"message": "some changes are invalid",
+ "errors": [{"op": "create", "index": 1, "message": "amount must be a positive number of satang"},
+            {"op": "update", "index": 0, "message": "transaction not found"}]}</code></pre>
+
+  <h2 id="ApplyChanges"><code>(h *TransactionHandler) ApplyChanges(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>POST /transactions/changes</code> บันทึกแถวใหม่ แถวที่แก้ และแถวที่ลบพร้อมกัน รวม 1 ถึง <code>maxBatchItems</code> รายการ <b>ได้หมดหรือไม่ได้เลย</b> (200 พร้อมแถวที่บันทึก) ตรวจ 2 รอบเหมือน <code>CreateBatch</code> และ 400 บอกทุกรายการที่ผิดตาม <code>op</code> และ <code>index</code> ปุ่ม Save ในหน้า Management ใช้ตัวนี้</p>
+  <div class="code">
+<div>func (h *TransactionHandler) ApplyChanges(c *echo.Context) error {</div>
+<div class="s1">	var req changesRequest</div>
+<div class="s1">	if err := c.Bind(&amp;req); err != nil {</div>
+<div class="s1">		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")</div>
+<div class="s1">	}</div>
+<div class="s1">	if n := len(req.Create) + len(req.Update) + len(req.Delete); n == 0 || n &gt; maxBatchItems {</div>
+<div class="s1">		return echo.NewHTTPError(http.StatusBadRequest, "changes must have 1 to 100 items")</div>
+<div class="s1">	}</div>
+<div></div>
+<div class="s2">	now := time.Now() <span class="c">// one time for every new row without occurred_at</span></div>
+<div class="s2">	var ch model.TransactionChanges</div>
+<div class="s2">	var errs []changeError</div>
+<div class="s2">	bad := func(op string, i int, msg string) { errs = append(errs, changeError{Op: op, Index: i, Message: msg}) }</div>
+<div class="s2"></div>
+<div class="s2">	for i, item := range req.Create {</div>
+<div class="s2">		in, err := item.validate(now)</div>
+<div class="s2">		switch {</div>
+<div class="s2">		case item.NotebookID == nil:</div>
+<div class="s2">			bad("create", i, "notebook_id is required")</div>
+<div class="s2">		case err != nil:</div>
+<div class="s2">			bad("create", i, err.Error())</div>
+<div class="s2">		default:</div>
+<div class="s2">			ch.Create = append(ch.Create, model.TransactionCreate{NotebookID: *item.NotebookID, Input: in})</div>
+<div class="s2">		}</div>
+<div class="s2">	}</div>
+<div class="s2">	seen := map[uuid.UUID]bool{} <span class="c">// an id may appear once across update and delete</span></div>
+<div class="s2">	for i, item := range req.Update {</div>
+<div class="s2">		in, err := item.validate(now)</div>
+<div class="s2">		switch {</div>
+<div class="s2">		case item.ID == nil:</div>
+<div class="s2">			bad("update", i, "id is required")</div>
+<div class="s2">		case seen[*item.ID]:</div>
+<div class="s2">			bad("update", i, "transaction appears more than once")</div>
+<div class="s2">		case err != nil:</div>
+<div class="s2">			bad("update", i, err.Error())</div>
+<div class="s2">		default:</div>
+<div class="s2">			ch.Update = append(ch.Update, model.TransactionUpdate{ID: *item.ID, Input: in})</div>
+<div class="s2">		}</div>
+<div class="s2">		if item.ID != nil {</div>
+<div class="s2">			seen[*item.ID] = true</div>
+<div class="s2">		}</div>
+<div class="s2">	}</div>
+<div class="s2">	for i, id := range req.Delete {</div>
+<div class="s2">		if seen[id] {</div>
+<div class="s2">			bad("delete", i, "transaction appears more than once")</div>
+<div class="s2">		} else {</div>
+<div class="s2">			ch.Delete = append(ch.Delete, id)</div>
+<div class="s2">		}</div>
+<div class="s2">		seen[id] = true</div>
+<div class="s2">	}</div>
+<div class="s2">	if len(errs) &gt; 0 {</div>
+<div class="s2">		return badChanges(c, errs)</div>
+<div class="s2">	}</div>
+<div></div>
+<div class="s3">	res, err := h.svc.ApplyChanges(c.Request().Context(), middleware.UserID(c), ch)</div>
+<div class="s3">	var batchErr *service.BatchError</div>
+<div class="s3">	if errors.As(err, &amp;batchErr) {</div>
+<div class="s3">		for _, item := range batchErr.Items {</div>
+<div class="s3">			bad(item.Op, item.Index, errorMessage(transactionErr(item.Err)))</div>
+<div class="s3">		}</div>
+<div class="s3">		return badChanges(c, errs)</div>
+<div class="s3">	}</div>
+<div class="s4">	if err != nil {</div>
+<div class="s4">		return transactionErr(err)</div>
+<div class="s4">	}</div>
+<div class="s4">	return c.JSON(http.StatusOK, res)</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>bind body → JSON ผิด <span class="err">400</span> <code>invalid request body</code> รวมแล้ว 0 หรือเกิน 100 รายการ <span class="err">400</span> <code>changes must have 1 to 100 items</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>รอบ 1 ไม่ยิง DB: ทุก create และ update ผ่าน <code>validate</code> create ต้องมี <code>notebook_id</code> update ต้องมี <code>id</code> id เดียวกันซ้ำใน update/delete → <code>transaction appears more than once</code> มีผิด → <span class="err">400</span> บอกทั้งหมด</span></li>
+    <li class="s3"><span class="badge">3</span><span>รอบ 2: <code>h.svc.ApplyChanges</code> ตรวจสมุด category และ id ได้ <code>*service.BatchError</code> → <span class="err">400</span> ข้อความจาก <code>transactionErr</code> (<code>notebook not found</code>, <code>transaction not found</code>, <code>category not found</code>, <code>category type does not match transaction type</code>)</span></li>
+    <li class="s4"><span class="badge">4</span><span>error อื่น (แถวถูกลบระหว่างทาง <span class="err">404</span>, DB <span class="err">500</span>) ไม่งั้นตอบ <code>200</code> พร้อม <code>{created, updated, deleted}</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>req</code></td><td>body ตามที่ส่งมา</td></tr>
+    <tr><td><code>now</code></td><td>เวลาเดียวสำหรับทุกแถวใหม่ที่ไม่ส่ง <code>occurred_at</code></td></tr>
+    <tr><td><code>ch</code></td><td>การเปลี่ยนแปลงที่ตรวจแล้วส่งให้ service เฉพาะรายการที่ผ่าน</td></tr>
+    <tr><td><code>errs / bad</code></td><td>รายการที่ผิดจนถึงตอนนี้ และ helper ที่ใช้เพิ่ม</td></tr>
+    <tr><td><code>seen</code></td><td>id ที่อยู่ใน update หรือ delete แล้ว แต่ละ id จึงมีได้ครั้งเดียว</td></tr>
+  </table></div>
+  <div class="note">route นี้มี body limit 512 KB ของตัวเอง (<code>router.go</code>) เหมือน route batch</div>
+
   <h2 id="errorMessage"><code>errorMessage(err error) string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>ข้อความที่ error จะถูกส่งออกไป: ถ้าเป็น <code>echo.HTTPError</code> ใช้ <code>Message</code> ของมัน ไม่งั้นใช้ <code>err.Error()</code> <code>CreateBatch</code> ใช้คู่กับ <code>transactionErr</code> ข้อความใน <code>errors[]</code> จึงตรงกับที่ endpoint เดี่ยวตอบ</p>
   <pre><code class="go"><span class="c">// errorMessage is the text an error is sent with: the message of an echo.HTTPError,</span>
@@ -716,17 +855,17 @@ func errorMessage(err error) string {
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>ผูก route (<code>router/router.go</code>)</h3>
-  <pre><code class="go">	notebooks.POST("/:id/transactions", tx.Create)
+  <pre><code class="go">	notebooks.DELETE("/:id", nb.Delete)
+	notebooks.POST("/:id/transactions", tx.Create)
 	<span class="c">// up to 100 items, each up to ~3.5 KB of JSON, so 512 KB. It runs after the group's</span>
-	<span class="c">// JWT, so only a logged-in user can send a body this big.</span>
-	notebooks.POST("/:id/transactions/batch", tx.CreateBatch, middleware.BodyLimit(batchBodyLimit))</code></pre>
-  <pre><code class="go">	transactions := e.Group("/transactions", requireAuth)
-	transactions.GET("", tx.List)            <span class="c">// ?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor= (ids repeatable)</span>
+	<span class="c">// JWT, so only a logged-in user can send a body this big.</span></code></pre>
+  <pre><code class="go">
+	transactions := e.Group("/transactions", requireAuth)
+	transactions.GET("", tx.List) <span class="c">// ?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor= (ids repeatable)</span>
+	<span class="c">// creates + updates + deletes in one DB transaction, up to 100 items: same limit as batch</span>
+	transactions.POST("/changes", tx.ApplyChanges, middleware.BodyLimit(batchBodyLimit))
 	transactions.GET("/summary", tx.Summary) <span class="c">// same filters as above, without limit and cursor</span>
-	transactions.GET("/export", tx.Export)   <span class="c">// same filters as summary, plus format=csv|xlsx</span>
-	transactions.GET("/:id", tx.Get)
-	transactions.PUT("/:id", tx.Update)
-	transactions.DELETE("/:id", tx.Delete)</code></pre>
+	transactions.GET("/export", tx.Export)   <span class="c">// same filters as summary, plus format=csv|xlsx</span></code></pre>
   <h3>เรียกจาก client: เลือกสองสมุด กรองรายจ่ายเดือนมกราคม แล้วเลื่อนหน้า</h3>
 <pre><code>curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00&amp;limit=20" \
   -H "Authorization: Bearer $TOKEN"
@@ -746,6 +885,14 @@ curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&
 # → 400 {"message": "some items are invalid", "errors": [{"index": 1, "message": "topic is required"}]}
 #   nothing was saved, not even item 0; fix item 1 and send the whole batch again
 # → after the fix: 201 [{...Lunch...}, {...}]</code></pre>
+
+  <h3>บันทึกแถวใหม่ แถวที่แก้ และแถวที่ลบพร้อมกัน (<code>POST /transactions/changes</code>)</h3>
+<pre><code>curl -X POST localhost:1323/transactions/changes -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"create": [{"notebook_id": "&lt;notebook-id&gt;", "type": "expense", "topic": "Lunch", "amount": 8500}],
+       "update": [{"id": "&lt;transaction-id&gt;", "type": "expense", "topic": "Bus", "amount": 2000}],
+       "delete": ["&lt;other-transaction-id&gt;"]}'
+# → 200 {"created": [{...Lunch...}], "updated": [{...Bus...}], "deleted": ["&lt;other-transaction-id&gt;"]}
+# ผิดแค่รายการเดียว → 400 {"message": "some changes are invalid", "errors": [{"op": "...", "index": 0, "message": "..."}]} ไม่มีอะไรถูกบันทึก</code></pre>
 </main>
 <script>
 // Tiny Go highlighter: wraps tokens of every Go snippet in t-* spans.
@@ -753,7 +900,7 @@ curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['maxTopicLen','maxDetailLen','defaultPageSize','maxPageSize','maxBatchItems','TransactionHandler','NewTransactionHandler','transactionRequest','validate','bindTransaction','batchRequest','itemError','batchErrorResponse','badItems','errorMessage','transactionID','transactionErr','transactionPage','encodeCursor','decodeCursor','bindTransactionFilter','bindTransactionPage']);
+  const DOCUMENTED = new Set(['maxTopicLen','maxDetailLen','defaultPageSize','maxPageSize','maxBatchItems','TransactionHandler','NewTransactionHandler','transactionRequest','validate','bindTransaction','batchRequest','itemError','batchErrorResponse','badItems','errorMessage','transactionID','transactionErr','transactionPage','encodeCursor','decodeCursor','bindTransactionFilter','bindTransactionPage','changeCreate','changeUpdate','changesRequest','changeError','changesErrorResponse','badChanges']);
   // package names used in the snippets
   const PKGS = new Set(['base64','errors','http','strconv','strings','time','utf8','uuid','echo','middleware','model','repository','service','handler','appmw']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)

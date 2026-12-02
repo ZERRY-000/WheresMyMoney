@@ -32,8 +32,8 @@ type TransactionFilter struct {
 	NotebookIDs []uuid.UUID // empty: all of the user's notebooks
 	Type        string
 	CategoryIDs []uuid.UUID // empty: any category; otherwise uncategorized rows drop out
-	From       *time.Time // inclusive
-	To          *time.Time // exclusive
+	From        *time.Time  // inclusive
+	To          *time.Time  // exclusive
 	After       *TransactionCursor
 	Limit       int
 }
@@ -68,4 +68,31 @@ type TransactionInput struct {
 	Detail     *string
 	Amount     int64 // satang
 	OccurredAt time.Time
+}
+
+// TransactionCreate is one new transaction of a TransactionChanges, in its notebook.
+type TransactionCreate struct {
+	NotebookID uuid.UUID
+	Input      TransactionInput
+}
+
+// TransactionUpdate replaces every user-set field of an existing transaction.
+type TransactionUpdate struct {
+	ID    uuid.UUID
+	Input TransactionInput
+}
+
+// TransactionChanges is what POST /transactions/changes saves in one DB transaction:
+// new rows (in any of the user's notebooks), edited rows and deleted rows.
+type TransactionChanges struct {
+	Create []TransactionCreate
+	Update []TransactionUpdate
+	Delete []uuid.UUID
+}
+
+// TransactionChangesResult is the saved rows, each list in the order it was sent.
+type TransactionChangesResult struct {
+	Created []Transaction `json:"created"`
+	Updated []Transaction `json:"updated"`
+	Deleted []uuid.UUID   `json:"deleted"`
 }

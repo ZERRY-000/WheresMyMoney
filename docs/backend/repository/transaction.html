@@ -122,8 +122,14 @@
         <span class="desc">insert ด้วย UUID v7 (ไม่เช็คเจ้าของ caller ต้องเช็คเอง)</span></li>
       <li><a href="#CreateBatch"><code>CreateBatch(ctx, notebookID uuid.UUID, source string, ins []model.TransactionInput) ([]model.Transaction, error)</code></a>
         <span class="desc">insert ทุกแถวใน DB transaction เดียว ได้หมดหรือไม่ได้เลย</span></li>
+      <li><a href="#updateTransaction"><code>const updateTransaction, deleteTransaction</code></a>
+        <span class="desc">UPDATE และ soft delete ที่ใช้ร่วมกันทั้งทางเดี่ยวและทาง batch</span></li>
       <li><a href="#Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
         <span class="desc">แทนที่ field ที่ user ตั้งได้ทั้งหมด</span></li>
+      <li><a href="#ActiveIDs"><code>ActiveIDs(ctx, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error)</code></a>
+        <span class="desc">id ไหนเป็น transaction ของ user ที่ยังไม่ถูกลบ</span></li>
+      <li><a href="#ApplyChanges"><code>ApplyChanges(ctx, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error)</code></a>
+        <span class="desc">insert, update, delete ใน DB transaction เดียว ได้หมดหรือไม่ได้เลย</span></li>
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">soft delete (<code>is_delete = TRUE</code>)</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
@@ -457,34 +463,148 @@ const insertTransaction = `INSERT INTO transactions AS t (id, notebook_id, categ
   </table></div>
   <div class="note">เทสแล้วกับ DB จริง: ส่ง 3 แถวที่แถวที่ 2 ชี้ไป category ที่ไม่มีอยู่ ได้ error foreign key และจำนวนแถวในสมุดไม่เปลี่ยน (แถวที่ 1 ก็ไม่ถูกบันทึก)</div>
 
+  <h2 id="updateTransaction"><a id="deleteTransaction"></a><code>const updateTransaction, deleteTransaction</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>SQL ของการแก้และ soft delete ใช้ร่วมกันใน <code>Update</code> / <code>Delete</code> และ <code>ApplyChanges</code> ทั้งสองทางจึงตรวจเหมือนกัน: <code>FROM notebooks n</code> เช็คเจ้าของ และทั้งสมุดและ transaction ต้องยังไม่ถูกลบ update ที่ไม่เจอแถวได้ <code>pgx.ErrNoRows</code> ส่วน delete จะแก้ 0 แถว</p>
+  <pre><code class="go"><span class="c">// updateTransaction is the UPDATE of Update and ApplyChanges. Arguments: category_id,</span>
+<span class="c">// type, topic, detail, amount, occurred_at, id, user id. No row: not the user's, or deleted.</span>
+const updateTransaction = `UPDATE transactions t
+	SET category_id = $1, type = $2, topic = $3, detail = $4, amount = $5, occurred_at = $6, updated_at = now()
+	FROM notebooks n
+	WHERE n.id = t.notebook_id AND t.id = $7 AND n.user_id = $8 AND n.is_delete = FALSE AND t.is_delete = FALSE
+	RETURNING ` + transactionColumns
+
+<span class="c">// deleteTransaction is the soft delete of Delete and ApplyChanges. Arguments: id, user id.</span>
+const deleteTransaction = `UPDATE transactions t SET is_delete = TRUE, updated_at = now()
+	FROM notebooks n
+	WHERE n.id = t.notebook_id AND t.id = $1 AND n.user_id = $2 AND n.is_delete = FALSE AND t.is_delete = FALSE`</code></pre>
+
   <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>แทนที่ field ที่ user ตั้งได้ทั้งหมดและตั้ง <code>updated_at = now()</code> ใช้ <code>UPDATE ... FROM notebooks n</code> เพื่อเช็คเจ้าของใน query เดียว ไม่เจอได้ <code>ErrTransactionNotFound</code> ส่วนการเช็ค category เป็นหน้าที่ของ caller ย้ายรายการไปสมุดอื่นไม่ได้</p>
+  <p>แทนที่ field ที่ user ตั้งได้ทั้งหมดและตั้ง <code>updated_at = now()</code> ด้วย <code>updateTransaction</code> ไม่เจอได้ <code>ErrTransactionNotFound</code> (ผ่าน <code>scanTransaction</code>) การเช็ค category เป็นหน้าที่ของ caller ย้ายรายการไปสมุดอื่นไม่ได้</p>
   <pre><code class="go"><span class="c">// Update replaces the user-set fields. The caller must have checked the category, if any.</span>
 func (r *TransactionRepository) Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error) {
-	return scanTransaction(r.db.QueryRow(ctx,
-		`UPDATE transactions t
-		SET category_id = $1, type = $2, topic = $3, detail = $4, amount = $5, occurred_at = $6, updated_at = now()
-		FROM notebooks n
-		WHERE n.id = t.notebook_id AND t.id = $7 AND n.user_id = $8 AND n.is_delete = FALSE AND t.is_delete = FALSE
-		RETURNING `+transactionColumns,
+	return scanTransaction(r.db.QueryRow(ctx, updateTransaction,
 		in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, id, userID,
 	))
 }</code></pre>
 
+  <h2 id="ActiveIDs"><code>ActiveIDs(ctx, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืนว่า id ไหนใน <code>ids</code> เป็น transaction ของ user ที่ยังไม่ถูกลบ (ในสมุดที่ยังไม่ถูกลบ) ใน query เดียวด้วย <code>= ANY($1)</code> id ที่ไม่มี เป็นของคนอื่น หรือถูกลบแล้ว จะไม่อยู่ใน map ไม่มี id เลย → map ว่าง ไม่ยิง query</p>
+  <pre><code class="go"><span class="c">// ActiveIDs returns which of ids are the user's active transactions (in an active notebook).</span>
+func (r *TransactionRepository) ActiveIDs(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	found := make(map[uuid.UUID]bool, len(ids))
+	if len(ids) == 0 {
+		return found, nil
+	}
+	rows, err := r.db.Query(ctx,
+		`SELECT t.id FROM transactions t JOIN notebooks n ON n.id = t.notebook_id
+		WHERE t.id = ANY($1) AND n.user_id = $2 AND n.is_delete = FALSE AND t.is_delete = FALSE`,
+		ids, userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&amp;id); err != nil {
+			return nil, err
+		}
+		found[id] = true
+	}
+	return found, rows.Err()
+}</code></pre>
+
+  <h2 id="ApplyChanges"><code>ApplyChanges(ctx, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>insert, update และ soft delete ใน <b>DB transaction เดียว</b> ส่งไป Postgres พร้อมกันใน <code>pgx.Batch</code> เดียว (ไปกลับครั้งเดียว): บันทึกหมดหรือไม่บันทึกเลย คืนแถวที่บันทึก แต่ละ list เรียงตามที่ส่งมา caller ต้องตรวจสมุด category และ id มาก่อน (<code>TransactionService.ApplyChanges</code>)</p>
+  <div class="code">
+<div><span class="c">// ApplyChanges inserts, updates and soft-deletes in one DB transaction, sent to Postgres</span></div>
+<div><span class="c">// together in one pgx.Batch: either everything is saved or nothing is. An update or</span></div>
+<div><span class="c">// delete that finds no row (deleted since the caller checked) returns</span></div>
+<div><span class="c">// ErrTransactionNotFound and rolls everything back. The caller must have checked the</span></div>
+<div><span class="c">// notebooks, categories and ids, as for Create and Update.</span></div>
+<div>func (r *TransactionRepository) ApplyChanges(ctx context.Context, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error) {</div>
+<div class="s1">	batch := &amp;pgx.Batch{}</div>
+<div class="s1">	for _, c := range ch.Create {</div>
+<div class="s1">		id, err := uuid.NewV7()</div>
+<div class="s1">		if err != nil {</div>
+<div class="s1">			return model.TransactionChangesResult{}, err</div>
+<div class="s1">		}</div>
+<div class="s1">		in := c.Input</div>
+<div class="s1">		batch.Queue(insertTransaction, id, c.NotebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, model.SourceManual)</div>
+<div class="s1">	}</div>
+<div class="s1">	for _, u := range ch.Update {</div>
+<div class="s1">		in := u.Input</div>
+<div class="s1">		batch.Queue(updateTransaction, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, u.ID, userID)</div>
+<div class="s1">	}</div>
+<div class="s1">	for _, id := range ch.Delete {</div>
+<div class="s1">		batch.Queue(deleteTransaction, id, userID)</div>
+<div class="s1">	}</div>
+<div></div>
+<div class="s2">	res := model.TransactionChangesResult{</div>
+<div class="s2">		Created: make([]model.Transaction, 0, len(ch.Create)),</div>
+<div class="s2">		Updated: make([]model.Transaction, 0, len(ch.Update)),</div>
+<div class="s2">		Deleted: make([]uuid.UUID, 0, len(ch.Delete)),</div>
+<div class="s2">	}</div>
+<div class="s3">	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {</div>
+<div class="s3">		results := tx.SendBatch(ctx, batch)</div>
+<div class="s3">		defer results.Close()</div>
+<div class="s3">		for range ch.Create {</div>
+<div class="s3">			t, err := scanTransaction(results.QueryRow())</div>
+<div class="s3">			if err != nil {</div>
+<div class="s3">				return err <span class="c">// BeginFunc rolls back</span></div>
+<div class="s3">			}</div>
+<div class="s3">			res.Created = append(res.Created, t)</div>
+<div class="s3">		}</div>
+<div class="s3">		for range ch.Update {</div>
+<div class="s3">			t, err := scanTransaction(results.QueryRow()) <span class="c">// no row: ErrTransactionNotFound</span></div>
+<div class="s3">			if err != nil {</div>
+<div class="s3">				return err</div>
+<div class="s3">			}</div>
+<div class="s3">			res.Updated = append(res.Updated, t)</div>
+<div class="s3">		}</div>
+<div class="s3">		for _, id := range ch.Delete {</div>
+<div class="s3">			tag, err := results.Exec()</div>
+<div class="s3">			if err != nil {</div>
+<div class="s3">				return err</div>
+<div class="s3">			}</div>
+<div class="s3">			if tag.RowsAffected() == 0 {</div>
+<div class="s3">				return ErrTransactionNotFound</div>
+<div class="s3">			}</div>
+<div class="s3">			res.Deleted = append(res.Deleted, id)</div>
+<div class="s3">		}</div>
+<div class="s3">		return results.Close()</div>
+<div class="s3">	})</div>
+<div class="s4">	if err != nil {</div>
+<div class="s4">		return model.TransactionChangesResult{}, err</div>
+<div class="s4">	}</div>
+<div class="s4">	return res, nil</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>ใส่ทุกคำสั่งลง batch ตามลำดับ: <code>insertTransaction</code> ต่อแถวใหม่ (id ใหม่จาก <code>uuid.NewV7()</code>, source <code>model.SourceManual</code>), <code>updateTransaction</code> ต่อแถวที่แก้, <code>deleteTransaction</code> ต่อแถวที่ลบ</span></li>
+    <li class="s2"><span class="badge">2</span><span>สร้าง list ผลลัพธ์ จองขนาดไว้พอดี</span></li>
+    <li class="s3"><span class="badge">3</span><span>ใน <code>pgx.BeginFunc</code> อ่านผลตามลำดับเดียวกัน error ใดๆ คืนออกไปและ rollback update ที่ไม่เจอแถวได้ <code>ErrTransactionNotFound</code> (จาก <code>scanTransaction</code>) delete ที่แก้ 0 แถวก็เช่นกัน</span></li>
+    <li class="s4"><span class="badge">4</span><span>error → ผลว่างพร้อม error ไม่งั้นคืนแถวที่บันทึก</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>batch</code></td><td>ทุกคำสั่ง ส่งไปพร้อมกัน</td></tr>
+    <tr><td><code>res</code></td><td>แถวที่สร้าง แถวที่แก้ และ id ที่ลบ</td></tr>
+    <tr><td><code>results</code></td><td>ผลของ batch อ่านทีละตัวตามลำดับที่ใส่</td></tr>
+    <tr><td><code>tag</code></td><td>ผลของ delete ถ้า <code>RowsAffected()</code> เป็น 0 แปลว่าแถวหายไปแล้ว</td></tr>
+  </table></div>
+  <div class="note">การเช็ค "ไม่เจอ" ตรงนี้จับแค่กรณีแถวถูกลบหลังจาก service ตรวจไปแล้ว (race) ซึ่งจะไม่บันทึกอะไรเลย</div>
+
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>soft delete: ตั้ง <code>is_delete = TRUE</code> ไม่ลบแถวจริง</p>
+  <p>soft delete ด้วย <code>deleteTransaction</code>: ตั้ง <code>is_delete = TRUE</code> ไม่ลบแถวจริง</p>
   <div class="code">
 <div><span class="c">// Delete soft-deletes a transaction by setting is_delete = TRUE.</span></div>
 <div>func (r *TransactionRepository) Delete(ctx context.Context, userID uuid.UUID, id uuid.UUID) error {</div>
-<div class="s1">	tag, err := r.db.Exec(ctx,</div>
-<div class="s1">		`UPDATE transactions t SET is_delete = TRUE, updated_at = now()</div>
-<div class="s1">		FROM notebooks n</div>
-<div class="s1">		WHERE n.id = t.notebook_id AND t.id = $1 AND n.user_id = $2 AND n.is_delete = FALSE AND t.is_delete = FALSE`,</div>
-<div class="s1">		id, userID,</div>
-<div class="s1">	)</div>
-<div class="s1">	if err != nil {</div>
-<div class="s1">		return err</div>
-<div class="s1">	}</div>
+<div class="s1">	tag, err := r.db.Exec(ctx, deleteTransaction, id, userID)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return err</div>
+<div class="s2">	}</div>
 <div class="s2">	if tag.RowsAffected() == 0 { <span class="c">// no such transaction for this user, or already deleted</span></div>
 <div class="s2">		return ErrTransactionNotFound</div>
 <div class="s2">	}</div>
@@ -493,8 +613,8 @@ func (r *TransactionRepository) Update(ctx context.Context, userID uuid.UUID, id
 </div>
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span><code>UPDATE ... FROM notebooks</code> เฉพาะรายการของ user ที่ยังไม่ถูกลบ</span></li>
-    <li class="s2"><span class="badge">2</span><span>ไม่มีแถวถูกแก้ (ไม่มี, ของคนอื่น หรือลบไปแล้ว) → <code>ErrTransactionNotFound</code></span></li>
+    <li class="s1"><span class="badge">1</span><span>รัน <code>deleteTransaction</code> เฉพาะ transaction ของ user ที่ยังไม่ถูกลบ</span></li>
+    <li class="s2"><span class="badge">2</span><span>DB error คืนออกไป ไม่มีแถวถูกแก้ (ไม่มี, ของคนอื่น หรือลบไปแล้ว) → <code>ErrTransactionNotFound</code></span></li>
     <li class="s3"><span class="badge">3</span><span>สำเร็จ คืน <code>nil</code></span></li>
   </ol>
 
@@ -538,7 +658,7 @@ func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f mod
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','transactionWhere','Search','Export','Summary','insertTransaction','Create','CreateBatch','Update','Delete']);
+  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','transactionWhere','Search','Export','Summary','insertTransaction','Create','CreateBatch','Update','Delete','updateTransaction','deleteTransaction','ActiveIDs','ApplyChanges']);
   // package names used in the snippets
   const PKGS = new Set(['context','errors','fmt','strconv','strings','uuid','pgx','pgxpool','model','repository','service']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)
