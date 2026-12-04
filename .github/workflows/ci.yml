@@ -1,0 +1,22 @@
+# CI: checks every push. Step 1 of the tutorial: a hello-world job that only shows how a run works.
+name: CI
+
+on:
+  push:              # any branch
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+
+jobs:
+  hello:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Say hello
+        run: echo "Hello from GitHub Actions on branch ${{ github.ref_name }}"
+
+      - name: List the repo
+        run: ls -la
+
+      - name: Show the commit
+        run: git log -1 --oneline
