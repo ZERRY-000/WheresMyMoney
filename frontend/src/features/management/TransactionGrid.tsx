@@ -170,6 +170,7 @@ export function TransactionGrid({
 
           {/* new rows */}
           <tbody
+            aria-label="New rows"
             onKeyDown={(e) => navigate(e, rows.map((r) => r.key), addRow)}
             onFocus={focusTracker()}
           >
@@ -193,6 +194,7 @@ export function TransactionGrid({
 
           {/* saved rows */}
           <tbody
+            aria-label="Saved rows"
             onKeyDown={(e) => navigate(e, savedRows.map((s) => s.row.key))}
             onFocus={focusTracker(txByKey)}
           >
