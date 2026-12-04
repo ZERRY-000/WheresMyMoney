@@ -1,47 +1,41 @@
 import { defineConfig, devices } from '@playwright/test'
 
-// Playwright settings for the end-to-end (E2E) tests in e2e/.
-// Run them with `npm run e2e`. The app must already be running: this config does not start it.
-// Docs: https://playwright.dev/docs/test-configuration
+// E2E tests in e2e/, run with `npm run e2e`. The app must already be running (the docker
+// stack on :8080 by default); this config does not start it. Docs: https://playwright.dev
+//
+// Order: `setup` registers a fresh user for this run and saves its login cookie,
+// `chromium` runs every spec with that cookie, `teardown` deletes the user (and its data).
+// Nothing depends on the seed users, so the suite runs on an empty database (CI).
+
+const CI = !!process.env.CI
+const AUTH_FILE = 'e2e/.auth/user.json' // same path as AUTH_FILE in e2e/fixtures.ts
+
 export default defineConfig({
-  // Where the test files live. Playwright runs every *.spec.ts file in this folder.
   testDir: 'e2e',
-
-  // If a test fails, run it again this many times before calling it failed.
-  // On CI (where the CI env var is set) we allow 1 retry; on your machine 0, so failures show up at once.
-  retries: process.env.CI ? 1 : 0,
-
-  // How results are printed:
-  // - 'list' prints one line per test in the terminal.
-  // - 'html' also writes a report to playwright-report/; open it with `npx playwright show-report`.
-  //   `open: 'never'` stops it from opening a browser tab by itself after every run.
+  // Every test makes its own notebooks and categories, so tests can run side by side.
+  fullyParallel: true,
+  forbidOnly: CI,
+  retries: CI ? 2 : 0,
+  workers: CI ? 2 : undefined,
   reporter: [['list'], ['html', { open: 'never' }]],
 
-  // Settings shared by every test.
   use: {
-    // The address of the app. `page.goto('/login')` becomes `<baseURL>/login`.
-    // Default: the docker stack (`docker compose --profile app up -d --build`) on port 8080.
-    // To test the Vite dev server instead: E2E_URL=http://localhost:5173 npm run e2e
+    // E2E_URL=http://localhost:5173 npm run e2e tests the Vite dev server instead.
     baseURL: process.env.E2E_URL ?? 'http://localhost:8080',
-
-    // A trace is a recording of the test (every step, DOM snapshot, network call) you can replay.
-    // 'on-first-retry' records one only when a failed test is retried, so passing runs stay fast.
-    // Open one with `npx playwright show-trace <path-to-trace.zip>` or from the HTML report.
+    // The app's "today" and day keys use the browser's clock; pin it to Thai time so a
+    // CI runner on UTC sees the same days as the API's exports.
+    timezoneId: 'Asia/Bangkok',
     trace: 'on-first-retry',
-
-    // Save a screenshot of the page when a test fails (into test-results/), so you can see what went wrong.
     screenshot: 'only-on-failure',
   },
 
-  // A "project" is one browser setup to run the tests in. We only use Chromium (Chrome's engine);
-  // Firefox and WebKit (Safari) could be added here later the same way.
   projects: [
+    { name: 'setup', testMatch: /auth\.setup\.ts/, teardown: 'teardown' },
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE },
+      dependencies: ['setup'],
     },
+    { name: 'teardown', testMatch: /auth\.teardown\.ts/, use: { storageState: AUTH_FILE } },
   ],
-
-  // No `webServer` option: Playwright could start the app for us, but this repo runs the whole
-  // stack (db + api + web) in docker, which you start yourself before running the tests.
 })
