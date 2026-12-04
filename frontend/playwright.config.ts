@@ -29,13 +29,15 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
 
+  // chromium is listed first because `--ui` opens with only the first project ticked.
+  // The run order comes from dependencies/teardown, not from this list.
   projects: [
-    { name: 'setup', testMatch: /auth\.setup\.ts/, teardown: 'teardown' },
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE },
       dependencies: ['setup'],
     },
+    { name: 'setup', testMatch: /auth\.setup\.ts/, teardown: 'teardown' },
     { name: 'teardown', testMatch: /auth\.teardown\.ts/, use: { storageState: AUTH_FILE } },
   ],
 })
