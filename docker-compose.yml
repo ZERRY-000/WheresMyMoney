@@ -42,8 +42,9 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:postgres@db:5432/wheresmymoney?sslmode=disable
       PORT: "1323"
-      # the page's origin: SameOriginWrites rejects writes from any other
-      CORS_ORIGINS: http://localhost:8080
+      # the page's origin: SameOriginWrites rejects writes from any other.
+      # Overridable from the shell (CI's Bruno job sets http://localhost:5173, the origin bruno/cors expects)
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
     ports:
       - "1323:1323" # for Bruno and curl; the web app goes through nginx instead
     depends_on:
