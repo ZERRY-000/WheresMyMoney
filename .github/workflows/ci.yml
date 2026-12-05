@@ -121,3 +121,62 @@ jobs:
           name: bruno-report
           path: bruno-report/
           retention-days: 7
+
+  # Browser tests against the whole stack (db + migrations + API + nginx web on :8080).
+  # Its own job = its own runner and API, so its 7 register/login calls never share the
+  # 10/min quota with the Bruno job. No seed: every run registers and deletes its own user.
+  e2e:
+    name: E2E tests (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Create backend/.env with a random JWT secret
+        run: |
+          cp backend/.env.example backend/.env
+          sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 32)|" backend/.env
+
+      - name: Start the whole stack
+        run: docker compose --profile app up -d --build
+
+      # the API answers anything (401 here); the web page must answer 200 (--fail retries on 502 too)
+      - name: Wait for the API and the web app
+        run: |
+          curl -s -o /dev/null --retry 30 --retry-delay 2 --retry-all-errors http://localhost:1323/users/me
+          curl -s -o /dev/null --fail --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8080/
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install packages
+        working-directory: frontend
+        run: npm ci
+
+      # the Chromium build that matches the installed @playwright/test, plus its Linux libraries
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      # GitHub sets CI=true, so playwright.config.ts uses retries 2, workers 2 and forbidOnly
+      - name: Run the e2e tests
+        working-directory: frontend
+        run: npm run e2e
+
+      - name: Stack logs
+        if: failure()
+        run: docker compose --profile app logs api web
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 7
