@@ -57,3 +57,67 @@ jobs:
       # warnings are printed but exit 0; only lint errors fail the step
       - name: Lint
         run: npm run lint
+
+  # API tests against the real stack (Postgres + migrations + API image) on this runner.
+  # /auth/login + /auth/register allow 10 calls/min per IP; the three bru runs below use 9.
+  bruno:
+    name: API tests (Bruno)
+    runs-on: ubuntu-latest
+    env:
+      CORS_ORIGINS: http://localhost:5173 # the origin bruno/cors expects; docker compose reads it
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      # backend/.env isn't in git. A fresh random secret per run: the stack is thrown away afterwards
+      - name: Create backend/.env with a random JWT secret
+        run: |
+          cp backend/.env.example backend/.env
+          sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 32)|" backend/.env
+
+      # naming api starts it with what it depends on (db, migrate); web isn't needed here
+      - name: Start db, migrations and API
+        run: docker compose --profile app up -d --build api
+
+      # any HTTP answer (401 here) means the API is up
+      - name: Wait for the API
+        run: curl -s -o /dev/null --retry 30 --retry-delay 2 --retry-all-errors http://localhost:1323/users/me
+
+      # crossUser, tokens and cors log in as alice/bob
+      - name: Seed alice and bob
+        run: docker compose --profile app run --rm --entrypoint /app/seed api
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install Bruno CLI
+        run: |
+          npm install -g @usebruno/cli@4
+          mkdir -p bruno-report
+
+      # users/ is run last on its own: it ends by deleting the logged-in user
+      - name: Notebooks, categories, transactions
+        working-directory: bruno
+        run: bru run users/register.yml users/login.yml notebooks categories transactions -r --env DEV --reporter-html ../bruno-report/crud.html
+
+      - name: Cross-user, tokens, CORS (seed users)
+        working-directory: bruno
+        run: bru run crossUser tokens cors -r --env DEV --reporter-html ../bruno-report/seed-users.html
+
+      - name: Users (register, change password, delete)
+        working-directory: bruno
+        run: bru run users -r --env DEV --reporter-html ../bruno-report/users.html
+
+      - name: API logs
+        if: failure()
+        run: docker compose --profile app logs api
+
+      - name: Upload the Bruno report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bruno-report
+          path: bruno-report/
+          retention-days: 7
