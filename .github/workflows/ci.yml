@@ -29,3 +29,31 @@ jobs:
 
       - name: Test
         run: go test ./...
+
+  frontend:
+    name: Frontend (build + lint)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      # installs Node and caches npm's download cache, keyed on package-lock.json
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24 # same as frontend/Dockerfile
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Build (typecheck + vite build)
+        run: npm run build
+
+      # warnings are printed but exit 0; only lint errors fail the step
+      - name: Lint
+        run: npm run lint
