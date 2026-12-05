@@ -1,9 +1,17 @@
-# CI: builds and tests the app on every push.
+# CI: builds and tests the app on every pull request and on main after a merge.
+# The job names below are the required status checks of the `main` ruleset.
 name: CI
 
 on:
-  push:              # any branch
+  pull_request:      # every PR (tests the PR merged into its target branch)
+  push:
+    branches: [main] # main itself after a merge; other branches run through their PR
   workflow_dispatch: # "Run workflow" button in the Actions tab
+
+# a new push to the same PR cancels the run still going for its old commit (main keeps every run)
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
