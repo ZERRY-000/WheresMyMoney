@@ -1,4 +1,4 @@
-# CI: checks every push. Step 1 of the tutorial: a hello-world job that only shows how a run works.
+# CI: builds and tests the app on every push.
 name: CI
 
 on:
@@ -6,17 +6,26 @@ on:
   workflow_dispatch: # "Run workflow" button in the Actions tab
 
 jobs:
-  hello:
+  backend:
+    name: Backend (Go)
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend # every `run:` step starts in backend/
     steps:
       - name: Check out the code
         uses: actions/checkout@v7
 
-      - name: Say hello
-        run: echo "Hello from GitHub Actions on branch ${{ github.ref_name }}"
+      # installs the Go version from go.mod and caches modules + build cache, keyed on go.sum
+      # (`uses:` steps ignore working-directory, so these paths start at the repo root)
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
 
-      - name: List the repo
-        run: ls -la
+      - name: Build
+        run: go build ./...
 
-      - name: Show the commit
-        run: git log -1 --oneline
+      - name: Test
+        run: go test ./...
