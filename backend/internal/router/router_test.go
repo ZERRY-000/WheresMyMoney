@@ -110,6 +110,19 @@ func TestAuthRateLimit(t *testing.T) {
 	}
 }
 
+func TestHealthz(t *testing.T) {
+	// nil handlers and users: /healthz uses no handler, service or DB
+	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin})
+
+	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK || recorder.Body.String() != "ok" {
+		t.Fatalf("status = %d, body = %q, want 200 \"ok\"", recorder.Code, recorder.Body)
+	}
+}
+
 func TestBodyLimit(t *testing.T) {
 	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin})
 
