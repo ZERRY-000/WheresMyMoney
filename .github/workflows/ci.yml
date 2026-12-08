@@ -1,5 +1,6 @@
 # CI: builds and tests the app on every pull request and on main after a merge.
-# The job names below are the required status checks of the `main` ruleset.
+# The four test jobs are the required status checks of the `main` ruleset; on main, once all
+# four pass, `publish` pushes the API image to GHCR (continuous delivery).
 name: CI
 
 on:
@@ -12,6 +13,11 @@ on:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# what GITHUB_TOKEN may do in every job: read the code, nothing else.
+# A job that needs more lists its own permissions (see publish)
+permissions:
+  contents: read
 
 jobs:
   backend:
@@ -188,3 +194,52 @@ jobs:
             frontend/playwright-report/
             frontend/test-results/
           retention-days: 7
+
+  # Continuous delivery: builds the API image and pushes it to GHCR, tagged with the commit
+  # (sha-xxxxxxx, for deploys and rollbacks) and latest. Only after all four test jobs pass,
+  # and only on main: a PR's run shows this job as skipped, so a PR can never push an image.
+  publish:
+    name: Publish API image
+    needs: [backend, frontend, bruno, e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # job-level permissions replace the top-level ones, so contents: read is listed again
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      # GHCR accepts the job's own GITHUB_TOKEN: no secret to create or rotate
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # image names must be lowercase, so the owner is written out instead of ZERRY-000
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/zerry-000/wheresmymoney-api
+          tags: |
+            type=sha
+            type=raw,value=latest
+
+      # Buildx is needed for the GitHub Actions layer cache below
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: backend # builds backend/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # reuse unchanged layers (go mod download) from the last build
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
