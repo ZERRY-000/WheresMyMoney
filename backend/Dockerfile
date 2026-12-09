@@ -13,6 +13,10 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/seed ./cmd/seed
 
 FROM gcr.io/distroless/static-debian12:nonroot
+# The base image starts in /home/nonroot, which only uid 65532 may enter. Lambda ignores USER
+# and runs as its own uid, so it could not enter that folder and failed with
+# Runtime.InvalidEntrypoint. /app is readable by everyone, so any uid can start from it.
+WORKDIR /app
 COPY --from=build /out/api /out/seed /app/
 # Lambda Web Adapter: on Lambda, every file in /opt/extensions/ starts as an extension before
 # the ENTRYPOINT. The adapter turns each Lambda event into a plain HTTP request to the API on
