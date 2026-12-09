@@ -41,6 +41,11 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	// CSRF guard for the cookie: writes from other origins get 403 (login included)
 	e.Use(appmw.SameOriginWrites(corsOrigins))
 
+	// health check for the Lambda Web Adapter (AWS_LWA_READINESS_CHECK_PATH) and the deploy
+	// smoke test. It answers as soon as the server is up and never touches the DB, so a
+	// sleeping Neon database neither slows a cold start nor stops Lambda from starting.
+	e.GET("/healthz", func(c *echo.Context) error { return c.String(http.StatusOK, "ok") })
+
 	// brute-force guard: register and login share one quota of 10 per minute per IP (429 past it).
 	// RealIP is the connection's RemoteAddr, so X-Forwarded-For can't fake it; behind a reverse
 	// proxy, set e.IPExtractor or every client counts as the proxy's IP.
