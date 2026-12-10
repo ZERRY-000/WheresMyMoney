@@ -2,6 +2,7 @@ package config
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -63,6 +64,34 @@ func TestParseBool(t *testing.T) {
 			}
 			if got != testCase.want {
 				t.Errorf("got %v, want %v", got, testCase.want)
+			}
+		})
+	}
+}
+
+func TestParseOriginSecret(t *testing.T) {
+	long := strings.Repeat("a", minOriginSecretLen)
+	testCases := []struct {
+		name    string
+		input   string
+		want    string
+		wantErr bool
+	}{
+		{"empty turns the check off", "", "", false},
+		{"only spaces is empty", "   ", "", false},
+		{"long enough", long, long, false},
+		{"spaces around are trimmed", " " + long + " ", long, false},
+		{"one short", long[1:], "", true},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got, err := parseOriginSecret(testCase.input)
+			if (err != nil) != testCase.wantErr {
+				t.Fatalf("err = %v, want error = %v", err, testCase.wantErr)
+			}
+			if got != testCase.want {
+				t.Errorf("got %q, want %q", got, testCase.want)
 			}
 		})
 	}
