@@ -1,5 +1,5 @@
 // Logging in through the form, as the run user from auth.setup.ts. These two log in for
-// real (2 of the API's 10 register/login calls per minute), so they start logged out.
+// real (2 of the API's 60 register/login calls per minute), so they start logged out.
 import { readFileSync } from 'node:fs'
 
 import { expect, RUN_USER_FILE, test } from './fixtures.ts'

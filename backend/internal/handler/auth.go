@@ -2,8 +2,10 @@ package handler
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"net/mail"
+	"strconv"
 	"strings"
 
 	"github.com/labstack/echo/v5"
@@ -32,6 +34,25 @@ func (h *AuthHandler) tokenCookie(value string, maxAge int) *http.Cookie {
 		Value:    value,
 		Path:     "/",
 		MaxAge:   maxAge, // seconds; negative deletes the cookie
+		HttpOnly: true,
+		Secure:   h.cookieSecure,
+		SameSite: http.SameSiteStrictMode,
+	}
+}
+
+// DeviceCookie remembers that this browser has logged in to an email before, so the per-email
+// login limit doesn't apply to it (service.AuthService.DeviceToken). Logout keeps it.
+const DeviceCookie = "device"
+
+const deviceCookieMaxAge = 365 * 24 * 60 * 60 // seconds: a year
+
+// deviceCookie builds the device cookie, with the token cookie's attributes but a year to live.
+func (h *AuthHandler) deviceCookie(value string) *http.Cookie {
+	return &http.Cookie{
+		Name:     DeviceCookie,
+		Value:    value,
+		Path:     "/",
+		MaxAge:   deviceCookieMaxAge,
 		HttpOnly: true,
 		Secure:   h.cookieSecure,
 		SameSite: http.SameSiteStrictMode,
@@ -90,15 +111,25 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "email and password are required")
 	}
 
-	token, err := h.svc.Login(c.Request().Context(), req.Email, req.Password)
+	var device string
+	if cookie, err := c.Cookie(DeviceCookie); err == nil {
+		device = cookie.Value
+	}
+	token, err := h.svc.Login(c.Request().Context(), req.Email, req.Password, device)
 	if errors.Is(err, service.ErrInvalidCredentials) {
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid email or password")
+	}
+	var tooMany *service.TooManyAttemptsError
+	if errors.As(err, &tooMany) {
+		c.Response().Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(tooMany.RetryAfter.Seconds()))))
+		return echo.NewHTTPError(http.StatusTooManyRequests, tooMany.Error())
 	}
 	if err != nil {
 		return err
 	}
-	// the browser keeps the cookie; the token in the body is for non-browser clients (Bruno, curl)
+	// the browser keeps the cookies; the token in the body is for non-browser clients (Bruno, curl)
 	c.SetCookie(h.tokenCookie(token, int(service.TokenTTL.Seconds())))
+	c.SetCookie(h.deviceCookie(h.svc.DeviceToken(req.Email)))
 	return c.JSON(http.StatusOK, map[string]string{"token": token})
 }
 

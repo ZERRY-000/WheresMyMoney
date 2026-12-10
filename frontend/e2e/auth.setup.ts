@@ -1,5 +1,5 @@
 // Runs once before the specs: registers a brand-new user for this run and logs it in
-// through the API (2 of the 10 register/login calls the API allows per minute per IP).
+// through the API (2 of the 60 register/login calls the API allows per minute).
 // The cookie is saved for every spec; the email and password are saved for login.spec.ts.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'

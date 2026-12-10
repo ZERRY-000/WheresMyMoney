@@ -109,6 +109,21 @@
         <mxCell id="c6" parent="c" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="created_at : TIMESTAMPTZ" vertex="1">
           <mxGeometry height="30" width="260" y="210" as="geometry" />
         </mxCell>
+        <mxCell id="l" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;collapsible=0;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="login_throttle" vertex="1">
+          <mxGeometry height="150" width="300" x="40" y="640" as="geometry" />
+        </mxCell>
+        <mxCell id="l1" parent="l" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="&lt;b&gt;PK&lt;/b&gt;  email : TEXT (no FK: any email)" vertex="1">
+          <mxGeometry height="30" width="300" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="l2" parent="l" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="failed_count : INT" vertex="1">
+          <mxGeometry height="30" width="300" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="l3" parent="l" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="window_start : TIMESTAMPTZ" vertex="1">
+          <mxGeometry height="30" width="300" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="l4" parent="l" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;fontStyle=2;fontColor=#666666;" value="login attempts per email, 15-min window" vertex="1">
+          <mxGeometry height="30" width="300" y="120" as="geometry" />
+        </mxCell>
         <mxCell id="e1" edge="1" parent="1" source="u1" style="edgeStyle=entityRelationEdgeStyle;html=1;startArrow=ERmandOne;endArrow=ERmany;startFill=0;endFill=0;" target="n2" value="owns">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
