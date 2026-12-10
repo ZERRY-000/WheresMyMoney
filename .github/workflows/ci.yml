@@ -1,6 +1,7 @@
 # CI: builds and tests the app on every pull request and on main after a merge.
 # The four test jobs are the required status checks of the `main` ruleset; on main, once all
-# four pass, `publish` pushes the API image to GHCR (continuous delivery).
+# four pass, `publish` pushes the API image to GHCR (continuous delivery), then `deploy`
+# (deploy.yml) waits for approval in the `production` environment and puts it on Lambda.
 name: CI
 
 on:
@@ -207,6 +208,9 @@ jobs:
     permissions:
       contents: read
       packages: write # push to ghcr.io
+    # the tag deploy.yml copies to ECR and puts on Lambda
+    outputs:
+      image_tag: ${{ steps.tag.outputs.image_tag }}
     steps:
       - name: Check out the code
         uses: actions/checkout@v7
@@ -219,6 +223,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # sha- + the first 7 characters of the commit, e.g. sha-31c08d7
+      - name: Commit tag
+        id: tag
+        run: echo "image_tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
       # image names must be lowercase, so the owner is written out instead of ZERRY-000
       - name: Image tags and labels
         id: meta
@@ -226,7 +235,7 @@ jobs:
         with:
           images: ghcr.io/zerry-000/wheresmymoney-api
           tags: |
-            type=sha
+            type=raw,value=${{ steps.tag.outputs.image_tag }}
             type=raw,value=latest
 
       # Buildx is needed for the GitHub Actions layer cache below
@@ -243,3 +252,16 @@ jobs:
           # reuse unchanged layers (go mod download) from the last build
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Continuous deployment: runs deploy.yml with the tag publish just pushed. Skipped whenever
+  # publish is (every PR). The job waits for a reviewer in the `production` environment.
+  deploy:
+    name: Deploy
+    needs: publish
+    uses: ./.github/workflows/deploy.yml
+    with:
+      image_tag: ${{ needs.publish.outputs.image_tag }}
+    # a called workflow gets at most what its caller job allows: id-token for the AWS login
+    permissions:
+      contents: read
+      id-token: write
