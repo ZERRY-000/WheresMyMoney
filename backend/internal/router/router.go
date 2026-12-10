@@ -15,6 +15,7 @@ const (
 	batchBodyLimit = 512 * 1024 // bytes, POST /notebooks/:id/transactions/batch
 	batchPath      = "/notebooks/:id/transactions/batch"
 	changesPath    = "/transactions/changes"
+	authRateLimit  = 60 // register + login per minute, shared (see the auth routes)
 )
 
 // originSecret is ORIGIN_SECRET: empty when the API is reached directly (local, CI), set when
@@ -56,11 +57,14 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	// sleeping Neon database neither slows a cold start nor stops Lambda from starting.
 	e.GET("/healthz", func(c *echo.Context) error { return c.String(http.StatusOK, "ok") })
 
-	// brute-force guard: register and login share one quota of 10 per minute per IP (429 past it).
-	// The IP is c.RealIP() (see the top): on Lambda every visitor shares one quota. It lives in
-	// this process's memory, so each Lambda instance counts on its own.
+	// brute-force guard: register and login share one quota of authRateLimit per minute per IP
+	// (429 past it). The IP is c.RealIP() (see the top): on Lambda every visitor shares this one
+	// quota. Behind Vercel the per-visitor limit is the Vercel Firewall rule auth-rate-limit
+	// (10 per minute per IP, counted where the visitor's real IP is known); this one is the
+	// backstop for attempts from many IPs, so bcrypt can't eat the CPU. It lives in this
+	// process's memory, so each Lambda instance counts on its own.
 	authLimit := middleware.RateLimiter(middleware.NewRateLimiterMemoryStoreWithConfig(
-		middleware.RateLimiterMemoryStoreConfig{Rate: 10.0 / 60, Burst: 10}, // Rate is per second
+		middleware.RateLimiterMemoryStoreConfig{Rate: authRateLimit / 60.0, Burst: authRateLimit}, // Rate is per second
 	))
 	e.POST("/auth/register", auth.Register, authLimit)
 	e.POST("/auth/login", auth.Login, authLimit)
