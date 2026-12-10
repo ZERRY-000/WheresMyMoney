@@ -82,7 +82,7 @@ export function register(input: { username: string; email: string; password: str
 
 /**
  * POST /auth/login: sets the token cookie (24 h). 401 "invalid email or password".
- * Register and login share a limit of 10 per minute per IP; past it, 429.
+ * Register and login: 10 per minute per IP (Vercel Firewall), 60 per minute shared (API); past it, 429.
  */
 export async function login(input: { email: string; password: string }): Promise<void> {
   await request('POST', '/auth/login', input) // the body's token is for non-browser clients

@@ -94,17 +94,17 @@ func TestAuthRateLimit(t *testing.T) {
 	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "")
 	const attacker = "203.0.113.1:5000"
 
-	for i := range 10 {
+	for i := range authRateLimit {
 		if got := postAuth(server, "/auth/login", attacker); got != http.StatusBadRequest {
 			t.Fatalf("attempt %d: status = %d, want %d", i+1, got, http.StatusBadRequest)
 		}
 	}
 	if got := postAuth(server, "/auth/login", attacker); got != http.StatusTooManyRequests {
-		t.Fatalf("11th login: status = %d, want %d", got, http.StatusTooManyRequests)
+		t.Fatalf("login past the limit: status = %d, want %d", got, http.StatusTooManyRequests)
 	}
 	// register shares the quota, so it's blocked too
 	if got := postAuth(server, "/auth/register", attacker); got != http.StatusTooManyRequests {
-		t.Fatalf("register after 10 logins: status = %d, want %d", got, http.StatusTooManyRequests)
+		t.Fatalf("register past the limit: status = %d, want %d", got, http.StatusTooManyRequests)
 	}
 	// the quota is per IP, so someone else still gets through
 	if got := postAuth(server, "/auth/login", "198.51.100.7:5000"); got != http.StatusBadRequest {
@@ -139,14 +139,14 @@ func TestAuthRateLimitIgnoresIPHeaders(t *testing.T) {
 		t.Run(fmt.Sprintf("origin secret set: %v", originSecret != ""), func(t *testing.T) {
 			server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, originSecret)
 
-			for i := range 10 {
+			for i := range authRateLimit {
 				fakeIP := fmt.Sprintf("203.0.113.%d", i+1)
 				if got := postAuthVia(server, "/auth/login", fakeIP, originSecret); got != http.StatusBadRequest {
 					t.Fatalf("attempt %d: status = %d, want %d", i+1, got, http.StatusBadRequest)
 				}
 			}
-			if got := postAuthVia(server, "/auth/login", "203.0.113.99", originSecret); got != http.StatusTooManyRequests {
-				t.Fatalf("11th login with a new fake IP: status = %d, want %d", got, http.StatusTooManyRequests)
+			if got := postAuthVia(server, "/auth/login", "203.0.113.250", originSecret); got != http.StatusTooManyRequests {
+				t.Fatalf("login past the limit with a new fake IP: status = %d, want %d", got, http.StatusTooManyRequests)
 			}
 		})
 	}
