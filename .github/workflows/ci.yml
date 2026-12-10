@@ -74,7 +74,7 @@ jobs:
         run: npm run lint
 
   # API tests against the real stack (Postgres + migrations + API image) on this runner.
-  # /auth/login + /auth/register allow 10 calls/min per IP; the three bru runs below use 9.
+  # /auth/login + /auth/register allow 60 calls/min per IP here (no Vercel in CI); the three bru runs below use 9.
   bruno:
     name: API tests (Bruno)
     runs-on: ubuntu-latest
@@ -138,8 +138,8 @@ jobs:
           retention-days: 7
 
   # Browser tests against the whole stack (db + migrations + API + nginx web on :8080).
-  # Its own job = its own runner and API, so its 7 register/login calls never share the
-  # 10/min quota with the Bruno job. No seed: every run registers and deletes its own user.
+  # Its own job = its own runner and API, so its ~35 register/login calls never share the
+  # 60/min quota with the Bruno job. No seed: every run registers and deletes its own user.
   e2e:
     name: E2E tests (Playwright)
     runs-on: ubuntu-latest
