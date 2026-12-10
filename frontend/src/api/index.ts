@@ -59,10 +59,12 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
   }
   if (!res.ok) {
     // Error bodies are { message } (Echo), plus errors[] on the batch route. A proxy error
-    // (API not running) has no JSON, so fall back to the status text.
+    // (API not running) has no JSON, so fall back to the status text. The Vercel Firewall's
+    // 429 is { error: { message } } and HTTP/2 has no status text, so it gets its own message.
     const data: unknown = await res.json().catch(() => null)
     const { message, errors } = (data ?? {}) as { message?: string; errors?: ItemError[] }
-    throw new ApiError(res.status, message || res.statusText || `HTTP ${res.status}`, errors ?? [])
+    const fallback = res.status === 429 ? 'Too many attempts. Please wait a minute and try again.' : res.statusText
+    throw new ApiError(res.status, message || fallback || `HTTP ${res.status}`, errors ?? [])
   }
   return res
 }
