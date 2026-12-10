@@ -1,8 +1,11 @@
 package router
 
 import (
+	"context"
+	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 
 	"wheresmymoney/internal/handler"
 	appmw "wheresmymoney/internal/middleware"
@@ -34,6 +37,22 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 		)
 	}
 	e.Use(middleware.RequestLogger())
+	// TEMPORARY: logs the raw client-IP headers Vercel forwards, to find one a visitor can't
+	// fake (a visitor-sent X-Real-IP sometimes got through). Removed by the fix that uses it.
+	// X-Origin-Secret and every other header are left out on purpose.
+	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			h := c.Request().Header
+			c.Logger().LogAttrs(context.Background(), slog.LevelInfo, "IP_HEADERS",
+				slog.String("uri", c.Request().RequestURI),
+				slog.String("remote_addr", c.Request().RemoteAddr),
+				slog.String("x_forwarded_for", strings.Join(h.Values(echo.HeaderXForwardedFor), " | ")),
+				slog.String("x_real_ip", strings.Join(h.Values(echo.HeaderXRealIP), " | ")),
+				slog.String("x_vercel_forwarded_for", strings.Join(h.Values("X-Vercel-Forwarded-For"), " | ")),
+			)
+			return next(c)
+		}
+	})
 	e.Use(middleware.Recover())
 	// before everything else, so a request that skipped Vercel gets 403 and nothing more
 	e.Use(appmw.RequireOriginSecret(originSecret))
