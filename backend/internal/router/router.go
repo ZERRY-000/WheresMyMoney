@@ -1,11 +1,7 @@
 package router
 
 import (
-	"context"
-	"log/slog"
-	"net"
 	"net/http"
-	"strings"
 
 	"wheresmymoney/internal/handler"
 	appmw "wheresmymoney/internal/middleware"
@@ -25,36 +21,15 @@ const (
 // it runs behind Vercel (Lambda).
 func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.NotebookHandler, cat *handler.CategoryHandler, tx *handler.TransactionHandler, users appmw.UserChecker, jwtSecret string, corsOrigins []string, originSecret string) *echo.Echo {
 	e := echo.New()
-	// c.RealIP() (rate limit, request log) is the connection's address by default, which a
-	// client can't fake. Behind Vercel that's 127.0.0.1 for everyone (the Lambda Web Adapter
-	// forwards from inside the sandbox), so read the X-Real-IP header Vercel sets instead,
-	// trusting any address in it (Echo's default only trusts private ones). That's safe only
-	// because RequireOriginSecret below refuses every request that didn't come through Vercel.
-	if originSecret != "" {
-		e.IPExtractor = echo.ExtractIPFromRealIPHeader(
-			echo.TrustIPRange(&net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)}),
-			echo.TrustIPRange(&net.IPNet{IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)}),
-		)
-	}
+	// No e.IPExtractor on purpose: c.RealIP() (rate limit, request log) is the connection's
+	// address, which a client can't fake. Behind Vercel that's 127.0.0.1 for everyone (the
+	// Lambda Web Adapter forwards from inside the sandbox). X-Real-IP, X-Forwarded-For and
+	// X-Vercel-Forwarded-For are not used: measured in production, a value the visitor sent in
+	// any of them sometimes reached the API unchanged, even with Vercel told to delete them.
 	e.Use(middleware.RequestLogger())
-	// TEMPORARY: logs the raw client-IP headers Vercel forwards, to find one a visitor can't
-	// fake (a visitor-sent X-Real-IP sometimes got through). Removed by the fix that uses it.
-	// X-Origin-Secret and every other header are left out on purpose.
-	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c *echo.Context) error {
-			h := c.Request().Header
-			c.Logger().LogAttrs(context.Background(), slog.LevelInfo, "IP_HEADERS",
-				slog.String("uri", c.Request().RequestURI),
-				slog.String("remote_addr", c.Request().RemoteAddr),
-				slog.String("x_forwarded_for", strings.Join(h.Values(echo.HeaderXForwardedFor), " | ")),
-				slog.String("x_real_ip", strings.Join(h.Values(echo.HeaderXRealIP), " | ")),
-				slog.String("x_vercel_forwarded_for", strings.Join(h.Values("X-Vercel-Forwarded-For"), " | ")),
-			)
-			return next(c)
-		}
-	})
 	e.Use(middleware.Recover())
-	// before everything else, so a request that skipped Vercel gets 403 and nothing more
+	// before everything else, so a request sent straight to the Lambda Function URL (skipping
+	// Vercel) gets 403 and nothing more
 	e.Use(appmw.RequireOriginSecret(originSecret))
 	// every endpoint takes small JSON, so a bigger body gets 413 before it's read.
 	// The two batch routes are skipped here and get their own larger limit below, so the rest
@@ -82,8 +57,8 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	e.GET("/healthz", func(c *echo.Context) error { return c.String(http.StatusOK, "ok") })
 
 	// brute-force guard: register and login share one quota of 10 per minute per IP (429 past it).
-	// The IP is c.RealIP(): see e.IPExtractor at the top. The quota lives in this process's
-	// memory, so on Lambda each instance counts on its own.
+	// The IP is c.RealIP() (see the top): on Lambda every visitor shares one quota. It lives in
+	// this process's memory, so each Lambda instance counts on its own.
 	authLimit := middleware.RateLimiter(middleware.NewRateLimiterMemoryStoreWithConfig(
 		middleware.RateLimiterMemoryStoreConfig{Rate: 10.0 / 60, Burst: 10}, // Rate is per second
 	))
