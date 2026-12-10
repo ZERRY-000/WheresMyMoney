@@ -5,9 +5,6 @@
       "src": "/api/(.*)",
       "dest": "https://zml4pegmooid7uti3cdnie7ywe0rqekn.lambda-url.ap-southeast-1.on.aws/$1",
       "transforms": [
-        { "type": "request.headers", "op": "delete", "target": { "key": "x-real-ip" } },
-        { "type": "request.headers", "op": "delete", "target": { "key": "x-forwarded-for" } },
-        { "type": "request.headers", "op": "delete", "target": { "key": "x-vercel-forwarded-for" } },
         {
           "type": "request.headers",
           "op": "set",
