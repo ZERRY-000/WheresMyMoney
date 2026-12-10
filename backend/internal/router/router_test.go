@@ -115,12 +115,14 @@ func TestAuthRateLimit(t *testing.T) {
 const testOriginSecret = "0123456789abcdef0123456789abcdef"
 
 // postAuthVia is postAuth for a request that came through the proxy: the connection is from
-// 127.0.0.1 (the Lambda Web Adapter) and the client IP is in X-Real-IP. originSecret ""
-// leaves out X-Origin-Secret.
-func postAuthVia(server http.Handler, path, realIP, originSecret string) int {
+// 127.0.0.1 (the Lambda Web Adapter) and the visitor claims to be fakeIP in X-Real-IP and
+// X-Forwarded-For (values a visitor could get through Vercel). originSecret "" leaves out
+// X-Origin-Secret.
+func postAuthVia(server http.Handler, path, fakeIP, originSecret string) int {
 	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
 	request.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-	request.Header.Set(echo.HeaderXRealIP, realIP)
+	request.Header.Set(echo.HeaderXRealIP, fakeIP)
+	request.Header.Set(echo.HeaderXForwardedFor, fakeIP)
 	if originSecret != "" {
 		request.Header.Set(appmw.HeaderOriginSecret, originSecret)
 	}
@@ -130,43 +132,38 @@ func postAuthVia(server http.Handler, path, realIP, originSecret string) int {
 	return recorder.Code
 }
 
-func TestAuthRateLimitBehindProxy(t *testing.T) {
-	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, testOriginSecret)
-	const attacker = "203.0.113.1"
+func TestAuthRateLimitIgnoresIPHeaders(t *testing.T) {
+	// a new fake IP header on every try must not reset the quota, with ORIGIN_SECRET (Lambda)
+	// or without (local, CI): the IP is always the connection's
+	for _, originSecret := range []string{testOriginSecret, ""} {
+		t.Run(fmt.Sprintf("origin secret set: %v", originSecret != ""), func(t *testing.T) {
+			server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, originSecret)
 
-	for i := range 10 {
-		if got := postAuthVia(server, "/auth/login", attacker, testOriginSecret); got != http.StatusBadRequest {
-			t.Fatalf("attempt %d: status = %d, want %d", i+1, got, http.StatusBadRequest)
-		}
+			for i := range 10 {
+				fakeIP := fmt.Sprintf("203.0.113.%d", i+1)
+				if got := postAuthVia(server, "/auth/login", fakeIP, originSecret); got != http.StatusBadRequest {
+					t.Fatalf("attempt %d: status = %d, want %d", i+1, got, http.StatusBadRequest)
+				}
+			}
+			if got := postAuthVia(server, "/auth/login", "203.0.113.99", originSecret); got != http.StatusTooManyRequests {
+				t.Fatalf("11th login with a new fake IP: status = %d, want %d", got, http.StatusTooManyRequests)
+			}
+		})
 	}
-	if got := postAuthVia(server, "/auth/login", attacker, testOriginSecret); got != http.StatusTooManyRequests {
-		t.Fatalf("11th login: status = %d, want %d", got, http.StatusTooManyRequests)
-	}
-	// every request comes from 127.0.0.1, yet another visitor has a quota of their own
-	if got := postAuthVia(server, "/auth/login", "198.51.100.7", testOriginSecret); got != http.StatusBadRequest {
-		t.Fatalf("other visitor: status = %d, want %d", got, http.StatusBadRequest)
-	}
-	// straight to the Function URL: no secret, so 403 whatever X-Real-IP says
+}
+
+func TestOriginSecretRequiredBehindProxy(t *testing.T) {
+	// straight to the Function URL: no secret or a wrong one gets 403
+	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, testOriginSecret)
+
 	if got := postAuthVia(server, "/auth/login", "192.0.2.50", ""); got != http.StatusForbidden {
 		t.Fatalf("without the origin secret: status = %d, want %d", got, http.StatusForbidden)
 	}
 	if got := postAuthVia(server, "/auth/login", "192.0.2.50", "wrong-secret"); got != http.StatusForbidden {
 		t.Fatalf("with a wrong origin secret: status = %d, want %d", got, http.StatusForbidden)
 	}
-}
-
-func TestAuthRateLimitIgnoresRealIPWithoutOriginSecret(t *testing.T) {
-	// no ORIGIN_SECRET (local, CI): X-Real-IP is ignored, so changing it doesn't reset the quota
-	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "")
-
-	for i := range 10 {
-		fakeIP := fmt.Sprintf("203.0.113.%d", i+1)
-		if got := postAuthVia(server, "/auth/login", fakeIP, ""); got != http.StatusBadRequest {
-			t.Fatalf("attempt %d: status = %d, want %d", i+1, got, http.StatusBadRequest)
-		}
-	}
-	if got := postAuthVia(server, "/auth/login", "203.0.113.99", ""); got != http.StatusTooManyRequests {
-		t.Fatalf("11th login with a new X-Real-IP: status = %d, want %d", got, http.StatusTooManyRequests)
+	if got := postAuthVia(server, "/auth/login", "192.0.2.50", testOriginSecret); got != http.StatusBadRequest {
+		t.Fatalf("with the origin secret: status = %d, want %d", got, http.StatusBadRequest)
 	}
 }
 

@@ -29,8 +29,8 @@ type Config struct {
 	// on http://localhost, so it stays true in dev; set COOKIE_SECURE=false only for Safari.
 	CookieSecure bool
 	// OriginSecret, when set, is the value the proxy in front (Vercel) sends in X-Origin-Secret.
-	// Requests without it are refused, and the client IP is read from X-Real-IP. Empty (local,
-	// CI): no check, and the IP is the connection's.
+	// Requests without it are refused (403), so nothing reaches the API around Vercel.
+	// Empty (local, CI): no check.
 	OriginSecret string
 }
 

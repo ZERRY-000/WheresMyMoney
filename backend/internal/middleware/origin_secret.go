@@ -12,8 +12,7 @@ import (
 const HeaderOriginSecret = "X-Origin-Secret"
 
 // RequireOriginSecret refuses (403) any request that didn't come through the proxy, e.g. one
-// sent straight to the Lambda Function URL. Only then can the API trust the client IP the
-// proxy puts in X-Real-IP: a direct caller could write anything there.
+// sent straight to the public Lambda Function URL, so every request goes through Vercel.
 // An empty secret turns the check off (local, CI). /healthz is always let through: the
 // Lambda Web Adapter calls it from inside the sandbox, without the header.
 func RequireOriginSecret(secret string) echo.MiddlewareFunc {
