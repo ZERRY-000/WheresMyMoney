@@ -1,0 +1,133 @@
+# Deploy: puts one API image on the production Lambda.
+# - ci.yml calls it after `publish` on main (workflow_call): copy the image to ECR, run the
+#   migrations, update Lambda, smoke test.
+# - "Run workflow" in the Actions tab (workflow_dispatch) is the rollback: give an older tag and
+#   it does the same without the migrations (we never run down migrations). Pick branch main:
+#   the `production` environment only lets main in.
+# Every run waits for a reviewer to approve it in the `production` environment first. That
+# environment is also what the AWS role trusts (sub ...:environment:production), so no other
+# job can get AWS credentials. No AWS key is stored anywhere: the job gets a short-lived one via OIDC.
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      image_tag:
+        description: Image tag to deploy (sha-xxxxxxx)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Image tag to roll back to (sha-xxxxxxx); migrations are skipped
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy API to Lambda
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    # one deploy at a time; a second one waits instead of cancelling the one running
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # lets the job ask GitHub for an OIDC token to give to AWS
+    env:
+      AWS_REGION: ap-southeast-1
+      GHCR_IMAGE: ghcr.io/zerry-000/wheresmymoney-api
+      ECR_REPO: 631120501545.dkr.ecr.ap-southeast-1.amazonaws.com/wheresmymoney-api
+      FUNCTION: wheresmymoney-api
+      # inputs reach the scripts as env vars, never as ${{ }} inside run: (a crafted value
+      # pasted straight into a script could run as a command)
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - name: Check the image tag
+        run: |
+          if [[ ! "$IMAGE_TAG" =~ ^sha-[0-9a-f]{7}$ ]]; then
+            echo "::error::image_tag must look like sha-1a2b3c4, got '$IMAGE_TAG'"
+            exit 1
+          fi
+
+      # only the migrations are needed from the repo; a rollback runs none
+      - name: Check out the code
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@v7
+
+      # trades the job's OIDC token for temporary credentials of the deploy role (about 1 hour)
+      - name: Log in to AWS (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Show the AWS identity
+        run: aws sts get-caller-identity --query Arn --output text
+
+      # Lambda can't pull from GHCR, so the image goes to ECR first. The GHCR tag is an index
+      # holding the linux/amd64 image and a build attestation, which Lambda refuses; skopeo
+      # copies only the linux/amd64 image, registry to registry. A tag already in ECR (an
+      # older one for a rollback, or a re-run) is used as it is.
+      - name: Copy the image from GHCR to ECR
+        run: |
+          if aws ecr describe-images --repository-name "$FUNCTION" --image-ids imageTag="$IMAGE_TAG" > /dev/null 2>&1; then
+            echo "$IMAGE_TAG is already in ECR, nothing to copy"
+            exit 0
+          fi
+          aws ecr get-login-password | skopeo login --username AWS --password-stdin "${ECR_REPO%%/*}"
+          skopeo copy --override-os linux --override-arch amd64 \
+            "docker://$GHCR_IMAGE:$IMAGE_TAG" "docker://$ECR_REPO:$IMAGE_TAG"
+
+      # New code may need new columns, so migrations run before Lambda switches over (they must
+      # stay compatible with the code still running). The Neon direct URL is read from SSM in this
+      # step only, masked in the log, and never written to a file or GITHUB_ENV.
+      - name: Run the database migrations
+        if: github.event_name != 'workflow_dispatch'
+        run: |
+          DB_URL=$(aws ssm get-parameter --name /wheresmymoney/prod/database-url-direct \
+            --with-decryption --query Parameter.Value --output text)
+          echo "::add-mask::$DB_URL"
+          DB_PASSWORD=$(sed -E 's|^[^:]+://[^:]+:([^@]+)@.*|\1|' <<< "$DB_URL")
+          echo "::add-mask::$DB_PASSWORD"
+          docker run --rm -v "$GITHUB_WORKSPACE/backend/migrations:/migrations:ro" \
+            migrate/migrate:v4.18.3 -path=/migrations -database "$DB_URL" up
+
+      # update-function-code returns at once; the waiter polls until the new image is live
+      - name: Point Lambda at the new image
+        run: |
+          aws lambda update-function-code --function-name "$FUNCTION" \
+            --image-uri "$ECR_REPO:$IMAGE_TAG" --query LastUpdateStatus --output text
+          aws lambda wait function-updated --function-name "$FUNCTION"
+          aws lambda get-function --function-name "$FUNCTION" --query Code.ResolvedImageUri --output text
+
+      # through the real front door (Vercel rewrites /api to the Function URL):
+      # healthz proves the API starts; a login with an unknown email proves CORS_ORIGINS
+      # (Origin passes SameOriginWrites) and the database (the lookup answers 401, not 500)
+      - name: Smoke test
+        run: |
+          body=$(curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$APP_URL/api/healthz")
+          echo "healthz: $body"
+          [[ "$body" == "ok" ]] || { echo "::error::healthz answered '$body'"; exit 1; }
+
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$APP_URL/api/auth/login" \
+            -H 'Content-Type: application/json' -H "Origin: $APP_URL" \
+            -d '{"email":"smoke-test@deploy.invalid","password":"not-a-real-password"}')
+          echo "login with an unknown user: $code"
+          [[ "$code" == "401" ]] || { echo "::error::login answered $code, expected 401"; exit 1; }
+
+      - name: Summary
+        run: |
+          {
+            echo "### Deployed \`$IMAGE_TAG\` to \`$FUNCTION\`"
+            echo "- trigger: $GITHUB_EVENT_NAME"
+            echo "- image: \`$(aws lambda get-function --function-name "$FUNCTION" --query Code.ResolvedImageUri --output text)\`"
+            echo "- smoke test passed on $APP_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
