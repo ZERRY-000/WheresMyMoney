@@ -16,6 +16,8 @@ const (
 	defaultPort        = "1323"
 	// Vite's dev server; the frontend runs on another origin, so the browser needs CORS
 	defaultCORSOrigins = "http://localhost:5173"
+	// ORIGIN_SECRET is compared against a header anyone can send, so it must be too long to guess
+	minOriginSecretLen = 32
 )
 
 type Config struct {
@@ -26,6 +28,10 @@ type Config struct {
 	// CookieSecure sets Secure on the token cookie. Chrome and Firefox accept Secure cookies
 	// on http://localhost, so it stays true in dev; set COOKIE_SECURE=false only for Safari.
 	CookieSecure bool
+	// OriginSecret, when set, is the value the proxy in front (Vercel) sends in X-Origin-Secret.
+	// Requests without it are refused, and the client IP is read from X-Real-IP. Empty (local,
+	// CI): no check, and the IP is the connection's.
+	OriginSecret string
 }
 
 func Load() (*Config, error) {
@@ -40,12 +46,17 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	originSecret, err := parseOriginSecret(os.Getenv("ORIGIN_SECRET"))
+	if err != nil {
+		return nil, err
+	}
 	cfg := &Config{
 		DatabaseURL:  getEnv("DATABASE_URL", defaultDatabaseURL),
 		Port:         getEnv("PORT", defaultPort),
 		JWTSecret:    os.Getenv("JWT_SECRET"),
 		CORSOrigins:  origins,
 		CookieSecure: cookieSecure,
+		OriginSecret: originSecret,
 	}
 	if cfg.JWTSecret == "" {
 		return nil, errors.New("JWT_SECRET is required")
@@ -77,6 +88,17 @@ func parseOrigins(s string) ([]string, error) {
 		return nil, errors.New("CORS_ORIGINS must list at least one origin")
 	}
 	return origins, nil
+}
+
+// parseOriginSecret allows an empty value (check off) but refuses a short one, so a weak
+// secret stops startup instead of guarding the API with something guessable. The length
+// error never prints the value.
+func parseOriginSecret(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s != "" && len(s) < minOriginSecretLen {
+		return "", fmt.Errorf("ORIGIN_SECRET must be at least %d characters (openssl rand -hex 32)", minOriginSecretLen)
+	}
+	return s, nil
 }
 
 // parseBool accepts what strconv.ParseBool does (true/false, 1/0, t/f …) and names the

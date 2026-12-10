@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"wheresmymoney/internal/handler"
+	appmw "wheresmymoney/internal/middleware"
 )
 
 const allowedOrigin = "http://localhost:5173"
@@ -20,7 +22,7 @@ const allowedOrigin = "http://localhost:5173"
 func TestCORS(t *testing.T) {
 	// nil handlers and users: every case ends in the CORS or JWT middleware, before any
 	// handler runs or a token is checked against the DB
-	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin})
+	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "")
 
 	testCases := []struct {
 		name           string
@@ -89,7 +91,7 @@ func postAuth(server http.Handler, path, remoteAddr string) int {
 
 func TestAuthRateLimit(t *testing.T) {
 	// a nil service is fine: an empty body fails validation (400) before the service is used
-	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin})
+	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "")
 	const attacker = "203.0.113.1:5000"
 
 	for i := range 10 {
@@ -110,9 +112,80 @@ func TestAuthRateLimit(t *testing.T) {
 	}
 }
 
+const testOriginSecret = "0123456789abcdef0123456789abcdef"
+
+// postAuthVia is postAuth for a request that came through the proxy: the connection is from
+// 127.0.0.1 (the Lambda Web Adapter) and the client IP is in X-Real-IP. originSecret ""
+// leaves out X-Origin-Secret.
+func postAuthVia(server http.Handler, path, realIP, originSecret string) int {
+	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+	request.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	request.Header.Set(echo.HeaderXRealIP, realIP)
+	if originSecret != "" {
+		request.Header.Set(appmw.HeaderOriginSecret, originSecret)
+	}
+	request.RemoteAddr = "127.0.0.1:40000"
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+	return recorder.Code
+}
+
+func TestAuthRateLimitBehindProxy(t *testing.T) {
+	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, testOriginSecret)
+	const attacker = "203.0.113.1"
+
+	for i := range 10 {
+		if got := postAuthVia(server, "/auth/login", attacker, testOriginSecret); got != http.StatusBadRequest {
+			t.Fatalf("attempt %d: status = %d, want %d", i+1, got, http.StatusBadRequest)
+		}
+	}
+	if got := postAuthVia(server, "/auth/login", attacker, testOriginSecret); got != http.StatusTooManyRequests {
+		t.Fatalf("11th login: status = %d, want %d", got, http.StatusTooManyRequests)
+	}
+	// every request comes from 127.0.0.1, yet another visitor has a quota of their own
+	if got := postAuthVia(server, "/auth/login", "198.51.100.7", testOriginSecret); got != http.StatusBadRequest {
+		t.Fatalf("other visitor: status = %d, want %d", got, http.StatusBadRequest)
+	}
+	// straight to the Function URL: no secret, so 403 whatever X-Real-IP says
+	if got := postAuthVia(server, "/auth/login", "192.0.2.50", ""); got != http.StatusForbidden {
+		t.Fatalf("without the origin secret: status = %d, want %d", got, http.StatusForbidden)
+	}
+	if got := postAuthVia(server, "/auth/login", "192.0.2.50", "wrong-secret"); got != http.StatusForbidden {
+		t.Fatalf("with a wrong origin secret: status = %d, want %d", got, http.StatusForbidden)
+	}
+}
+
+func TestAuthRateLimitIgnoresRealIPWithoutOriginSecret(t *testing.T) {
+	// no ORIGIN_SECRET (local, CI): X-Real-IP is ignored, so changing it doesn't reset the quota
+	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "")
+
+	for i := range 10 {
+		fakeIP := fmt.Sprintf("203.0.113.%d", i+1)
+		if got := postAuthVia(server, "/auth/login", fakeIP, ""); got != http.StatusBadRequest {
+			t.Fatalf("attempt %d: status = %d, want %d", i+1, got, http.StatusBadRequest)
+		}
+	}
+	if got := postAuthVia(server, "/auth/login", "203.0.113.99", ""); got != http.StatusTooManyRequests {
+		t.Fatalf("11th login with a new X-Real-IP: status = %d, want %d", got, http.StatusTooManyRequests)
+	}
+}
+
+func TestHealthzWithoutOriginSecretHeader(t *testing.T) {
+	// the Lambda Web Adapter's readiness check has no X-Origin-Secret and must still get 200
+	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, testOriginSecret)
+
+	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", recorder.Code)
+	}
+}
+
 func TestHealthz(t *testing.T) {
 	// nil handlers and users: /healthz uses no handler, service or DB
-	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin})
+	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "")
 
 	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	recorder := httptest.NewRecorder()
@@ -124,7 +197,7 @@ func TestHealthz(t *testing.T) {
 }
 
 func TestBodyLimit(t *testing.T) {
-	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin})
+	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "")
 
 	body := `{"username":"` + strings.Repeat("a", 65*1024) + `"}`
 	request := httptest.NewRequest(http.MethodPost, "/auth/register", strings.NewReader(body))
@@ -146,7 +219,7 @@ func TestBatchBodyLimit(t *testing.T) {
 	const secret = "test-secret"
 	// a nil service is fine: the one item below is invalid, so the handler answers 400
 	// before calling it
-	server := NewServer(nil, nil, nil, nil, handler.NewTransactionHandler(nil), activeUsers{}, secret, []string{allowedOrigin})
+	server := NewServer(nil, nil, nil, nil, handler.NewTransactionHandler(nil), activeUsers{}, secret, []string{allowedOrigin}, "")
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
 		Subject:   "0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7d",
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),

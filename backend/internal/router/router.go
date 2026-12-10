@@ -1,6 +1,7 @@
 package router
 
 import (
+	"net"
 	"net/http"
 
 	"wheresmymoney/internal/handler"
@@ -17,10 +18,25 @@ const (
 	changesPath    = "/transactions/changes"
 )
 
-func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.NotebookHandler, cat *handler.CategoryHandler, tx *handler.TransactionHandler, users appmw.UserChecker, jwtSecret string, corsOrigins []string) *echo.Echo {
+// originSecret is ORIGIN_SECRET: empty when the API is reached directly (local, CI), set when
+// it runs behind Vercel (Lambda).
+func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.NotebookHandler, cat *handler.CategoryHandler, tx *handler.TransactionHandler, users appmw.UserChecker, jwtSecret string, corsOrigins []string, originSecret string) *echo.Echo {
 	e := echo.New()
+	// c.RealIP() (rate limit, request log) is the connection's address by default, which a
+	// client can't fake. Behind Vercel that's 127.0.0.1 for everyone (the Lambda Web Adapter
+	// forwards from inside the sandbox), so read the X-Real-IP header Vercel sets instead,
+	// trusting any address in it (Echo's default only trusts private ones). That's safe only
+	// because RequireOriginSecret below refuses every request that didn't come through Vercel.
+	if originSecret != "" {
+		e.IPExtractor = echo.ExtractIPFromRealIPHeader(
+			echo.TrustIPRange(&net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)}),
+			echo.TrustIPRange(&net.IPNet{IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)}),
+		)
+	}
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.Recover())
+	// before everything else, so a request that skipped Vercel gets 403 and nothing more
+	e.Use(appmw.RequireOriginSecret(originSecret))
 	// every endpoint takes small JSON, so a bigger body gets 413 before it's read.
 	// The two batch routes are skipped here and get their own larger limit below, so the rest
 	// stay at 64 KB (a future file upload route would do the same).
@@ -47,8 +63,8 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	e.GET("/healthz", func(c *echo.Context) error { return c.String(http.StatusOK, "ok") })
 
 	// brute-force guard: register and login share one quota of 10 per minute per IP (429 past it).
-	// RealIP is the connection's RemoteAddr, so X-Forwarded-For can't fake it; behind a reverse
-	// proxy, set e.IPExtractor or every client counts as the proxy's IP.
+	// The IP is c.RealIP(): see e.IPExtractor at the top. The quota lives in this process's
+	// memory, so on Lambda each instance counts on its own.
 	authLimit := middleware.RateLimiter(middleware.NewRateLimiterMemoryStoreWithConfig(
 		middleware.RateLimiterMemoryStoreConfig{Rate: 10.0 / 60, Burst: 10}, // Rate is per second
 	))
