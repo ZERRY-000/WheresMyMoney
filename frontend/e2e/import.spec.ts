@@ -112,6 +112,62 @@ test.describe('Import', () => {
     expect(byTopic).toEqual({ A: known.id, B: known.id, C: byTopic.C, D: known.id, E: null })
   })
 
+  test("Match categories' bar fills the clicked name, and its + makes a category on a page with Back", async ({ page, api }) => {
+    const nb = await api.createNotebook()
+    const known = await api.createCategory({ type: 'expense' })
+    const travel = uniq('Travel')
+    const hotel = uniq('Hotel')
+    const mine = uniq('Trip')
+    await page.goto(`/management?nb=${nb.id}`)
+    await expect(page.getByText('No transactions in this notebook yet.')).toBeVisible()
+
+    await importFile(page, 'bank.csv', [
+      'Date,Type,Category,Topic,Amount',
+      `2026-12-01,expense,${travel},A,10`,
+      `2026-12-02,expense,${hotel},B,20`,
+    ])
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('heading', { name: 'Match categories' })).toBeVisible()
+
+    // click a name, then a chip: that name becomes the category
+    await dialog.getByRole('row', { name: new RegExp(hotel) }).getByRole('cell').first().click()
+    await dialog.getByRole('button', { name: known.name, exact: true }).click()
+    await expect(dialog.getByLabel(`${hotel} (expense) becomes`)).toHaveValue(known.id)
+    await expect(dialog.getByRole('button', { name: known.name, exact: true })).toHaveAttribute('aria-pressed', 'true')
+
+    // + opens the create page with the clicked name; Back and Esc only go back to the table
+    await dialog.getByRole('row', { name: new RegExp(travel) }).getByRole('cell').first().click()
+    await dialog.getByRole('button', { name: 'New expense category' }).click()
+    await expect(dialog.getByLabel('Name')).toHaveValue(travel)
+    await dialog.getByRole('button', { name: 'Back' }).click()
+    await expect(dialog.getByRole('heading', { name: 'Match categories' })).toBeVisible()
+    await dialog.getByRole('button', { name: 'New expense category' }).click()
+    await page.keyboard.press('Escape')
+    await expect(dialog.getByRole('heading', { name: 'Match categories' })).toBeVisible()
+    await expect(dialog.getByLabel(`${hotel} (expense) becomes`)).toHaveValue(known.id) // choices kept
+
+    // create one with my own name: back on the table, the clicked name gets it
+    await dialog.getByRole('button', { name: 'New expense category' }).click()
+    await dialog.getByLabel('Name').fill(mine)
+    await dialog.getByRole('button', { name: 'Create' }).click()
+    await expect(dialog.getByRole('heading', { name: 'Match categories' })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: mine, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    const mineId = await dialog.getByLabel(`${travel} (expense) becomes`).inputValue()
+    api.deleteLater(mineId)
+    expect(await api.getCategory(mineId)).toMatchObject({ name: mine, type: 'expense' })
+
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByLabel(/^Check:/)).toHaveCount(0)
+
+    await page.getByRole('button', { name: /^Save/ }).click()
+    const save = page.getByRole('dialog')
+    await save.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(save).toBeHidden()
+    const byTopic = Object.fromEntries((await api.listTransactions(nb)).map((t) => [t.topic, t.category_id]))
+    expect(byTopic).toEqual({ A: mineId, B: known.id })
+  })
+
   test('closing Match categories cancels the import', async ({ page, api }) => {
     const nb = await api.createNotebook()
     await page.goto(`/management?nb=${nb.id}`)

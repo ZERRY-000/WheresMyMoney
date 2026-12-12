@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, ChevronLeft } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
@@ -53,19 +53,27 @@ function CategoryDialog({ open, onClose, children }: { open: boolean; onClose: (
   )
 }
 
-function CategoryForm({
+/**
+ * The create / edit form, inside any Dialog. Import's Match categories popup shows it as its
+ * second page: `onBack` adds a Back button and `initialName` fills in the name.
+ */
+export function CategoryForm({
   initialType,
+  initialName = '',
   editing,
   onCreated,
   onDone,
+  onBack,
 }: {
   initialType: TxType
+  initialName?: string
   editing?: Category
   onCreated?: (c: Category) => void
   onDone: () => void
+  onBack?: () => void
 }) {
   const queryClient = useQueryClient()
-  const [name, setName] = useState(editing?.name ?? '')
+  const [name, setName] = useState(editing?.name ?? initialName)
   const [type, setType] = useState<TxType>(initialType)
   const [color, setColor] = useState<CategoryColor>(editing?.color ?? CATEGORY_COLOR_NAMES[0])
 
@@ -94,6 +102,15 @@ function CategoryForm({
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col items-start gap-4 px-6 pb-8 pt-6 sm:px-[51px] sm:pb-[35px] sm:pt-[27px]">
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="-mb-2 inline-flex select-none items-center gap-1 text-sm text-neutral-600 underline-offset-2 hover:text-black hover:underline focus-visible:outline-2 focus-visible:outline-black"
+        >
+          <ChevronLeft className="size-4" /> Back
+        </button>
+      )}
       {/* Figma draws the lime copy as a second text layer 3px right and down. */}
       <DialogTitle className="select-none text-[32px] leading-[42px] text-black [text-shadow:3px_3px_0_var(--color-lime)]">
         {editing ? 'Edit category' : 'Category'}
