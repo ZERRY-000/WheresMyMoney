@@ -1,0 +1,38 @@
+info:
+  name: summaryByCategory
+  type: http
+  seq: 76
+
+http:
+  method: GET
+  url: "{{URL}}/transactions/summary/categories?notebook_id={{batchNotebookId}}&from=2026-10-21T17:00:00Z&to=2026-10-23T17:00:00Z"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        // createBatch (22 Oct Thai time: Breakfast 6500 in categoryId, Refund 20000 uncategorized)
+        // plus createLateNightTransaction (23 Oct: 1000 uncategorized income). Taxi is today, out of range.
+        test("returns 200 OK", function () {
+          expect(res.status).to.equal(200);
+        });
+
+        test("one row per category and type, largest first", function () {
+          expect(res.body).to.have.length(2);
+          expect(res.body[0]).to.deep.equal({ category_id: null, name: null, color: null, type: "income", amount: 21000, count: 2 });
+          expect(res.body[1].category_id).to.equal(bru.getVar("categoryId"));
+          expect(res.body[1].name).to.equal(bru.getVar("categoryName"));
+          expect(res.body[1].type).to.equal("expense");
+          expect(res.body[1].amount).to.equal(6500);
+          expect(res.body[1].count).to.equal(1);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

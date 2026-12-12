@@ -1,0 +1,36 @@
+info:
+  name: createLateNightTransaction
+  type: http
+  seq: 75
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{batchNotebookId}}/transactions"
+  body:
+    type: json
+    data: |-
+      {
+        "type": "income",
+        "topic": "Late night refund",
+        "amount": 1000,
+        "occurred_at": "2026-10-23T00:30:00+07:00"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        // 00:30 Thai time is still 22 Oct in UTC: summaryByPeriodDay must put it on 23 Oct.
+        test("returns 201 Created", function () {
+          expect(res.status).to.equal(201);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

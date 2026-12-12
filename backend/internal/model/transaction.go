@@ -53,6 +53,33 @@ type TransactionSummary struct {
 	Count   int   `json:"count"`
 }
 
+// CategoryTotal is the total of one category's transactions of one type, in satang. A
+// category has one type, so it gets one row; uncategorized transactions (CategoryID nil)
+// get a row per type. Name and Color come from the category even when it is deleted, since
+// its transactions still point to it.
+type CategoryTotal struct {
+	CategoryID *uuid.UUID `json:"category_id"` // nil: no category
+	Name       *string    `json:"name"`
+	Color      *string    `json:"color"`
+	Type       string     `json:"type"`
+	Amount     int64      `json:"amount"`
+	Count      int        `json:"count"`
+}
+
+// Units a PeriodTotal can cover.
+const (
+	PeriodDay   = "day"
+	PeriodMonth = "month"
+)
+
+// PeriodTotal is the income and expense of one day or month (in Thai time), in satang.
+type PeriodTotal struct {
+	Period  string `json:"period"` // first day of the period, YYYY-MM-DD
+	Income  int64  `json:"income"`
+	Expense int64  `json:"expense"`
+	Count   int    `json:"count"`
+}
+
 // TransactionExportRow is a transaction with its notebook and category names, for export.
 type TransactionExportRow struct {
 	Transaction

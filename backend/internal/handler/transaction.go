@@ -259,6 +259,39 @@ func (h *TransactionHandler) Summary(c *echo.Context) error {
 	return c.JSON(http.StatusOK, s)
 }
 
+// ByCategory is GET /transactions/summary/categories: the total per category and type of
+// the transactions matching the same filters as Summary, largest first.
+func (h *TransactionHandler) ByCategory(c *echo.Context) error {
+	f, err := bindTransactionFilter(c)
+	if err != nil {
+		return err
+	}
+	totals, err := h.svc.ByCategory(c.Request().Context(), middleware.UserID(c), f)
+	if err != nil {
+		return transactionErr(err)
+	}
+	return c.JSON(http.StatusOK, totals)
+}
+
+// ByPeriod is GET /transactions/summary/periods?unit=day|month: income and expense per day
+// or month (Thai time) of the transactions matching the same filters as Summary, oldest
+// first. Periods without transactions are left out.
+func (h *TransactionHandler) ByPeriod(c *echo.Context) error {
+	unit := c.QueryParam("unit")
+	if unit != model.PeriodDay && unit != model.PeriodMonth {
+		return echo.NewHTTPError(http.StatusBadRequest, "unit must be day or month")
+	}
+	f, err := bindTransactionFilter(c)
+	if err != nil {
+		return err
+	}
+	totals, err := h.svc.ByPeriod(c.Request().Context(), middleware.UserID(c), f, unit)
+	if err != nil {
+		return transactionErr(err)
+	}
+	return c.JSON(http.StatusOK, totals)
+}
+
 // Create is under /notebooks/:id/transactions, so :id is the notebook id.
 
 func (h *TransactionHandler) Create(c *echo.Context) error {

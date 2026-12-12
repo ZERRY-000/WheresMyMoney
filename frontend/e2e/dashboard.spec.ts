@@ -85,4 +85,29 @@ test.describe('Dashboard', () => {
     expect(lines).toHaveLength(5)
     for (const topic of ['a-food', 'a-misc', 'b-food', 'b-salary']) expect(lines.some((l) => l.includes(topic))).toBe(true)
   })
+
+  test('Graph shows the totals per category and per day', async ({ page, api }) => {
+    const { a, b, c } = await makeData(api)
+    // DAY and NEXT_DAY, so the bars cover two days and a-tomorrow counts
+    await page.goto(`/dashboard?nb=${a.id}&nb=${b.id}&from=${DAY}&to=${NEXT_DAY}&view=graph`)
+
+    const donut = page.getByRole('region', { name: 'Expense by category' })
+    await expect(donut).toContainText(`${MINUS}277.25`) // 120 + 77 + 30 in C, 50.25 without
+    const expenses = donut.getByRole('list', { name: 'expense by category' }).getByRole('listitem')
+    await expect(expenses).toHaveCount(2)
+    await expect(expenses.first()).toContainText(c.name)
+    await expect(expenses.first()).toContainText('227.00')
+    await expect(expenses.first()).toContainText('82%')
+    await expect(expenses.last()).toContainText('No category')
+    await expect(expenses.last()).toContainText('50.25')
+
+    const income = page.getByRole('region', { name: 'Income by category' })
+    await expect(income).toContainText('+500.00')
+    await expect(income.getByRole('listitem')).toHaveCount(1)
+
+    const bars = page.getByRole('region', { name: 'Income and expense per day' })
+    await expect(bars).toContainText('10 Mar')
+    await expect(bars).toContainText('11 Mar')
+    await expect(bars.locator('path.recharts-rectangle')).toHaveCount(3) // income and expense on the 10th, expense on the 11th
+  })
 })

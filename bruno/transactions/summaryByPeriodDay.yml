@@ -1,0 +1,33 @@
+info:
+  name: summaryByPeriodDay
+  type: http
+  seq: 77
+
+http:
+  method: GET
+  url: "{{URL}}/transactions/summary/periods?unit=day&notebook_id={{batchNotebookId}}&from=2026-10-21T17:00:00Z&to=2026-10-23T17:00:00Z"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 OK", function () {
+          expect(res.status).to.equal(200);
+        });
+
+        test("days are cut in Thai time, oldest first", function () {
+          expect(res.body).to.deep.equal([
+            { period: "2026-10-22", income: 20000, expense: 6500, count: 2 },
+            { period: "2026-10-23", income: 1000, expense: 0, count: 1 },
+          ]);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

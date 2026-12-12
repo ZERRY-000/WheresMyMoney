@@ -104,6 +104,22 @@ func (s *TransactionService) Summary(ctx context.Context, userID uuid.UUID, f mo
 	return s.repo.Summary(ctx, userID, f)
 }
 
+// ByCategory totals the transactions matching the same filter as Search, per category.
+func (s *TransactionService) ByCategory(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.CategoryTotal, error) {
+	if err := s.checkNotebooks(ctx, userID, f.NotebookIDs); err != nil {
+		return nil, err
+	}
+	return s.repo.ByCategory(ctx, userID, f)
+}
+
+// ByPeriod totals the transactions matching the same filter as Search, per day or month.
+func (s *TransactionService) ByPeriod(ctx context.Context, userID uuid.UUID, f model.TransactionFilter, unit string) ([]model.PeriodTotal, error) {
+	if err := s.checkNotebooks(ctx, userID, f.NotebookIDs); err != nil {
+		return nil, err
+	}
+	return s.repo.ByPeriod(ctx, userID, f, unit)
+}
+
 // Export returns every transaction matching the same filter as Search, for a file download.
 func (s *TransactionService) Export(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error) {
 	if err := s.checkNotebooks(ctx, userID, f.NotebookIDs); err != nil {
