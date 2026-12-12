@@ -101,7 +101,6 @@ test.describe('Dashboard', () => {
     await expect(expenses.last()).toContainText('No category')
     await expect(expenses.last()).toContainText('50.25')
 
-    await donut.getByRole('button', { name: 'income', exact: true }).click()
     const income = page.getByRole('region', { name: 'Income by category' })
     await expect(income).toContainText('+500.00')
     await expect(income.getByRole('listitem')).toHaveCount(1)

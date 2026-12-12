@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 import { getTotalsByCategory, getTotalsByPeriod } from '@/api'
@@ -7,9 +7,9 @@ import { CATEGORY_COLORS } from '@/lib/colors'
 import { MONTHS, formatDay, parseDayKey, toDayKey, toMonthKey, type DayRange } from '@/lib/date'
 import { formatSatang } from '@/lib/money'
 import { cn } from '@/lib/utils'
-import type { PeriodTotal, PeriodUnit, TransactionFilter, TxType } from '@/types'
+import type { CategoryTotal, PeriodTotal, PeriodUnit, TransactionFilter, TxType } from '@/types'
 
-// The Dashboard's Graph view: a donut of the totals per category and a bar chart of
+// The Dashboard's Graph view: donuts of the expense and income per category and a bar chart of
 // income against expense per day (ranges up to 31 days) or month. Same filter as the
 // Notebook view, and its keys sit under ['dashboard'], so saving in Management refreshes
 // it. Loaded with React.lazy, so Recharts is only fetched when the view opens.
@@ -24,61 +24,58 @@ export default function GraphView({ filter, range }: { filter: TransactionFilter
   const unit: PeriodUnit = days.length <= MAX_DAYS ? 'day' : 'month'
 
   return (
-    <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto bg-white p-3 md:grid-cols-2 md:p-5">
-      <CategoryDonut filter={filter} />
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto bg-white p-3 md:p-5">
+      <CategoryDonuts filter={filter} />
       <PeriodBars filter={filter} unit={unit} keys={unit === 'day' ? days : monthsIn(range)} />
     </div>
   )
 }
 
-function CategoryDonut({ filter }: { filter: TransactionFilter }) {
-  const [type, setType] = useState<TxType>('expense')
+// Expense and income side by side (stacked on phones), each its own donut and list,
+// largest first as the API sends them. Each side is 100% of its own type.
+function CategoryDonuts({ filter }: { filter: TransactionFilter }) {
   const totals = useQuery({
     queryKey: ['dashboard', 'byCategory', filter],
     queryFn: () => getTotalsByCategory(filter),
     placeholderData: keepPreviousData,
   })
 
-  const slices = (totals.data ?? [])
-    .filter((t) => t.type === type)
-    .map((t) => ({
-      key: t.category_id ?? 'none',
-      name: t.name ?? 'No category',
-      amount: t.amount,
-      fill: t.color ? CATEGORY_COLORS[t.color].main : NO_CATEGORY,
-    }))
-  const sum = slices.reduce((a, s) => a + s.amount, 0)
-  const sign = type === 'income' ? '+' : '−'
-
   return (
-    <Card
-      title={type === 'expense' ? 'Expense by category' : 'Income by category'}
-      stale={totals.isPlaceholderData}
-      action={
-        <div role="group" aria-label="Type" className="flex border border-neutral-300 text-sm">
-          {(['expense', 'income'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              aria-pressed={type === t}
-              onClick={() => setType(t)}
-              className={cn('px-3 py-1 capitalize', type === t ? 'bg-ink text-white' : 'text-neutral-600 hover:bg-neutral-100')}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      }
-    >
+    <Card title="By category" stale={totals.isPlaceholderData}>
       {totals.isPending ? (
         <Empty>Loading…</Empty>
       ) : totals.isError ? (
         <Empty>Could not load the totals.</Empty>
-      ) : slices.length === 0 ? (
+      ) : (
+        <div className="grid gap-8 sm:grid-cols-2">
+          {(['expense', 'income'] as const).map((type) => (
+            <TypeDonut key={type} type={type} totals={totals.data.filter((t) => t.type === type)} />
+          ))}
+        </div>
+      )}
+    </Card>
+  )
+}
+
+function TypeDonut({ type, totals }: { type: TxType; totals: CategoryTotal[] }) {
+  const slices = totals.map((t) => ({
+    key: t.category_id ?? 'none',
+    name: t.name ?? 'No category',
+    amount: t.amount,
+    fill: t.color ? CATEGORY_COLORS[t.color].main : NO_CATEGORY,
+  }))
+  const sum = slices.reduce((a, s) => a + s.amount, 0)
+  const income = type === 'income'
+  const title = income ? 'Income' : 'Expense'
+
+  return (
+    <section aria-label={`${title} by category`} className="flex min-w-0 flex-col">
+      <h3 className={cn('text-base font-medium', income ? 'text-money-in' : 'text-money-out')}>{title}</h3>
+      {slices.length === 0 ? (
         <Empty>No {type} in this range.</Empty>
       ) : (
         <>
-          <div className="relative h-[220px]">
+          <div className="relative h-[200px]">
             <ResponsiveContainer>
               <PieChart>
                 <Pie data={slices} dataKey="amount" nameKey="name" innerRadius="62%" outerRadius="92%" paddingAngle={1} stroke="none" animationDuration={500}>
@@ -90,25 +87,25 @@ function CategoryDonut({ filter }: { filter: TransactionFilter }) {
             </ResponsiveContainer>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
               <span className="text-xs text-neutral-500">Total</span>
-              <span className={cn('text-lg font-medium tabular-nums', type === 'income' ? 'text-money-in' : 'text-money-out')}>
-                {sign}
+              <span className={cn('text-lg font-medium tabular-nums', income ? 'text-money-in' : 'text-money-out')}>
+                {income ? '+' : '−'}
                 {formatSatang(sum)}
               </span>
             </div>
           </div>
-          <ul aria-label={`${type} by category`} className="mt-3 flex flex-col">
+          <ol aria-label={`${type} by category`} className="mt-3 flex flex-col">
             {slices.map((s) => (
               <li key={s.key} className="flex items-center gap-2 border-b border-neutral-100 py-1.5 text-sm last:border-b-0">
                 <span className="size-3 shrink-0 rounded-full" style={{ background: s.fill }} aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{s.name}</span>
-                <span className="w-12 text-right tabular-nums text-neutral-500">{percent(s.amount, sum)}</span>
-                <span className="w-28 text-right tabular-nums">{formatSatang(s.amount)}</span>
+                <span className="w-11 text-right tabular-nums text-neutral-500">{percent(s.amount, sum)}</span>
+                <span className="w-24 text-right tabular-nums">{formatSatang(s.amount)}</span>
               </li>
             ))}
-          </ul>
+          </ol>
         </>
       )}
-    </Card>
+    </section>
   )
 }
 
@@ -171,13 +168,10 @@ function PeriodBars({ filter, unit, keys }: { filter: TransactionFilter; unit: P
   )
 }
 
-function Card({ title, action, stale, children }: { title: string; action?: ReactNode; stale?: boolean; children: ReactNode }) {
+function Card({ title, stale, children }: { title: string; stale?: boolean; children: ReactNode }) {
   return (
-    <section aria-label={title} className={cn('flex flex-col border border-neutral-200 p-4 transition-opacity', stale && 'opacity-60')}>
-      <header className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-lg font-medium">{title}</h2>
-        {action}
-      </header>
+    <section aria-label={title} className={cn('flex shrink-0 flex-col border border-neutral-200 p-4 transition-opacity', stale && 'opacity-60')}>
+      <h2 className="mb-3 text-lg font-medium">{title}</h2>
       {children}
     </section>
   )
