@@ -31,7 +31,7 @@
         <span class="desc">Known column names, and the ones that must be there</span></li>
       <li><a href="#parseImport"><code>parseImport(records [][]string, categories []model.Category) (importResponse, error)</code></a>
         <span class="desc">Finds the header, checks the whole file, then converts row by row</span></li>
-      <li><a href="#parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]uuid.UUID) (importItem, error)</code></a>
+      <li><a href="#parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error)</code></a>
         <span class="desc">One row → <code>importItem</code>, with the same rules as saving</span></li>
       <li><a href="#isBlankRecord"><code>isBlankRecord(r []string) bool</code></a>
         <span class="desc">A row whose cells are all empty</span></li>
@@ -65,11 +65,12 @@
 
   <h2 id="importItem"><code>type importItem struct</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>One readable row of the file. Its fields match a transaction body (so the frontend turns it straight into a draft row), plus the row number in the file and warnings.</p>
-  {{pre:backend/internal/handler/transaction_import.go:32-43}}
+  {{pre:backend/internal/handler/transaction_import.go:32-44}}
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>What it is</th></tr>
     <tr><td><code>Row</code></td><td>Row number in the file, the header being row 1, so it can be found in Excel</td></tr>
-    <tr><td><code>CategoryID</code></td><td>The user's category whose name and type match the Category cell, or <code>null</code></td></tr>
+    <tr><td><code>CategoryName</code></td><td>The Category cell as written in the file (trimmed), <code>""</code> if none. Set on every row, matched or not: the frontend groups the unmatched names by it in the Match categories popup, without parsing the warning text.</td></tr>
+    <tr><td><code>CategoryID</code></td><td>The user's category whose name and type match the Category cell, or <code>null</code> (no name, or it matched none)</td></tr>
     <tr><td><code>Amount</code></td><td>Satang</td></tr>
     <tr><td><code>OccurredAt</code></td><td>In Thai time, so the JSON reads <code>2026-12-01T12:30:00+07:00</code></td></tr>
     <tr><td><code>Warnings</code></td><td>What the user should check; for now only a category name that matched none. A row with a warning can still be saved. Never <code>null</code> (empty is <code>[]</code>).</td></tr>
@@ -77,12 +78,12 @@
 
   <h2 id="importRowError"><a id="importResponse"></a><code>type importRowError, importResponse struct</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>importRowError</code> is a row that can't be used, with the reason. <code>importResponse</code> is the 200 body: every non-blank row is in exactly one of the two lists, in file order.</p>
-  {{pre:backend/internal/handler/transaction_import.go:45-56}}
+  {{pre:backend/internal/handler/transaction_import.go:46-57}}
   <div class="note">A bad row does <b>not</b> fail the request (unlike <code>/batch</code> and <code>/changes</code>, which are all or nothing), because nothing is saved yet. The user can take the rows that were read and fix the rest in the file.</div>
 
   <h2 id="Import"><code>(h *TransactionHandler) Import(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Takes the file from the multipart field <code>file</code>, reads it into a table, converts the rows and answers <code>200</code>. Every row goes into the notebook in the URL, so the file's Notebook column is not used.</p>
-  {{code:backend/internal/handler/transaction_import.go:58-114:s1=65-78,s2=79-92,s3=94-102,s4=104-113}}
+  {{code:backend/internal/handler/transaction_import.go:59-115:s1=66-79,s2=80-93,s3=95-103,s4=105-114}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Notebook id not a UUID → <span class="err">400</span> <code>invalid notebook id</code>. Body over the route's limit → <span class="err">413</span>. No <code>file</code> field → <span class="err">400</span> <code>file is required</code>. File over 1 MB → <span class="err">413</span> <code>file must be at most 1 MB</code></span></li>
@@ -104,11 +105,11 @@
 
   <h2 id="errUnreadableFile"><code>var errUnreadableFile</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>One error for every case where a parser can't read the file; the library's own message is not sent to the client.</p>
-  {{pre:backend/internal/handler/transaction_import.go:116-116}}
+  {{pre:backend/internal/handler/transaction_import.go:117-117}}
 
   <h2 id="readCSV"><code>readCSV(data []byte) ([][]string, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Reads a whole CSV into a table.</p>
-  {{code:backend/internal/handler/transaction_import.go:118-132:s1=120-124,s2=125-131}}
+  {{code:backend/internal/handler/transaction_import.go:119-133:s1=121-125,s2=126-132}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Drop the BOM that export writes. Not UTF-8 → <span class="err">400</span> asking for "CSV UTF-8" (Excel's plain "CSV" is saved in the Windows code page, which garbles Thai)</span></li>
@@ -117,7 +118,7 @@
 
   <h2 id="readXLSX"><code>readXLSX(data []byte) ([][]string, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Reads an Excel file into a table.</p>
-  {{code:backend/internal/handler/transaction_import.go:134-156:s1=138-142,s2=143-150,s3=151-155}}
+  {{code:backend/internal/handler/transaction_import.go:135-157:s1=139-143,s2=144-151,s3=152-156}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Open the workbook from memory, capping what it may unzip to with <code>maxImportUnzip</code>; not an xlsx → <code>errUnreadableFile</code></span></li>
@@ -132,11 +133,11 @@
 
   <h2 id="importColumns"><a id="requiredColumns"></a><code>var importColumns, requiredColumns</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>importColumns</code> are the columns used (lower case); others, Notebook included, are skipped. <code>requiredColumns</code> must be in the header, written as export writes them, so the error message matches the header.</p>
-  {{pre:backend/internal/handler/transaction_import.go:158-162}}
+  {{pre:backend/internal/handler/transaction_import.go:159-163}}
 
   <h2 id="parseImport"><code>parseImport(records [][]string, categories []model.Category) (importResponse, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Turns the file's table into an <code>importResponse</code>. The error it returns is a problem with the whole file; a problem with one row goes in <code>Errors</code>.</p>
-  {{code:backend/internal/handler/transaction_import.go:164-221:s1=168-183,s2=185-196,s3=198-201,s4=203-220}}
+  {{code:backend/internal/handler/transaction_import.go:165-222:s1=169-184,s2=186-197,s3=199-202,s4=204-221}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>The header is the first non-blank row. Note where each known column is (ignoring case and order; for a repeated name, the first one). No header → <code>file has no rows</code>; a needed column missing → <code>missing column: Amount</code></span></li>
@@ -149,37 +150,37 @@
     <tr><td><code>header</code></td><td>Index of the header row in <code>records</code></td></tr>
     <tr><td><code>col</code></td><td>Column name (lower case) → position in the row</td></tr>
     <tr><td><code>data</code></td><td>Indexes of the non-blank data rows</td></tr>
-    <tr><td><code>byName</code></td><td><code>type|lower-case name</code> → category id</td></tr>
+    <tr><td><code>byName</code></td><td><code>type|lower-case name</code> → the category (whole, so the warning can name the other type's one)</td></tr>
     <tr><td><code>cell</code></td><td>Reads a cell of the current row by column name</td></tr>
   </table></div>
   <div class="note"><code>Items</code> and <code>Errors</code> start as empty slices, not <code>nil</code>, so the JSON has <code>[]</code> rather than <code>null</code> and the frontend can use <code>.length</code> directly.</div>
 
-  <h2 id="parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]uuid.UUID) (importItem, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <h2 id="parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Reads one row through <code>cell</code> and checks it with <code>transactionRequest.validate</code>, the same one create, batch and changes use, so the rules (topic not blank, at most 100 characters, …) and the error messages match saving.</p>
-  {{code:backend/internal/handler/transaction_import.go:223-258:s1=227-234,s2=235-247,s3=249-257}}
+  {{code:backend/internal/handler/transaction_import.go:224-270:s1=228-235,s2=236-248,s3=250-269}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Read the date with <code>parseImportDate</code> and the amount with <code>parseAmount</code>; a bad one returns <code>errBadDate</code> / <code>errBadAmount</code></span></li>
     <li class="s2"><span class="badge">2</span><span>Build a <code>transactionRequest</code> (Type through <code>importType</code>, an empty Detail as <code>nil</code>) and <code>validate</code> it; a failure is e.g. <code>type must be income or expense</code> or <code>topic is required</code></span></li>
-    <li class="s3"><span class="badge">3</span><span>If the Category cell is not empty, look it up with the row's type: found → <code>CategoryID</code>; not found → the warning <code>category "X" not found, left empty</code> (a matching name of the other type counts as not found)</span></li>
+    <li class="s3"><span class="badge">3</span><span>The name always goes in <code>CategoryName</code>. If it is not empty, look it up with the row's type: found → <code>CategoryID</code>. Otherwise try the other type: the user has this name there → the warning <code>category "Salary" is an income category, left empty</code>; not at all → <code>category "X" not found, left empty</code>. Either way <code>CategoryID</code> stays <code>nil</code>.</span></li>
   </ol>
 
   <h2 id="isBlankRecord"><code>isBlankRecord(r []string) bool</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>True when every cell is empty or only spaces (or the row has no cells). Such rows are skipped and don't count as data rows.</p>
-  {{pre:backend/internal/handler/transaction_import.go:260-262}}
+  {{pre:backend/internal/handler/transaction_import.go:272-274}}
 
   <h2 id="unsafeCell"><code>unsafeCell(s string) string</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The reverse of export's <a href="transaction_export.en.html#safeCell"><code>safeCell</code></a>: if the text starts with <code>'</code> followed by <code>=</code> <code>+</code> <code>-</code> <code>@</code>, a tab or a CR, the <code>'</code> is dropped. A topic <code>=SUM(A1)</code> that export wrote as <code>'=SUM(A1)</code> imports back as <code>=SUM(A1)</code>.</p>
-  {{pre:backend/internal/handler/transaction_import.go:264-270}}
+  {{pre:backend/internal/handler/transaction_import.go:276-282}}
   <div class="note">Text the user typed as <code>'=</code> in the file loses its <code>'</code> too. That's acceptable: hardly anyone names a topic like that.</div>
 
   <h2 id="importType"><code>importType(s string) string</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Reads the Type cell: <code>income</code> / <code>expense</code> in any case, or the Thai words <code>รายรับ</code> / <code>รายจ่าย</code>. Anything else is passed on unchanged for <code>validate</code> to reject.</p>
-  {{pre:backend/internal/handler/transaction_import.go:272-282}}
+  {{pre:backend/internal/handler/transaction_import.go:284-294}}
 
   <h2 id="parseAmount"><a id="errBadAmount"></a><code>parseAmount(s string) (int64, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Turns baht text into satang by splitting the string, never through a <code>float</code> (the reverse of <a href="transaction_export.en.html#formatBaht"><code>formatBaht</code></a>). Every failure returns <code>errBadAmount</code>.</p>
-  {{code:backend/internal/handler/transaction_import.go:284-318:s1=291-298,s2=299-307,s3=308-317}}
+  {{code:backend/internal/handler/transaction_import.go:296-330:s1=303-310,s2=311-319,s3=320-329}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Drop <code>฿</code>, <code>,</code>, spaces and no-break spaces, and split at <code>.</code>. Both parts must be digits only (negative, <code>1e3</code>, <code>NaN</code> don't pass); at most 12 digits of baht</span></li>
@@ -197,11 +198,11 @@
 
   <h2 id="isDigits"><code>isDigits(s string) bool</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>True when <code>s</code> is not empty and holds only <code>0</code>–<code>9</code>. Used by <code>parseAmount</code>, and to tell whether a Date cell is a serial number.</p>
-  {{pre:backend/internal/handler/transaction_import.go:320-322}}
+  {{pre:backend/internal/handler/transaction_import.go:332-334}}
 
   <h2 id="isoDate"><a id="dmyDate"></a><a id="errBadDate"></a><code>var isoDate, dmyDate, errBadDate</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The two date layouts accepted. The time (<code>HH:MM</code>; seconds allowed but dropped) is optional. The error is used when neither matches.</p>
-  {{pre:backend/internal/handler/transaction_import.go:324-329}}
+  {{pre:backend/internal/handler/transaction_import.go:336-341}}
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>Examples</th></tr>
     <tr><td><code>isoDate</code></td><td><code>2026-12-01 12:30</code> (what export writes), <code>2026-12-01</code>, <code>2026-12-01T12:30:45</code></td></tr>
@@ -210,7 +211,7 @@
 
   <h2 id="parseImportDate"><code>parseImportDate(s string) (time.Time, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Reads the Date cell as Thai time (<code>exportZone</code>). Every failure returns <code>errBadDate</code>.</p>
-  {{code:backend/internal/handler/transaction_import.go:331-370:s1=335-347,s2=349-356,s3=357-369}}
+  {{code:backend/internal/handler/transaction_import.go:343-382:s1=347-359,s2=361-368,s3=369-381}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Digits only (decimals allowed): an Excel date cell read raw is the number of days since 1899-12-30, and the fraction is the time of day. Convert it with <code>excelize.ExcelDateToTime</code>, read the wall clock as Thai time, drop the seconds</span></li>
@@ -225,7 +226,7 @@
   <h3>From curl</h3>
 <pre><code>curl -X POST "localhost:1323/notebooks/$NB/transactions/import" \
   -H "Authorization: Bearer $TOKEN" -F "file=@bank.csv"
-# → 200 {"items":[{"row":2,"category_id":"0193…","type":"expense","topic":"Chicken rice",
+# → 200 {"items":[{"row":2,"category_name":"Food","category_id":"0193…","type":"expense","topic":"Chicken rice",
 #        "detail":null,"amount":6000,"occurred_at":"2026-12-01T12:30:00+07:00","warnings":[]}],
 #        "errors":[{"row":5,"message":"amount must be a positive number of baht with at most 2 decimals"}]}
 

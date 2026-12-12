@@ -121,7 +121,7 @@
         <span class="desc">Known column names, and the ones that must be there</span></li>
       <li><a href="#parseImport"><code>parseImport(records [][]string, categories []model.Category) (importResponse, error)</code></a>
         <span class="desc">Finds the header, checks the whole file, then converts row by row</span></li>
-      <li><a href="#parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]uuid.UUID) (importItem, error)</code></a>
+      <li><a href="#parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error)</code></a>
         <span class="desc">One row → <code>importItem</code>, with the same rules as saving</span></li>
       <li><a href="#isBlankRecord"><code>isBlankRecord(r []string) bool</code></a>
         <span class="desc">A row whose cells are all empty</span></li>
@@ -166,19 +166,21 @@
   <pre><code class="go"><span class="c">// importItem is one row of the file that can become a draft row. It has the fields of a</span>
 <span class="c">// transaction body, plus the file's row number and what the user should check.</span>
 type importItem struct {
-	Row        int        `json:"row"` <span class="c">// row number in the file, the header being row 1</span>
-	CategoryID *uuid.UUID `json:"category_id"`
-	Type       string     `json:"type"`
-	Topic      string     `json:"topic"`
-	Detail     *string    `json:"detail"`
-	Amount     int64      `json:"amount"`      <span class="c">// satang</span>
-	OccurredAt time.Time  `json:"occurred_at"` <span class="c">// in Thai time</span>
-	Warnings   []string   `json:"warnings"`
+	Row          int        `json:"row"`           <span class="c">// row number in the file, the header being row 1</span>
+	CategoryName string     `json:"category_name"` <span class="c">// as written in the file, trimmed; "" if none</span>
+	CategoryID   *uuid.UUID `json:"category_id"`   <span class="c">// nil when CategoryName is "" or matched none</span>
+	Type         string     `json:"type"`
+	Topic        string     `json:"topic"`
+	Detail       *string    `json:"detail"`
+	Amount       int64      `json:"amount"`      <span class="c">// satang</span>
+	OccurredAt   time.Time  `json:"occurred_at"` <span class="c">// in Thai time</span>
+	Warnings     []string   `json:"warnings"`
 }</code></pre>
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>What it is</th></tr>
     <tr><td><code>Row</code></td><td>Row number in the file, the header being row 1, so it can be found in Excel</td></tr>
-    <tr><td><code>CategoryID</code></td><td>The user's category whose name and type match the Category cell, or <code>null</code></td></tr>
+    <tr><td><code>CategoryName</code></td><td>The Category cell as written in the file (trimmed), <code>""</code> if none. Set on every row, matched or not: the frontend groups the unmatched names by it in the Match categories popup, without parsing the warning text.</td></tr>
+    <tr><td><code>CategoryID</code></td><td>The user's category whose name and type match the Category cell, or <code>null</code> (no name, or it matched none)</td></tr>
     <tr><td><code>Amount</code></td><td>Satang</td></tr>
     <tr><td><code>OccurredAt</code></td><td>In Thai time, so the JSON reads <code>2026-12-01T12:30:00+07:00</code></td></tr>
     <tr><td><code>Warnings</code></td><td>What the user should check; for now only a category name that matched none. A row with a warning can still be saved. Never <code>null</code> (empty is <code>[]</code>).</td></tr>
@@ -393,9 +395,9 @@ var requiredColumns = []string{"Date", "Type", "Topic", "Amount"}</code></pre>
 <div class="s2">		return importResponse{}, fmt.Errorf("file has more than %d rows", maxImportRows)</div>
 <div class="s2">	}</div>
 <div></div>
-<div class="s3">	byName := map[string]uuid.UUID{} <span class="c">// type + "|" + lower-case name -&gt; id; names are unique per type</span></div>
+<div class="s3">	byName := map[string]model.Category{} <span class="c">// type + "|" + lower-case name; names are unique per type</span></div>
 <div class="s3">	for _, c := range categories {</div>
-<div class="s3">		byName[c.Type+"|"+strings.ToLower(c.Name)] = c.ID</div>
+<div class="s3">		byName[c.Type+"|"+strings.ToLower(c.Name)] = c</div>
 <div class="s3">	}</div>
 <div></div>
 <div class="s4">	res := importResponse{Items: []importItem{}, Errors: []importRowError{}}</div>
@@ -430,18 +432,18 @@ var requiredColumns = []string{"Date", "Type", "Topic", "Amount"}</code></pre>
     <tr><td><code>header</code></td><td>Index of the header row in <code>records</code></td></tr>
     <tr><td><code>col</code></td><td>Column name (lower case) → position in the row</td></tr>
     <tr><td><code>data</code></td><td>Indexes of the non-blank data rows</td></tr>
-    <tr><td><code>byName</code></td><td><code>type|lower-case name</code> → category id</td></tr>
+    <tr><td><code>byName</code></td><td><code>type|lower-case name</code> → the category (whole, so the warning can name the other type's one)</td></tr>
     <tr><td><code>cell</code></td><td>Reads a cell of the current row by column name</td></tr>
   </table></div>
   <div class="note"><code>Items</code> and <code>Errors</code> start as empty slices, not <code>nil</code>, so the JSON has <code>[]</code> rather than <code>null</code> and the frontend can use <code>.length</code> directly.</div>
 
-  <h2 id="parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]uuid.UUID) (importItem, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <h2 id="parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Reads one row through <code>cell</code> and checks it with <code>transactionRequest.validate</code>, the same one create, batch and changes use, so the rules (topic not blank, at most 100 characters, …) and the error messages match saving.</p>
   <div class="code">
 <div><span class="c">// parseImportRow reads one row through cell (a column name to its trimmed text). It checks</span></div>
 <div><span class="c">// the fields with transactionRequest.validate, so the rules and messages are the same as</span></div>
 <div><span class="c">// when the row is saved.</span></div>
-<div>func parseImportRow(cell func(string) string, categories map[string]uuid.UUID) (importItem, error) {</div>
+<div>func parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error) {</div>
 <div class="s1">	occurredAt, err := parseImportDate(cell("date"))</div>
 <div class="s1">	if err != nil {</div>
 <div class="s1">		return importItem{}, err</div>
@@ -464,13 +466,24 @@ var requiredColumns = []string{"Date", "Type", "Topic", "Amount"}</code></pre>
 <div class="s2">		return importItem{}, err</div>
 <div class="s2">	}</div>
 <div></div>
-<div class="s3">	item := importItem{Type: in.Type, Topic: in.Topic, Detail: in.Detail, Amount: in.Amount, OccurredAt: in.OccurredAt, Warnings: []string{}}</div>
-<div class="s3">	if name := cell("category"); name != "" {</div>
-<div class="s3">		if id, ok := categories[in.Type+"|"+strings.ToLower(name)]; ok {</div>
-<div class="s3">			item.CategoryID = &amp;id</div>
-<div class="s3">		} else {</div>
-<div class="s3">			item.Warnings = append(item.Warnings, fmt.Sprintf("category %q not found, left empty", name))</div>
-<div class="s3">		}</div>
+<div class="s3">	name := cell("category")</div>
+<div class="s3">	item := importItem{CategoryName: name, Type: in.Type, Topic: in.Topic, Detail: in.Detail, Amount: in.Amount, OccurredAt: in.OccurredAt, Warnings: []string{}}</div>
+<div class="s3">	if name == "" {</div>
+<div class="s3">		return item, nil</div>
+<div class="s3">	}</div>
+<div class="s3">	if c, ok := categories[in.Type+"|"+strings.ToLower(name)]; ok {</div>
+<div class="s3">		item.CategoryID = &amp;c.ID</div>
+<div class="s3">		return item, nil</div>
+<div class="s3">	}</div>
+<div class="s3">	other := model.TypeIncome</div>
+<div class="s3">	if in.Type == model.TypeIncome {</div>
+<div class="s3">		other = model.TypeExpense</div>
+<div class="s3">	}</div>
+<div class="s3">	if c, ok := categories[other+"|"+strings.ToLower(name)]; ok {</div>
+<div class="s3">		<span class="c">// the name is the user's, but for the other type: say so, a plain "not found" puzzles</span></div>
+<div class="s3">		item.Warnings = append(item.Warnings, fmt.Sprintf("category %q is an %s category, left empty", c.Name, c.Type))</div>
+<div class="s3">	} else {</div>
+<div class="s3">		item.Warnings = append(item.Warnings, fmt.Sprintf("category %q not found, left empty", name))</div>
 <div class="s3">	}</div>
 <div class="s3">	return item, nil</div>
 <div>}</div>
@@ -479,7 +492,7 @@ var requiredColumns = []string{"Date", "Type", "Topic", "Amount"}</code></pre>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Read the date with <code>parseImportDate</code> and the amount with <code>parseAmount</code>; a bad one returns <code>errBadDate</code> / <code>errBadAmount</code></span></li>
     <li class="s2"><span class="badge">2</span><span>Build a <code>transactionRequest</code> (Type through <code>importType</code>, an empty Detail as <code>nil</code>) and <code>validate</code> it; a failure is e.g. <code>type must be income or expense</code> or <code>topic is required</code></span></li>
-    <li class="s3"><span class="badge">3</span><span>If the Category cell is not empty, look it up with the row's type: found → <code>CategoryID</code>; not found → the warning <code>category "X" not found, left empty</code> (a matching name of the other type counts as not found)</span></li>
+    <li class="s3"><span class="badge">3</span><span>The name always goes in <code>CategoryName</code>. If it is not empty, look it up with the row's type: found → <code>CategoryID</code>. Otherwise try the other type: the user has this name there → the warning <code>category "Salary" is an income category, left empty</code>; not at all → <code>category "X" not found, left empty</code>. Either way <code>CategoryID</code> stays <code>nil</code>.</span></li>
   </ol>
 
   <h2 id="isBlankRecord"><code>isBlankRecord(r []string) bool</code> <a class="top" href="#top">↑ Contents</a></h2>
@@ -646,7 +659,7 @@ var errBadDate = errors.New("date must look like 2026-12-31 18:30 or 31/12/2026"
   <h3>From curl</h3>
 <pre><code>curl -X POST "localhost:1323/notebooks/$NB/transactions/import" \
   -H "Authorization: Bearer $TOKEN" -F "file=@bank.csv"
-# → 200 {"items":[{"row":2,"category_id":"0193…","type":"expense","topic":"Chicken rice",
+# → 200 {"items":[{"row":2,"category_name":"Food","category_id":"0193…","type":"expense","topic":"Chicken rice",
 #        "detail":null,"amount":6000,"occurred_at":"2026-12-01T12:30:00+07:00","warnings":[]}],
 #        "errors":[{"row":5,"message":"amount must be a positive number of baht with at most 2 decimals"}]}
 

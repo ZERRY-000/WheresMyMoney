@@ -121,7 +121,7 @@
         <span class="desc">ชื่อคอลัมน์ที่รู้จัก และคอลัมน์ที่ต้องมี</span></li>
       <li><a href="#parseImport"><code>parseImport(records [][]string, categories []model.Category) (importResponse, error)</code></a>
         <span class="desc">หา header ตรวจทั้งไฟล์ แล้วแปลงทีละแถว</span></li>
-      <li><a href="#parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]uuid.UUID) (importItem, error)</code></a>
+      <li><a href="#parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error)</code></a>
         <span class="desc">หนึ่งแถว → <code>importItem</code> ด้วยกฎเดียวกับตอนบันทึก</span></li>
       <li><a href="#isBlankRecord"><code>isBlankRecord(r []string) bool</code></a>
         <span class="desc">แถวที่ทุกช่องว่าง</span></li>
@@ -166,19 +166,21 @@
   <pre><code class="go"><span class="c">// importItem is one row of the file that can become a draft row. It has the fields of a</span>
 <span class="c">// transaction body, plus the file's row number and what the user should check.</span>
 type importItem struct {
-	Row        int        `json:"row"` <span class="c">// row number in the file, the header being row 1</span>
-	CategoryID *uuid.UUID `json:"category_id"`
-	Type       string     `json:"type"`
-	Topic      string     `json:"topic"`
-	Detail     *string    `json:"detail"`
-	Amount     int64      `json:"amount"`      <span class="c">// satang</span>
-	OccurredAt time.Time  `json:"occurred_at"` <span class="c">// in Thai time</span>
-	Warnings   []string   `json:"warnings"`
+	Row          int        `json:"row"`           <span class="c">// row number in the file, the header being row 1</span>
+	CategoryName string     `json:"category_name"` <span class="c">// as written in the file, trimmed; "" if none</span>
+	CategoryID   *uuid.UUID `json:"category_id"`   <span class="c">// nil when CategoryName is "" or matched none</span>
+	Type         string     `json:"type"`
+	Topic        string     `json:"topic"`
+	Detail       *string    `json:"detail"`
+	Amount       int64      `json:"amount"`      <span class="c">// satang</span>
+	OccurredAt   time.Time  `json:"occurred_at"` <span class="c">// in Thai time</span>
+	Warnings     []string   `json:"warnings"`
 }</code></pre>
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>คืออะไร</th></tr>
     <tr><td><code>Row</code></td><td>เลขแถวในไฟล์ header คือแถว 1 เปิดหาใน Excel ได้ตรงแถว</td></tr>
-    <tr><td><code>CategoryID</code></td><td>category ของ user ที่ชื่อและ type ตรงกับช่อง Category หรือ <code>null</code></td></tr>
+    <tr><td><code>CategoryName</code></td><td>ชื่อในช่อง Category ตามที่เขียนในไฟล์ (trim แล้ว) ไม่มีเป็น <code>""</code> ใส่ทุกแถว ทั้งที่จับคู่ได้และไม่ได้ frontend ใช้จัดกลุ่มชื่อที่ไม่เจอในหน้าต่าง Match categories โดยไม่ต้องแกะข้อความ warning</td></tr>
+    <tr><td><code>CategoryID</code></td><td>category ของ user ที่ชื่อและ type ตรงกับช่อง Category หรือ <code>null</code> (ไม่มีชื่อ หรือชื่อไม่ตรงกับอันไหน)</td></tr>
     <tr><td><code>Amount</code></td><td>สตางค์</td></tr>
     <tr><td><code>OccurredAt</code></td><td>อยู่ในเวลาไทย JSON จึงออกมาเป็น <code>2026-12-01T12:30:00+07:00</code></td></tr>
     <tr><td><code>Warnings</code></td><td>สิ่งที่ user ควรตรวจ ตอนนี้มีแค่ชื่อ category ที่ไม่เจอ แถวที่มี warning ยังบันทึกได้ ไม่เป็น <code>null</code> (ว่างก็เป็น <code>[]</code>)</td></tr>
@@ -393,9 +395,9 @@ var requiredColumns = []string{"Date", "Type", "Topic", "Amount"}</code></pre>
 <div class="s2">		return importResponse{}, fmt.Errorf("file has more than %d rows", maxImportRows)</div>
 <div class="s2">	}</div>
 <div></div>
-<div class="s3">	byName := map[string]uuid.UUID{} <span class="c">// type + "|" + lower-case name -&gt; id; names are unique per type</span></div>
+<div class="s3">	byName := map[string]model.Category{} <span class="c">// type + "|" + lower-case name; names are unique per type</span></div>
 <div class="s3">	for _, c := range categories {</div>
-<div class="s3">		byName[c.Type+"|"+strings.ToLower(c.Name)] = c.ID</div>
+<div class="s3">		byName[c.Type+"|"+strings.ToLower(c.Name)] = c</div>
 <div class="s3">	}</div>
 <div></div>
 <div class="s4">	res := importResponse{Items: []importItem{}, Errors: []importRowError{}}</div>
@@ -430,18 +432,18 @@ var requiredColumns = []string{"Date", "Type", "Topic", "Amount"}</code></pre>
     <tr><td><code>header</code></td><td>index ของแถว header ใน <code>records</code></td></tr>
     <tr><td><code>col</code></td><td>ชื่อคอลัมน์ (ตัวเล็ก) → ตำแหน่งในแถว</td></tr>
     <tr><td><code>data</code></td><td>index ของแถวข้อมูลที่ไม่ว่าง</td></tr>
-    <tr><td><code>byName</code></td><td><code>type|ชื่อตัวเล็ก</code> → id ของ category</td></tr>
+    <tr><td><code>byName</code></td><td><code>type|ชื่อตัวเล็ก</code> → category (ทั้งตัว เพื่อให้ warning บอกชื่อและ type ของอันที่ต่าง type ได้)</td></tr>
     <tr><td><code>cell</code></td><td>อ่านช่องของแถวปัจจุบันตามชื่อคอลัมน์</td></tr>
   </table></div>
   <div class="note"><code>Items</code> กับ <code>Errors</code> เริ่มเป็น slice ว่าง ไม่ใช่ <code>nil</code> JSON จึงได้ <code>[]</code> ไม่ใช่ <code>null</code> frontend ใช้ <code>.length</code> ได้เลย</div>
 
-  <h2 id="parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]uuid.UUID) (importItem, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h2 id="parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>อ่านหนึ่งแถวผ่าน <code>cell</code> แล้วตรวจด้วย <code>transactionRequest.validate</code> ตัวเดียวกับ create / batch / changes กฎ (topic ไม่ว่าง ไม่เกิน 100 ตัวอักษร ฯลฯ) และข้อความ error จึงตรงกับตอนบันทึก</p>
   <div class="code">
 <div><span class="c">// parseImportRow reads one row through cell (a column name to its trimmed text). It checks</span></div>
 <div><span class="c">// the fields with transactionRequest.validate, so the rules and messages are the same as</span></div>
 <div><span class="c">// when the row is saved.</span></div>
-<div>func parseImportRow(cell func(string) string, categories map[string]uuid.UUID) (importItem, error) {</div>
+<div>func parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error) {</div>
 <div class="s1">	occurredAt, err := parseImportDate(cell("date"))</div>
 <div class="s1">	if err != nil {</div>
 <div class="s1">		return importItem{}, err</div>
@@ -464,13 +466,24 @@ var requiredColumns = []string{"Date", "Type", "Topic", "Amount"}</code></pre>
 <div class="s2">		return importItem{}, err</div>
 <div class="s2">	}</div>
 <div></div>
-<div class="s3">	item := importItem{Type: in.Type, Topic: in.Topic, Detail: in.Detail, Amount: in.Amount, OccurredAt: in.OccurredAt, Warnings: []string{}}</div>
-<div class="s3">	if name := cell("category"); name != "" {</div>
-<div class="s3">		if id, ok := categories[in.Type+"|"+strings.ToLower(name)]; ok {</div>
-<div class="s3">			item.CategoryID = &amp;id</div>
-<div class="s3">		} else {</div>
-<div class="s3">			item.Warnings = append(item.Warnings, fmt.Sprintf("category %q not found, left empty", name))</div>
-<div class="s3">		}</div>
+<div class="s3">	name := cell("category")</div>
+<div class="s3">	item := importItem{CategoryName: name, Type: in.Type, Topic: in.Topic, Detail: in.Detail, Amount: in.Amount, OccurredAt: in.OccurredAt, Warnings: []string{}}</div>
+<div class="s3">	if name == "" {</div>
+<div class="s3">		return item, nil</div>
+<div class="s3">	}</div>
+<div class="s3">	if c, ok := categories[in.Type+"|"+strings.ToLower(name)]; ok {</div>
+<div class="s3">		item.CategoryID = &amp;c.ID</div>
+<div class="s3">		return item, nil</div>
+<div class="s3">	}</div>
+<div class="s3">	other := model.TypeIncome</div>
+<div class="s3">	if in.Type == model.TypeIncome {</div>
+<div class="s3">		other = model.TypeExpense</div>
+<div class="s3">	}</div>
+<div class="s3">	if c, ok := categories[other+"|"+strings.ToLower(name)]; ok {</div>
+<div class="s3">		<span class="c">// the name is the user's, but for the other type: say so, a plain "not found" puzzles</span></div>
+<div class="s3">		item.Warnings = append(item.Warnings, fmt.Sprintf("category %q is an %s category, left empty", c.Name, c.Type))</div>
+<div class="s3">	} else {</div>
+<div class="s3">		item.Warnings = append(item.Warnings, fmt.Sprintf("category %q not found, left empty", name))</div>
 <div class="s3">	}</div>
 <div class="s3">	return item, nil</div>
 <div>}</div>
@@ -479,7 +492,7 @@ var requiredColumns = []string{"Date", "Type", "Topic", "Amount"}</code></pre>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>แปลงวันที่ด้วย <code>parseImportDate</code> และยอดด้วย <code>parseAmount</code> ผิด → คืน <code>errBadDate</code> / <code>errBadAmount</code></span></li>
     <li class="s2"><span class="badge">2</span><span>สร้าง <code>transactionRequest</code> (Type ผ่าน <code>importType</code> Detail ว่างเป็น <code>nil</code>) แล้ว <code>validate</code> ผิด → เช่น <code>type must be income or expense</code>, <code>topic is required</code></span></li>
-    <li class="s3"><span class="badge">3</span><span>ช่อง Category ไม่ว่าง: หาใน map ด้วย type ของแถว เจอใส่ <code>CategoryID</code> ไม่เจอเพิ่ม warning <code>category "X" not found, left empty</code> (ชื่อตรงแต่ต่าง type ก็นับว่าไม่เจอ)</span></li>
+    <li class="s3"><span class="badge">3</span><span>เก็บชื่อไว้ใน <code>CategoryName</code> เสมอ ถ้าไม่ว่าง หาใน map ด้วย type ของแถว เจอใส่ <code>CategoryID</code> ไม่เจอ ลองหาด้วย type อีกฝั่ง: มีชื่อนี้แต่เป็นอีก type → warning <code>category "Salary" is an income category, left empty</code> ไม่มีเลย → <code>category "X" not found, left empty</code> ทั้งสองกรณี <code>CategoryID</code> เป็น <code>nil</code></span></li>
   </ol>
 
   <h2 id="isBlankRecord"><code>isBlankRecord(r []string) bool</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
@@ -646,7 +659,7 @@ var errBadDate = errors.New("date must look like 2026-12-31 18:30 or 31/12/2026"
   <h3>เรียกจาก curl</h3>
 <pre><code>curl -X POST "localhost:1323/notebooks/$NB/transactions/import" \
   -H "Authorization: Bearer $TOKEN" -F "file=@bank.csv"
-# → 200 {"items":[{"row":2,"category_id":"0193…","type":"expense","topic":"ข้าวมันไก่",
+# → 200 {"items":[{"row":2,"category_name":"Food","category_id":"0193…","type":"expense","topic":"ข้าวมันไก่",
 #        "detail":null,"amount":6000,"occurred_at":"2026-12-01T12:30:00+07:00","warnings":[]}],
 #        "errors":[{"row":5,"message":"amount must be a positive number of baht with at most 2 decimals"}]}
 

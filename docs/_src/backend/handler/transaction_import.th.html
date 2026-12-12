@@ -31,7 +31,7 @@
         <span class="desc">ชื่อคอลัมน์ที่รู้จัก และคอลัมน์ที่ต้องมี</span></li>
       <li><a href="#parseImport"><code>parseImport(records [][]string, categories []model.Category) (importResponse, error)</code></a>
         <span class="desc">หา header ตรวจทั้งไฟล์ แล้วแปลงทีละแถว</span></li>
-      <li><a href="#parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]uuid.UUID) (importItem, error)</code></a>
+      <li><a href="#parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error)</code></a>
         <span class="desc">หนึ่งแถว → <code>importItem</code> ด้วยกฎเดียวกับตอนบันทึก</span></li>
       <li><a href="#isBlankRecord"><code>isBlankRecord(r []string) bool</code></a>
         <span class="desc">แถวที่ทุกช่องว่าง</span></li>
@@ -65,11 +65,12 @@
 
   <h2 id="importItem"><code>type importItem struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>หนึ่งแถวของไฟล์ที่อ่านได้ field ตรงกับ body ของ transaction (frontend แปลงเป็นแถว draft ได้ตรงๆ) บวกเลขแถวในไฟล์และคำเตือน</p>
-  {{pre:backend/internal/handler/transaction_import.go:32-43}}
+  {{pre:backend/internal/handler/transaction_import.go:32-44}}
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>คืออะไร</th></tr>
     <tr><td><code>Row</code></td><td>เลขแถวในไฟล์ header คือแถว 1 เปิดหาใน Excel ได้ตรงแถว</td></tr>
-    <tr><td><code>CategoryID</code></td><td>category ของ user ที่ชื่อและ type ตรงกับช่อง Category หรือ <code>null</code></td></tr>
+    <tr><td><code>CategoryName</code></td><td>ชื่อในช่อง Category ตามที่เขียนในไฟล์ (trim แล้ว) ไม่มีเป็น <code>""</code> ใส่ทุกแถว ทั้งที่จับคู่ได้และไม่ได้ frontend ใช้จัดกลุ่มชื่อที่ไม่เจอในหน้าต่าง Match categories โดยไม่ต้องแกะข้อความ warning</td></tr>
+    <tr><td><code>CategoryID</code></td><td>category ของ user ที่ชื่อและ type ตรงกับช่อง Category หรือ <code>null</code> (ไม่มีชื่อ หรือชื่อไม่ตรงกับอันไหน)</td></tr>
     <tr><td><code>Amount</code></td><td>สตางค์</td></tr>
     <tr><td><code>OccurredAt</code></td><td>อยู่ในเวลาไทย JSON จึงออกมาเป็น <code>2026-12-01T12:30:00+07:00</code></td></tr>
     <tr><td><code>Warnings</code></td><td>สิ่งที่ user ควรตรวจ ตอนนี้มีแค่ชื่อ category ที่ไม่เจอ แถวที่มี warning ยังบันทึกได้ ไม่เป็น <code>null</code> (ว่างก็เป็น <code>[]</code>)</td></tr>
@@ -77,12 +78,12 @@
 
   <h2 id="importRowError"><a id="importResponse"></a><code>type importRowError, importResponse struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>importRowError</code> คือแถวที่ใช้ไม่ได้พร้อมเหตุผล <code>importResponse</code> คือ body ของ 200 ทุกแถวที่ไม่ว่างอยู่ในลิสต์ใดลิสต์หนึ่งพอดี เรียงตามลำดับในไฟล์</p>
-  {{pre:backend/internal/handler/transaction_import.go:45-56}}
+  {{pre:backend/internal/handler/transaction_import.go:46-57}}
   <div class="note">แถวที่ผิด<b>ไม่</b>ทำให้ทั้ง request ล้ม (ต่างจาก <code>/batch</code> และ <code>/changes</code> ที่ได้หมดหรือไม่ได้เลย) เพราะยังไม่มีอะไรถูกบันทึก user เลือกได้ว่าจะเอาแถวที่อ่านได้ไปก่อน แล้วค่อยแก้แถวที่เหลือในไฟล์</div>
 
   <h2 id="Import"><code>(h *TransactionHandler) Import(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>รับไฟล์จาก multipart field <code>file</code> อ่านเป็นตาราง แปลงเป็นแถว แล้วตอบ <code>200</code> ทุกแถวลงสมุดใน URL คอลัมน์ Notebook ในไฟล์จึงไม่ถูกใช้</p>
-  {{code:backend/internal/handler/transaction_import.go:58-114:s1=65-78,s2=79-92,s3=94-102,s4=104-113}}
+  {{code:backend/internal/handler/transaction_import.go:59-115:s1=66-79,s2=80-93,s3=95-103,s4=105-114}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>id สมุดไม่ใช่ UUID → <span class="err">400</span> <code>invalid notebook id</code> body เกิน limit ของ route → <span class="err">413</span> ไม่มี field <code>file</code> → <span class="err">400</span> <code>file is required</code> ไฟล์เกิน 1 MB → <span class="err">413</span> <code>file must be at most 1 MB</code></span></li>
@@ -104,11 +105,11 @@
 
   <h2 id="errUnreadableFile"><code>var errUnreadableFile</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>error เดียวกันสำหรับทุกกรณีที่ parser อ่านไฟล์ไม่ได้ ไม่ส่งข้อความของ library ไปให้ client</p>
-  {{pre:backend/internal/handler/transaction_import.go:116-116}}
+  {{pre:backend/internal/handler/transaction_import.go:117-117}}
 
   <h2 id="readCSV"><code>readCSV(data []byte) ([][]string, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>อ่าน CSV ทั้งไฟล์เป็นตาราง</p>
-  {{code:backend/internal/handler/transaction_import.go:118-132:s1=120-124,s2=125-131}}
+  {{code:backend/internal/handler/transaction_import.go:119-133:s1=121-125,s2=126-132}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>ตัด BOM ที่ export ใส่ไว้ ถ้าไม่ใช่ UTF-8 → <span class="err">400</span> บอกให้เซฟเป็น "CSV UTF-8" (Excel แบบ "CSV" ธรรมดาเซฟเป็น code page ของ Windows ภาษาไทยจะเพี้ยน)</span></li>
@@ -117,7 +118,7 @@
 
   <h2 id="readXLSX"><code>readXLSX(data []byte) ([][]string, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>อ่านไฟล์ Excel เป็นตาราง</p>
-  {{code:backend/internal/handler/transaction_import.go:134-156:s1=138-142,s2=143-150,s3=151-155}}
+  {{code:backend/internal/handler/transaction_import.go:135-157:s1=139-143,s2=144-151,s3=152-156}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>เปิด workbook จาก memory จำกัดขนาดที่แตก zip ได้ด้วย <code>maxImportUnzip</code> ไม่ใช่ xlsx → <code>errUnreadableFile</code></span></li>
@@ -132,11 +133,11 @@
 
   <h2 id="importColumns"><a id="requiredColumns"></a><code>var importColumns, requiredColumns</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p><code>importColumns</code> คือชื่อคอลัมน์ที่ใช้ (ตัวเล็ก) คอลัมน์อื่นรวมถึง Notebook ถูกข้าม <code>requiredColumns</code> ต้องมีใน header เขียนแบบที่ export ใช้ เพื่อให้ข้อความ error ตรงกับหัวตาราง</p>
-  {{pre:backend/internal/handler/transaction_import.go:158-162}}
+  {{pre:backend/internal/handler/transaction_import.go:159-163}}
 
   <h2 id="parseImport"><code>parseImport(records [][]string, categories []model.Category) (importResponse, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>แปลงตารางของไฟล์เป็น <code>importResponse</code> error ที่คืนเป็นปัญหาของทั้งไฟล์ ปัญหาของแถวเดียวไปอยู่ใน <code>Errors</code></p>
-  {{code:backend/internal/handler/transaction_import.go:164-221:s1=168-183,s2=185-196,s3=198-201,s4=203-220}}
+  {{code:backend/internal/handler/transaction_import.go:165-222:s1=169-184,s2=186-197,s3=199-202,s4=204-221}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>header คือแถวแรกที่ไม่ว่าง เก็บตำแหน่งของแต่ละคอลัมน์ที่รู้จัก (ไม่สนตัวพิมพ์เล็กใหญ่และลำดับ ชื่อซ้ำใช้ตัวแรก) ไม่มี header → <code>file has no rows</code> ขาดคอลัมน์ที่ต้องมี → <code>missing column: Amount</code></span></li>
@@ -149,37 +150,37 @@
     <tr><td><code>header</code></td><td>index ของแถว header ใน <code>records</code></td></tr>
     <tr><td><code>col</code></td><td>ชื่อคอลัมน์ (ตัวเล็ก) → ตำแหน่งในแถว</td></tr>
     <tr><td><code>data</code></td><td>index ของแถวข้อมูลที่ไม่ว่าง</td></tr>
-    <tr><td><code>byName</code></td><td><code>type|ชื่อตัวเล็ก</code> → id ของ category</td></tr>
+    <tr><td><code>byName</code></td><td><code>type|ชื่อตัวเล็ก</code> → category (ทั้งตัว เพื่อให้ warning บอกชื่อและ type ของอันที่ต่าง type ได้)</td></tr>
     <tr><td><code>cell</code></td><td>อ่านช่องของแถวปัจจุบันตามชื่อคอลัมน์</td></tr>
   </table></div>
   <div class="note"><code>Items</code> กับ <code>Errors</code> เริ่มเป็น slice ว่าง ไม่ใช่ <code>nil</code> JSON จึงได้ <code>[]</code> ไม่ใช่ <code>null</code> frontend ใช้ <code>.length</code> ได้เลย</div>
 
-  <h2 id="parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]uuid.UUID) (importItem, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h2 id="parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>อ่านหนึ่งแถวผ่าน <code>cell</code> แล้วตรวจด้วย <code>transactionRequest.validate</code> ตัวเดียวกับ create / batch / changes กฎ (topic ไม่ว่าง ไม่เกิน 100 ตัวอักษร ฯลฯ) และข้อความ error จึงตรงกับตอนบันทึก</p>
-  {{code:backend/internal/handler/transaction_import.go:223-258:s1=227-234,s2=235-247,s3=249-257}}
+  {{code:backend/internal/handler/transaction_import.go:224-270:s1=228-235,s2=236-248,s3=250-269}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>แปลงวันที่ด้วย <code>parseImportDate</code> และยอดด้วย <code>parseAmount</code> ผิด → คืน <code>errBadDate</code> / <code>errBadAmount</code></span></li>
     <li class="s2"><span class="badge">2</span><span>สร้าง <code>transactionRequest</code> (Type ผ่าน <code>importType</code> Detail ว่างเป็น <code>nil</code>) แล้ว <code>validate</code> ผิด → เช่น <code>type must be income or expense</code>, <code>topic is required</code></span></li>
-    <li class="s3"><span class="badge">3</span><span>ช่อง Category ไม่ว่าง: หาใน map ด้วย type ของแถว เจอใส่ <code>CategoryID</code> ไม่เจอเพิ่ม warning <code>category "X" not found, left empty</code> (ชื่อตรงแต่ต่าง type ก็นับว่าไม่เจอ)</span></li>
+    <li class="s3"><span class="badge">3</span><span>เก็บชื่อไว้ใน <code>CategoryName</code> เสมอ ถ้าไม่ว่าง หาใน map ด้วย type ของแถว เจอใส่ <code>CategoryID</code> ไม่เจอ ลองหาด้วย type อีกฝั่ง: มีชื่อนี้แต่เป็นอีก type → warning <code>category "Salary" is an income category, left empty</code> ไม่มีเลย → <code>category "X" not found, left empty</code> ทั้งสองกรณี <code>CategoryID</code> เป็น <code>nil</code></span></li>
   </ol>
 
   <h2 id="isBlankRecord"><code>isBlankRecord(r []string) bool</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>true ถ้าทุกช่องว่างหรือมีแต่ช่องว่าง (หรือแถวไม่มีช่องเลย) แถวแบบนี้ถูกข้าม ไม่นับเป็นแถวข้อมูล</p>
-  {{pre:backend/internal/handler/transaction_import.go:260-262}}
+  {{pre:backend/internal/handler/transaction_import.go:272-274}}
 
   <h2 id="unsafeCell"><code>unsafeCell(s string) string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>ทำกลับกันกับ <a href="transaction_export.html#safeCell"><code>safeCell</code></a> ของ export: ถ้าขึ้นต้นด้วย <code>'</code> และตามด้วย <code>=</code> <code>+</code> <code>-</code> <code>@</code> tab หรือ CR ให้ตัด <code>'</code> ออก topic <code>=SUM(A1)</code> ที่ export เป็น <code>'=SUM(A1)</code> จึง import กลับมาเป็น <code>=SUM(A1)</code> เหมือนเดิม</p>
-  {{pre:backend/internal/handler/transaction_import.go:264-270}}
+  {{pre:backend/internal/handler/transaction_import.go:276-282}}
   <div class="note">ข้อความที่ user พิมพ์ <code>'=</code> เองในไฟล์ก็จะถูกตัด <code>'</code> ไปด้วย ยอมรับได้เพราะแทบไม่มีใครตั้ง topic แบบนั้น</div>
 
   <h2 id="importType"><code>importType(s string) string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>อ่านช่อง Type: <code>income</code> / <code>expense</code> ตัวพิมพ์ไหนก็ได้ หรือ <code>รายรับ</code> / <code>รายจ่าย</code> ค่าอื่นส่งต่อไปตามเดิมให้ <code>validate</code> ปฏิเสธ</p>
-  {{pre:backend/internal/handler/transaction_import.go:272-282}}
+  {{pre:backend/internal/handler/transaction_import.go:284-294}}
 
   <h2 id="parseAmount"><a id="errBadAmount"></a><code>parseAmount(s string) (int64, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>แปลงข้อความบาทเป็นสตางค์ด้วยการแยกสตริง ไม่ผ่าน <code>float</code> (ทำกลับกันกับ <a href="transaction_export.html#formatBaht"><code>formatBaht</code></a>) ผิดทุกกรณีคืน <code>errBadAmount</code></p>
-  {{code:backend/internal/handler/transaction_import.go:284-318:s1=291-298,s2=299-307,s3=308-317}}
+  {{code:backend/internal/handler/transaction_import.go:296-330:s1=303-310,s2=311-319,s3=320-329}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>ตัด <code>฿</code> <code>,</code> ช่องว่าง และ no-break space ออก แยกส่วนจำนวนเต็มกับทศนิยมที่ <code>.</code> ทั้งสองส่วนต้องเป็นตัวเลขล้วน (ติดลบ, <code>1e3</code>, <code>NaN</code> ไม่ผ่าน) จำนวนเต็มไม่เกิน 12 หลัก</span></li>
@@ -197,11 +198,11 @@
 
   <h2 id="isDigits"><code>isDigits(s string) bool</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>true ถ้า <code>s</code> ไม่ว่างและมีแต่ <code>0</code>–<code>9</code> ใช้ใน <code>parseAmount</code> และตอนดูว่าช่อง Date เป็นเลข serial ไหม</p>
-  {{pre:backend/internal/handler/transaction_import.go:320-322}}
+  {{pre:backend/internal/handler/transaction_import.go:332-334}}
 
   <h2 id="isoDate"><a id="dmyDate"></a><a id="errBadDate"></a><code>var isoDate, dmyDate, errBadDate</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>สองรูปแบบวันที่ที่รับ เวลา (<code>HH:MM</code> วินาทีมีได้แต่ถูกทิ้ง) ไม่บังคับ และข้อความ error เมื่อไม่ตรงทั้งคู่</p>
-  {{pre:backend/internal/handler/transaction_import.go:324-329}}
+  {{pre:backend/internal/handler/transaction_import.go:336-341}}
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>ตัวอย่าง</th></tr>
     <tr><td><code>isoDate</code></td><td><code>2026-12-01 12:30</code> (แบบที่ export เขียน), <code>2026-12-01</code>, <code>2026-12-01T12:30:45</code></td></tr>
@@ -210,7 +211,7 @@
 
   <h2 id="parseImportDate"><code>parseImportDate(s string) (time.Time, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>แปลงช่อง Date เป็นเวลาไทย (<code>exportZone</code>) ผิดทุกกรณีคืน <code>errBadDate</code></p>
-  {{code:backend/internal/handler/transaction_import.go:331-370:s1=335-347,s2=349-356,s3=357-369}}
+  {{code:backend/internal/handler/transaction_import.go:343-382:s1=347-359,s2=361-368,s3=369-381}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>เป็นตัวเลขล้วน (มีทศนิยมได้): ช่องวันที่ของ Excel ที่อ่านแบบ raw คือจำนวนวันนับจาก 1899-12-30 ส่วนทศนิยมคือเวลาในวัน แปลงด้วย <code>excelize.ExcelDateToTime</code> แล้วอ่านเวลาเป็นเวลาไทย ตัดวินาที</span></li>
@@ -225,7 +226,7 @@
   <h3>เรียกจาก curl</h3>
 <pre><code>curl -X POST "localhost:1323/notebooks/$NB/transactions/import" \
   -H "Authorization: Bearer $TOKEN" -F "file=@bank.csv"
-# → 200 {"items":[{"row":2,"category_id":"0193…","type":"expense","topic":"ข้าวมันไก่",
+# → 200 {"items":[{"row":2,"category_name":"Food","category_id":"0193…","type":"expense","topic":"ข้าวมันไก่",
 #        "detail":null,"amount":6000,"occurred_at":"2026-12-01T12:30:00+07:00","warnings":[]}],
 #        "errors":[{"row":5,"message":"amount must be a positive number of baht with at most 2 decimals"}]}
 
