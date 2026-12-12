@@ -9,7 +9,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
     <div className="flex min-h-svh flex-col bg-white">
       <Navbar variant="guest" />
 
-      <main className="grid flex-1 lg:grid-cols-2">
+      <main className="grid flex-1 max-md:grid-rows-[auto_1fr] lg:grid-cols-2">
         {/* left-landing-page */}
         <section className="flex select-none flex-col">
           <div className="relative z-10 flex flex-col items-center justify-center gap-[15px] bg-mint px-4 pb-10 pt-10 drop-shadow-[0_4px_2px_rgba(0,0,0,0.5)] lg:h-[512px] lg:pb-0 lg:pt-8">
@@ -19,8 +19,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
               MyMoney
             </h1>
             <p className="w-full max-w-[600px] text-lg text-black lg:text-2xl">
-              “text description the objective of this application Lorem ipsum dolor sit amet, consectetur adipiscing
-              elit. Morbi a congue ipsum. Donec commodo egestas rutrum. ”
+              “Track your money so it cannot walk away from you.”
             </p>
           </div>
           <div className="hidden flex-1 lg:flex">
@@ -33,7 +32,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         </section>
 
         {/* right-landing-page */}
-        <section id="auth" className="flex items-center justify-center bg-paper px-4 py-16">
+        <section id="auth" className="flex items-start justify-center bg-paper px-4 pb-16 pt-8 md:items-center md:pt-16">
           {children}
         </section>
       </main>
