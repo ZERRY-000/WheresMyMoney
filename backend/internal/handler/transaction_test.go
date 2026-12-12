@@ -167,7 +167,9 @@ func TestApplyChangesListsEveryInvalidItem(t *testing.T) {
 		"create": [
 			{` + changeNotebook + `, "type": "expense", "topic": "ok", "amount": 100},
 			{"type": "expense", "topic": "no notebook", "amount": 100},
-			{` + changeNotebook + `, "type": "expense", "topic": "   ", "amount": 100}
+			{` + changeNotebook + `, "type": "expense", "topic": "   ", "amount": 100},
+			{` + changeNotebook + `, "source": "import", "type": "expense", "topic": "from a file", "amount": 100},
+			{` + changeNotebook + `, "source": "ai", "type": "expense", "topic": "ok", "amount": 100}
 		],
 		"update": [
 			{"id": "` + changeTxA + `", "type": "expense", "topic": "ok", "amount": 100},
@@ -187,6 +189,7 @@ func TestApplyChangesListsEveryInvalidItem(t *testing.T) {
 	want := []changeError{
 		{Op: "create", Index: 1, Message: "notebook_id is required"},
 		{Op: "create", Index: 2, Message: "topic is required"},
+		{Op: "create", Index: 4, Message: "source must be manual or import"},
 		{Op: "update", Index: 1, Message: "id is required"},
 		{Op: "update", Index: 2, Message: "amount must be a positive number of satang"},
 		{Op: "delete", Index: 0, Message: "transaction appears more than once"}, // already in update

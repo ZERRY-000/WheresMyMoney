@@ -336,7 +336,7 @@ func (r *TransactionRepository) ApplyChanges(ctx context.Context, userID uuid.UU
 			return model.TransactionChangesResult{}, err
 		}
 		in := c.Input
-		batch.Queue(insertTransaction, id, c.NotebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, model.SourceManual)
+		batch.Queue(insertTransaction, id, c.NotebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, c.Source)
 	}
 	for _, u := range ch.Update {
 		in := u.Input

@@ -4,6 +4,9 @@ import type { CategoryColor } from '@/lib/colors'
 
 export type TxType = 'income' | 'expense'
 
+// Where a transaction came from: typed in the app, or read from a file (Import).
+export type TxSource = 'manual' | 'import'
+
 // GET /users/me, POST /auth/register (model.User; the password hash is never sent).
 export interface User {
   id: string
@@ -47,7 +50,7 @@ export interface Transaction {
   detail: string | null
   amount: number // satang, always an integer
   occurred_at: string // RFC 3339
-  source: 'manual' | 'import'
+  source: TxSource
   is_delete: boolean
   created_at: string
   updated_at: string
@@ -64,9 +67,9 @@ export interface TransactionInput {
 }
 
 // Body of POST /transactions/changes (handler/transaction.go changesRequest). Each list
-// may be empty; 1 to 500 items in all.
+// may be empty; 1 to 500 items in all. A create without source is saved as 'manual'.
 export interface ChangesInput {
-  create: (TransactionInput & { notebook_id: string })[]
+  create: (TransactionInput & { notebook_id: string; source?: TxSource })[]
   update: (TransactionInput & { id: string })[]
   delete: string[] // transaction ids
 }

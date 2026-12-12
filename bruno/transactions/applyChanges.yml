@@ -11,7 +11,8 @@ http:
     data: |-
       {
         "create": [
-          { "notebook_id": "{{txNotebookId}}", "type": "income", "topic": "  Created by changes  ", "amount": 1500, "occurred_at": "2026-10-24T09:00:00+07:00" }
+          { "notebook_id": "{{txNotebookId}}", "type": "income", "topic": "  Created by changes  ", "amount": 1500, "occurred_at": "2026-10-24T09:00:00+07:00" },
+          { "notebook_id": "{{txNotebookId}}", "source": "import", "type": "expense", "topic": "Read from a file", "amount": 2500, "occurred_at": "2026-10-24T10:00:00+07:00" }
         ],
         "update": [
           { "id": "{{doomedTransactionId}}", "type": "expense", "topic": "Edited by changes", "amount": 777, "category_id": "{{categoryId}}", "occurred_at": "2026-10-22T09:00:00+07:00" }
@@ -34,10 +35,14 @@ runtime:
         });
 
         test("creates in the given notebook, trimmed", function () {
-          expect(res.body.created).to.have.length(1);
+          expect(res.body.created).to.have.length(2);
           expect(res.body.created[0].notebook_id).to.equal(bru.getVar("txNotebookId"));
           expect(res.body.created[0].topic).to.equal("Created by changes");
+        });
+
+        test("source is manual unless sent as import", function () {
           expect(res.body.created[0].source).to.equal("manual");
+          expect(res.body.created[1].source).to.equal("import");
         });
 
         test("updates every field", function () {
