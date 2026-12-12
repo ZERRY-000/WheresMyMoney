@@ -167,7 +167,7 @@ function Badge({ kind }: { kind: 'new' | 'edited' | 'deleted' }) {
   return <span className={cn('inline-block rounded-sm px-1.5 py-0.5 text-xs no-underline', style)}>{kind}</span>
 }
 
-function OutlineButton({ className, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+export function OutlineButton({ className, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"

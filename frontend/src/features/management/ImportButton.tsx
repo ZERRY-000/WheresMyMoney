@@ -7,33 +7,52 @@ import { importTransactions } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { AuthButton } from '@/features/auth/AuthInputs'
-import type { ImportResult } from '@/types'
+import type { Category, ImportItem, ImportResult } from '@/types'
 
 import { fromImport, type DraftAction } from './draftRows'
+import { applyMatches, unmatchedGroups, type UnmatchedGroup } from './importMatch'
+import { MatchCategoriesDialog } from './MatchCategoriesDialog'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /**
  * The toolbar's Import button: pick a .csv or .xlsx file (the export format) and its rows
  * become new rows of the open notebook, to check and fix before Save. The backend only
- * reads the file; nothing is saved until Save. Rows it couldn't read are listed in a popup.
+ * reads the file; nothing is saved until Save. Category names the user doesn't have are
+ * matched first (MatchCategoriesDialog); rows it couldn't read are listed in a popup after.
  */
-export function ImportButton({ notebookId, dispatch }: { notebookId: string; dispatch: Dispatch<DraftAction> }) {
+export function ImportButton({
+  notebookId,
+  categories,
+  dispatch,
+}: {
+  notebookId: string
+  categories: Category[]
+  dispatch: Dispatch<DraftAction>
+}) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const [matching, setMatching] = useState<{ file: string; res: ImportResult; groups: UnmatchedGroup[] } | null>(null)
   const [skipped, setSkipped] = useState<{ file: string; errors: ImportResult['errors']; added: number } | null>(null)
+
+  function addRows(file: string, items: ImportItem[], errors: ImportResult['errors']) {
+    if (items.length) {
+      dispatch({ kind: 'addMany', notebookId, rows: items.map(fromImport) })
+      const warned = items.filter((it) => it.warnings.length).length
+      toast.success(
+        `Added ${plural(items.length, 'row')} from ${file}. Check them and Save.` +
+          (warned ? ` ${plural(warned, 'row')} need${warned === 1 ? 's' : ''} a category (amber).` : ''),
+      )
+    }
+    if (errors.length) setSkipped({ file, errors, added: items.length })
+  }
 
   const upload = useMutation({
     mutationFn: (file: File) => importTransactions(notebookId, file),
     onSuccess: (res, file) => {
-      if (res.items.length) {
-        dispatch({ kind: 'addMany', notebookId, rows: res.items.map(fromImport) })
-        const warned = res.items.filter((it) => it.warnings.length).length
-        toast.success(
-          `Added ${plural(res.items.length, 'row')} from ${file.name}. Check them and Save.` +
-            (warned ? ` ${plural(warned, 'row')} need${warned === 1 ? 's' : ''} a category (amber).` : ''),
-        )
-      }
-      if (res.errors.length) setSkipped({ file: file.name, errors: res.errors, added: res.items.length })
+      // the groups are fixed now: categories created in the popup must not make them vanish
+      const groups = unmatchedGroups(res.items, categories)
+      if (groups.length) setMatching({ file: file.name, res, groups })
+      else addRows(file.name, res.items, res.errors)
     },
     onError: (err) => toast.error(`Import failed: ${err instanceof Error ? err.message : String(err)}`),
   })
@@ -54,6 +73,22 @@ export function ImportButton({ notebookId, dispatch }: { notebookId: string; dis
           if (file) upload.mutate(file)
         }}
       />
+
+      {matching && (
+        <MatchCategoriesDialog
+          file={matching.file}
+          groups={matching.groups}
+          categories={categories}
+          onApply={(ids) => {
+            setMatching(null)
+            addRows(matching.file, applyMatches(matching.res.items, ids), matching.res.errors)
+          }}
+          onCancel={() => {
+            setMatching(null)
+            toast(`Import of ${matching.file} cancelled`)
+          }}
+        />
+      )}
 
       <Dialog open={skipped !== null} onOpenChange={(open) => !open && setSkipped(null)}>
         <DialogContent className="max-w-[min(640px,calc(100%-32px))] border-2 border-black">

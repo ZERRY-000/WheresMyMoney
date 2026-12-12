@@ -132,7 +132,7 @@ export function TransactionGrid({
         <Button variant="outline" onClick={() => addRow()}>
           <Plus /> Add row
         </Button>
-        <ImportButton notebookId={notebookId} dispatch={dispatch} />
+        <ImportButton notebookId={notebookId} categories={categories} dispatch={dispatch} />
         <span className="text-sm text-neutral-500">
           {readyCount} of {startedCount} new row{startedCount === 1 ? '' : 's'} ready
         </span>

@@ -78,6 +78,7 @@ export interface ChangesInput {
 // transaction body, its row number in the file (the header is row 1) and what to check.
 export interface ImportItem extends TransactionInput {
   row: number
+  category_name: string // as written in the file, '' if none; category_id is null when it matched none
   warnings: string[] // e.g. a category name that matched none, so category_id is null
 }
 

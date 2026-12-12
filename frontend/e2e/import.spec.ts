@@ -2,7 +2,7 @@
 // are checked and saved with the Save button like typed rows. Each test opens its own notebook.
 import type { Page } from '@playwright/test'
 
-import { expect, test } from './fixtures.ts'
+import { expect, test, uniq } from './fixtures.ts'
 
 const newRows = (page: Page) => page.getByRole('rowgroup', { name: 'New rows' }).getByRole('row')
 const savedRows = (page: Page) =>
@@ -26,6 +26,11 @@ test.describe('Import', () => {
       '2026-12-02,Ignored,expense,No such category,BTS,,44',
       '2026-12-03,Ignored,expense,,Bad amount,,abc',
     ])
+
+    // the unknown name is offered for matching first; Skip adds the rows as they are
+    const match = page.getByRole('dialog')
+    await expect(match.getByRole('heading', { name: 'Match categories' })).toBeVisible()
+    await match.getByRole('button', { name: 'Skip' }).click()
 
     // the bad row is listed, the other two are added (the empty row is replaced)
     const dialog = page.getByRole('dialog')
@@ -55,6 +60,68 @@ test.describe('Import', () => {
     expect(lunch).toMatchObject({ source: 'import', category_id: food.id, amount: 123450, detail: 'ร้านป้า' })
     expect(new Date(lunch.occurred_at).toISOString()).toBe('2026-12-01T05:30:00.000Z') // 12:30 Thai time
     expect(saved.find((t) => t.topic === 'BTS')).toMatchObject({ source: 'import', category_id: null, amount: 4400 })
+  })
+
+  test('unknown category names are matched once for all their rows, or created', async ({ page, api }) => {
+    const nb = await api.createNotebook()
+    const known = await api.createCategory({ type: 'expense' })
+    const pay = await api.createCategory({ type: 'income' })
+    const travel = uniq('Travel')
+    const coffee = uniq('Coffee')
+    await page.goto(`/management?nb=${nb.id}`)
+    await expect(page.getByText('No transactions in this notebook yet.')).toBeVisible()
+
+    await importFile(page, 'bank.csv', [
+      'Date,Type,Category,Topic,Amount',
+      `2026-12-01,expense,${travel},A,10`,
+      `2026-12-02,expense,${travel.toLowerCase()},B,20`, // same name, other case: same group
+      `2026-12-03,expense,${coffee},C,30`,
+      `2026-12-04,expense,${known.name},D,40`, // matched already: not asked
+      `2026-12-05,expense,${pay.name},E,50`, // the user's, but an income category
+    ])
+
+    const match = page.getByRole('dialog')
+    await expect(match.getByRole('heading', { name: 'Match categories' })).toBeVisible()
+    await expect(match.getByRole('row')).toHaveCount(4) // header + Travel, Coffee, the income name
+    await expect(match.getByRole('row', { name: new RegExp(travel) }).getByRole('cell').nth(1)).toHaveText('2')
+    // a new name starts as "create", the other type's name as "leave empty", with the reason
+    await expect(match.getByLabel(`${coffee} (expense) becomes`)).toHaveValue('new')
+    await expect(match.getByLabel(`${pay.name} (expense) becomes`)).toHaveValue('')
+    await expect(match).toContainText(`“${pay.name}” is an income category`)
+
+    await match.getByLabel(`${travel} (expense) becomes`).selectOption({ label: known.name })
+    await match.getByRole('button', { name: 'Create 1 and apply' }).click()
+    await expect(match).toBeHidden()
+
+    // only the row left empty keeps its warning
+    const rows = newRows(page)
+    await expect(rows).toHaveCount(5)
+    await expect(page.getByLabel(/^Check:/)).toHaveCount(1)
+    await expect(rows.nth(4).getByLabel(new RegExp(`^Check: category "${pay.name}" is an income category`))).toBeVisible()
+
+    await page.getByRole('button', { name: /^Save/ }).click()
+    const save = page.getByRole('dialog')
+    await save.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(save).toBeHidden()
+
+    const saved = await api.listTransactions(nb)
+    const byTopic = Object.fromEntries(saved.map((t) => [t.topic, t.category_id]))
+    expect(byTopic.C).not.toBeNull()
+    api.deleteLater(byTopic.C!)
+    expect(await api.getCategory(byTopic.C!)).toMatchObject({ name: coffee, type: 'expense' })
+    expect(byTopic).toEqual({ A: known.id, B: known.id, C: byTopic.C, D: known.id, E: null })
+  })
+
+  test('closing Match categories cancels the import', async ({ page, api }) => {
+    const nb = await api.createNotebook()
+    await page.goto(`/management?nb=${nb.id}`)
+    await importFile(page, 'bank.csv', ['Date,Type,Category,Topic,Amount', `2026-12-01,expense,${uniq('Nope')},A,10`])
+    const match = page.getByRole('dialog')
+    await expect(match.getByRole('heading', { name: 'Match categories' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(match).toBeHidden()
+    await expect(page.getByText('Import of bank.csv cancelled')).toBeVisible()
+    await expect(newRows(page)).toHaveCount(1) // just the empty row
   })
 
   test('a file without a needed column is refused with the reason', async ({ page, api }) => {

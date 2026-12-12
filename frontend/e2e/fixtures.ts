@@ -80,6 +80,8 @@ export interface Api {
   /** Every saved row of a notebook (one page is enough for a test). */
   listTransactions(notebook: Notebook): Promise<Transaction[]>
   getCategory(id: string): Promise<Category>
+  /** Deletes after the test a category the app created (e.g. Import's Match categories). */
+  deleteLater(categoryId: string): void
 }
 
 function makeApi(request: APIRequestContext, created: { notebooks: string[]; categories: string[] }): Api {
@@ -114,6 +116,9 @@ function makeApi(request: APIRequestContext, created: { notebooks: string[]; cat
     },
     async getCategory(id) {
       return (await ok(request.get(`/api/categories/${id}`))).json()
+    },
+    deleteLater(categoryId) {
+      created.categories.push(categoryId)
     },
   }
 }
