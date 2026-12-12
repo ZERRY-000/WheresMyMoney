@@ -13,11 +13,20 @@ import type { Category, TxType } from '@/types'
 import { CategoryTag } from './CategoryChip'
 
 // Figma: create-category-popup (22:430). Opened by the "+" at the end of a CategoryBar row,
-// so the type starts as that row's. `type` null = closed.
-export function CreateCategoryDialog({ type, onClose }: { type: TxType | null; onClose: () => void }) {
+// so the type starts as that row's. `type` null = closed. `onCreated` gets the new category
+// (the phone form picks it right away).
+export function CreateCategoryDialog({
+  type,
+  onClose,
+  onCreated,
+}: {
+  type: TxType | null
+  onClose: () => void
+  onCreated?: (c: Category) => void
+}) {
   return (
     <CategoryDialog open={type !== null} onClose={onClose}>
-      {type && <CategoryForm initialType={type} onDone={onClose} />}
+      {type && <CategoryForm initialType={type} onCreated={onCreated} onDone={onClose} />}
     </CategoryDialog>
   )
 }
@@ -44,7 +53,17 @@ function CategoryDialog({ open, onClose, children }: { open: boolean; onClose: (
   )
 }
 
-function CategoryForm({ initialType, editing, onDone }: { initialType: TxType; editing?: Category; onDone: () => void }) {
+function CategoryForm({
+  initialType,
+  editing,
+  onCreated,
+  onDone,
+}: {
+  initialType: TxType
+  editing?: Category
+  onCreated?: (c: Category) => void
+  onDone: () => void
+}) {
   const queryClient = useQueryClient()
   const [name, setName] = useState(editing?.name ?? '')
   const [type, setType] = useState<TxType>(initialType)
@@ -54,9 +73,12 @@ function CategoryForm({ initialType, editing, onDone }: { initialType: TxType; e
     mutationFn: (input: { name: string; type: TxType; color: CategoryColor }) =>
       editing ? updateCategory(editing.id, input) : createCategory(input),
     onSuccess: (c) => {
+      // In the list now, so a caller can pick it before the refetch below lands.
+      if (!editing) queryClient.setQueryData<Category[]>(['categories'], (old) => old && [...old, c])
       // Grids and tables look names up in this query by id, so this is the only refresh needed.
       void queryClient.invalidateQueries({ queryKey: ['categories'] })
       toast.success(editing ? `Saved "${c.name}"` : `Created "${c.name}"`)
+      if (!editing) onCreated?.(c)
       onDone()
     },
   })

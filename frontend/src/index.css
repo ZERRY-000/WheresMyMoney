@@ -30,6 +30,8 @@
     --color-pick-2: #ffff00;
     --color-graphite: #2c2c2c; /* calendar: selected days */
     --color-sprout: #cfffa8; /* sidebar: the new-notebook bar (+ and its name field) */
+    --color-money-in: #166534; /* income and a positive balance (dark green) */
+    --color-money-out: #b91c1c; /* expense and a negative balance (dark red) */
 }
 
 @theme inline {

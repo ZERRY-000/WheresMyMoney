@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
-import { ChevronLeft, Loader2 } from 'lucide-react'
+import { ChevronLeft, Loader2, Plus } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
 import { ApiError, listCategories, listNotebooks, saveChanges } from '@/api'
 import { CategoryChip } from '@/features/management/CategoryChip'
+import { CreateCategoryDialog } from '@/features/management/CreateCategoryDialog'
 import { fromTransaction, isUnchanged, newRow, rowIssues, toInput, toUpdateInput, type DraftRow, type Field } from '@/features/management/draftRows'
 import { cn } from '@/lib/utils'
 import type { Transaction, TransactionPage, TxType } from '@/types'
@@ -49,6 +50,7 @@ export function TransactionFormPage() {
 
   const [row, setRow] = useState<DraftRow>(() => (original ? fromTransaction(original).row : newRow({ type: 'expense' })))
   const [tried, setTried] = useState(false)
+  const [createType, setCreateType] = useState<TxType | null>(null)
   const issues = rowIssues(row, byId)
   const set = (patch: Partial<DraftRow>) => setRow((r) => ({ ...r, ...patch }))
 
@@ -124,7 +126,16 @@ export function TransactionFormPage() {
                 className="h-8 text-sm"
               />
             ))}
-            {categories.isSuccess && chips.length === 0 && <span className="text-sm text-neutral-400">No {row.type} categories yet.</span>}
+            {/* same dashed "+" as CategoryBar; the new category is picked once created */}
+            <button
+              type="button"
+              aria-label={`New ${row.type} category`}
+              title={`New ${row.type} category`}
+              onClick={() => setCreateType(row.type || 'expense')}
+              className="inline-flex h-8 w-12 shrink-0 items-center justify-center rounded-full border border-dashed border-neutral-400 text-neutral-500 transition-colors hover:border-black hover:text-black focus-visible:outline-2 focus-visible:outline-black"
+            >
+              <Plus className="size-4" />
+            </button>
           </div>
         </FieldBox>
 
@@ -176,6 +187,12 @@ export function TransactionFormPage() {
           Save
         </button>
       </form>
+      <CreateCategoryDialog
+        type={createType}
+        onClose={() => setCreateType(null)}
+        // the popup can switch the type, so follow the category's
+        onCreated={(c) => set({ type: c.type, categoryId: c.id })}
+      />
     </div>
   )
 }

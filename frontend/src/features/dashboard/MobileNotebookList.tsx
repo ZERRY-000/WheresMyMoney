@@ -79,17 +79,17 @@ export function MobileNotebookList({
               </span>
             )}
           </span>
-          <span className={cn('font-medium tabular-nums', s && (s.balance >= 0 ? 'text-green-700' : 'text-red-600'))}>
+          <span className={cn('font-medium tabular-nums', s && (s.balance >= 0 ? 'text-money-in' : 'text-money-out'))}>
             {s ? `${s.balance >= 0 ? '+' : '−'}${formatSatang(Math.abs(s.balance))}` : summary.isError ? '—' : '…'}
           </span>
         </div>
         {s && (
           <div className="flex justify-end gap-3 text-xs text-neutral-500">
             <span>
-              Income <span className="tabular-nums text-green-700">+{formatSatang(s.income)}</span>
+              Income <span className="tabular-nums text-money-in">+{formatSatang(s.income)}</span>
             </span>
             <span>
-              Expense <span className="tabular-nums text-neutral-900">−{formatSatang(s.expense)}</span>
+              Expense <span className="tabular-nums text-money-out">−{formatSatang(s.expense)}</span>
             </span>
           </div>
         )}

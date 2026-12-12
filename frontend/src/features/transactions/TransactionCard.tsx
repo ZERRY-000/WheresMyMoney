@@ -39,7 +39,7 @@ export function TransactionCard({
       >
         <span className="flex w-full items-baseline justify-between gap-3">
           <span className="min-w-0 truncate text-base text-black">{tx.topic}</span>
-          <span className={cn('shrink-0 text-base font-medium tabular-nums', income ? 'text-green-700' : 'text-neutral-900')}>
+          <span className={cn('shrink-0 text-base font-medium tabular-nums', income ? 'text-money-in' : 'text-money-out')}>
             {income ? '+' : '−'}
             {formatSatang(tx.amount)}
           </span>
@@ -57,7 +57,7 @@ export function TransactionCard({
       {expanded && (
         <div id={detailId} className="flex flex-col gap-2 px-4 pb-4 text-sm">
           <p className="text-neutral-500">
-            <span className={cn(income && 'text-green-700')}>{tx.type}</span> · {timeFmt.format(at)}
+            <span className={income ? 'text-money-in' : 'text-money-out'}>{tx.type}</span> · {timeFmt.format(at)}
             {notebook && <> · {notebook.name}</>}
           </p>
           <p className={cn('whitespace-pre-wrap break-words', tx.detail ? 'text-black' : 'text-neutral-400')}>
