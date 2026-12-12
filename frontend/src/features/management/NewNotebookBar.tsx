@@ -38,7 +38,7 @@ export function NewNotebookBar({ onCreated }: { onCreated?: (nb: Notebook) => vo
       aria-label="New notebook"
       title="New notebook"
       onClick={() => setEditing(true)}
-      className="flex h-10 w-10 shrink-0 items-center justify-center bg-sprout text-black transition-colors hover:bg-mint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime-text md:w-full"
+      className="flex h-10 w-full shrink-0 items-center justify-center bg-sprout text-black transition-colors hover:bg-mint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime-text"
     >
       <Plus strokeWidth={3} className="size-4" />
     </button>

@@ -361,7 +361,7 @@ function RowView({
         <select
           value={row.type}
           onChange={(e) => onChange({ type: e.target.value as DraftRow['type'] })}
-          className={cn(cellInput, row.type === 'income' && !deleted && 'text-green-700', !row.type && 'text-neutral-400')}
+          className={cn(cellInput, row.type === 'income' && !deleted && 'text-money-in', !row.type && 'text-neutral-400')}
           {...cell('type')}
         >
           <option value="">—</option>

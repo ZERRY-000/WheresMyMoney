@@ -42,7 +42,7 @@ export function NotebookNameInput({
           onCancel()
         }
       }}
-      className="flex h-10 w-48 shrink-0 items-center bg-sprout md:w-full"
+      className="flex h-10 w-full shrink-0 items-center bg-sprout"
     >
       <input
         aria-label="Notebook name"

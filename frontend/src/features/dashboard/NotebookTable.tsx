@@ -111,9 +111,9 @@ export function NotebookTable({
             <td colSpan={2} className={cn(foot, 'text-right text-neutral-500')}>
               {s && (
                 <>
-                  Income <span className="tabular-nums text-green-700">+{formatSatang(s.income)}</span>
+                  Income <span className="tabular-nums text-money-in">+{formatSatang(s.income)}</span>
                   <span className="mx-2 text-neutral-300">·</span>
-                  Expense <span className="tabular-nums text-neutral-900">−{formatSatang(s.expense)}</span>
+                  Expense <span className="tabular-nums text-money-out">−{formatSatang(s.expense)}</span>
                 </>
               )}
             </td>
@@ -121,7 +121,7 @@ export function NotebookTable({
               className={cn(
                 foot,
                 'text-right font-medium tabular-nums',
-                s && (s.balance >= 0 ? 'text-green-700' : 'text-red-600'),
+                s && (s.balance >= 0 ? 'text-money-in' : 'text-money-out'),
               )}
             >
               {s ? `${s.balance >= 0 ? '+' : '−'}${formatSatang(Math.abs(s.balance))}` : summary.isError ? '—' : '…'}
@@ -154,11 +154,11 @@ function Row({ tx, notebook, category }: { tx: Transaction; notebook?: Notebook;
         {dateFmt.format(at)} <span className="text-xs text-neutral-400">{timeFmt.format(at)}</span>
       </td>
       <td className={cn(td, 'max-w-0 truncate text-neutral-500')}>{notebook?.name ?? '—'}</td>
-      <td className={cn(td, tx.type === 'income' && 'text-green-700')}>{tx.type}</td>
+      <td className={cn(td, tx.type === 'income' ? 'text-money-in' : 'text-money-out')}>{tx.type}</td>
       <td className={td}>{category ? <CategoryTag category={category} /> : <span className="text-neutral-300">—</span>}</td>
       <td className={cn(td, 'max-w-0 truncate')}>{tx.topic}</td>
       <td className={cn(td, 'max-w-0 truncate text-neutral-500')}>{tx.detail}</td>
-      <td className={cn(td, 'text-right tabular-nums', tx.type === 'income' ? 'text-green-700' : 'text-neutral-900')}>
+      <td className={cn(td, 'text-right tabular-nums', tx.type === 'income' ? 'text-money-in' : 'text-money-out')}>
         {tx.type === 'income' ? '+' : '−'}
         {formatSatang(tx.amount)}
       </td>

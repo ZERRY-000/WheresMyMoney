@@ -11,7 +11,7 @@ export function Navbar({ variant }: { variant: 'guest' | 'member' }) {
   return (
     <header className="flex h-[50px] shrink-0 select-none items-center justify-between bg-ink pl-4 pr-3 sm:pl-[26px] sm:pr-[18px]">
       {/* The landing page shows the name big in its hero, so the guest bar leaves it out (as in the draft). */}
-      <span className="hidden text-2xl font-light text-white sm:inline">{variant === 'member' ? 'WheresMyMoney' : ''}</span>
+      <span className="text-2xl font-light text-white">{variant === 'member' ? 'WheresMyMoney' : ''}</span>
 
       {variant === 'guest' ? (
         <nav className="flex h-full">
@@ -24,7 +24,8 @@ export function Navbar({ variant }: { variant: 'guest' | 'member' }) {
           </NavLink>
         </nav>
       ) : (
-        <nav className="ml-auto flex h-full">
+        // phones get these as icons in BottomNav
+        <nav className="ml-auto hidden h-full md:flex">
           <NavLink to="/management" className={active}>
             Management
           </NavLink>

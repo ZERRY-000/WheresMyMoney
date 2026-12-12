@@ -33,9 +33,9 @@ export function ViewBar({
 }) {
   return (
     <div className="flex h-[50px] shrink-0 select-none items-center gap-4 bg-mint pl-4 sm:gap-16 lg:pl-[34px]">
-      {/* hidden on phones so the tabs and Export still fit one row; the tabs keep their aria-label */}
-      <span className="hidden min-w-9 text-base font-medium text-black sm:inline">View</span>
-      <div role="tablist" aria-label="View" className="flex h-full">
+      {/* phones switch the view with BottomNav, so this bar is only Export there */}
+      <span className="hidden min-w-9 text-base font-medium text-black md:inline">View</span>
+      <div role="tablist" aria-label="View" className="hidden h-full md:flex">
         {VIEWS.map(([id, label]) => {
           const active = id === value
           return (

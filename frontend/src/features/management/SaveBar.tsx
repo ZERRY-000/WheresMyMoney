@@ -4,8 +4,8 @@ import { cn } from '@/lib/utils'
 
 import type { Pending } from './savedChanges'
 
-// Fixed at the bottom-right of Management: what Save will send, and the button that opens
-// the confirm popup. Hidden while there is nothing unsaved at all.
+// Fixed at the bottom-right of Management (above BottomNav on phones): what Save will send,
+// and the button that opens the confirm popup. Hidden while there is nothing unsaved at all.
 export function SaveBar({ pending, busy, onSave }: { pending: Pending; busy: boolean; onSave: () => void }) {
   if (pending.total === 0 && pending.notReady === 0) return null
   const parts = [
@@ -14,7 +14,7 @@ export function SaveBar({ pending, busy, onSave }: { pending: Pending; busy: boo
     pending.deletes.length && `${pending.deletes.length} deleted`,
   ].filter(Boolean)
   return (
-    <div className="pointer-events-none fixed bottom-5 right-5 z-40 flex select-none flex-col items-end gap-1.5">
+    <div className="pointer-events-none fixed bottom-[calc(68px+env(safe-area-inset-bottom))] right-3 z-40 flex select-none flex-col items-end gap-1.5 md:bottom-5 md:right-5">
       {pending.notReady > 0 && (
         <span className="pointer-events-auto bg-white/95 px-2 py-0.5 text-xs text-red-600 shadow-sm">
           {pending.notReady} row{pending.notReady > 1 ? 's' : ''} with a problem, not sent

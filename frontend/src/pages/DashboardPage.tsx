@@ -4,12 +4,15 @@ import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
 import { exportTransactions, listCategories, listNotebooks } from '@/api'
+import { BottomNav } from '@/components/BottomNav'
 import { Navbar } from '@/components/Navbar'
 import { DateBar } from '@/features/dashboard/DateBar'
+import { MobileNotebookList } from '@/features/dashboard/MobileNotebookList'
 import { NotebookTable } from '@/features/dashboard/NotebookTable'
 import { ViewBar, type DashboardView, type ExportFormat } from '@/features/dashboard/ViewBar'
 import { CategoryBar } from '@/features/management/CategoryBar'
 import { NotebookSidebar } from '@/features/management/NotebookSidebar'
+import { useIsDesktop } from '@/hooks/useIsDesktop'
 import { dayRangeToFilter, isDayKey, sortRange, todayKey, type DayRange } from '@/lib/date'
 import type { TransactionFilter } from '@/types'
 
@@ -17,6 +20,7 @@ import type { TransactionFilter } from '@/types'
 // days in the Date bar, and the View bar switches what the middle shows. Everything picked
 // is in the URL (?nb=&nb=&cat=&from=&to=&view=), so a reload or a shared link keeps it.
 export function DashboardPage() {
+  const isDesktop = useIsDesktop()
   const notebooks = useQuery({ queryKey: ['notebooks'], queryFn: listNotebooks })
   const categories = useQuery({ queryKey: ['categories'], queryFn: listCategories })
   const [params, setParams] = useSearchParams()
@@ -70,7 +74,8 @@ export function DashboardPage() {
   let body: ReactNode
   if (view === 'graph') body = <Placeholder>Graph · not drafted yet</Placeholder>
   else if (notebookIds.length === 0)
-    body = <Placeholder>{notebooks.isPending ? 'Loading…' : 'Pick one or more notebooks on the left.'}</Placeholder>
+    body = <Placeholder>{notebooks.isPending ? 'Loading…' : 'Pick one or more notebooks.'}</Placeholder>
+  else if (!isDesktop) body = <MobileNotebookList filter={filter} notebooks={notebooks.data ?? []} categories={categories.data ?? []} />
   else body = <NotebookTable filter={filter} notebooks={notebooks.data ?? []} categories={categories.data ?? []} />
 
   return (
@@ -117,6 +122,7 @@ export function DashboardPage() {
           />
         </main>
       </div>
+      <BottomNav />
     </div>
   )
 }
