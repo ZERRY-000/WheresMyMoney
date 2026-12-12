@@ -104,9 +104,9 @@ func TestImportReadsBackWhatExportWrites(t *testing.T) {
 	rows := exportRows()
 	detail := "ร้านป้า\nline 2, with \"quotes\""
 	want := []importItem{
-		{Row: 2, CategoryID: &foodID, Type: "expense", Topic: "ข้าวมันไก่", Detail: &detail, Amount: 6000, OccurredAt: rows[0].OccurredAt, Warnings: []string{}},
-		{Row: 3, CategoryID: &salaryID, Type: "income", Topic: "=SUM(A1)", Amount: 3000001, OccurredAt: rows[1].OccurredAt, Warnings: []string{}},
-		{Row: 4, Type: "expense", Topic: "BTS", Amount: 1, OccurredAt: rows[2].OccurredAt, Warnings: []string{`category "Deleted category" not found, left empty`}},
+		{Row: 2, CategoryName: "อาหาร", CategoryID: &foodID, Type: "expense", Topic: "ข้าวมันไก่", Detail: &detail, Amount: 6000, OccurredAt: rows[0].OccurredAt, Warnings: []string{}},
+		{Row: 3, CategoryName: "Salary", CategoryID: &salaryID, Type: "income", Topic: "=SUM(A1)", Amount: 3000001, OccurredAt: rows[1].OccurredAt, Warnings: []string{}},
+		{Row: 4, CategoryName: "Deleted category", Type: "expense", Topic: "BTS", Amount: 1, OccurredAt: rows[2].OccurredAt, Warnings: []string{`category "Deleted category" not found, left empty`}},
 		{Row: 5, Type: "expense", Topic: "No category", Amount: 99999, OccurredAt: rows[3].OccurredAt, Warnings: []string{}},
 	}
 
@@ -158,12 +158,12 @@ func deref(it importItem) any {
 		detail = *it.Detail
 	}
 	return struct {
-		Row                  int
-		Cat, Type, Topic, De string
-		Amount               int64
-		At                   string
-		Warnings             []string
-	}{it.Row, cat, it.Type, it.Topic, detail, it.Amount, it.OccurredAt.Format(time.RFC3339), it.Warnings}
+		Row                        int
+		Name, Cat, Type, Topic, De string
+		Amount                     int64
+		At                         string
+		Warnings                   []string
+	}{it.Row, it.CategoryName, cat, it.Type, it.Topic, detail, it.Amount, it.OccurredAt.Format(time.RFC3339), it.Warnings}
 }
 
 func TestParseImportRows(t *testing.T) {
@@ -197,8 +197,12 @@ func TestParseImportRows(t *testing.T) {
 	if it := got.Items[1]; it.Type != "income" || it.Amount != 100000 || it.CategoryID == nil || *it.CategoryID != salaryID {
 		t.Errorf("row 5 = %+v", it)
 	}
-	if it := got.Items[2]; it.CategoryID != nil || len(it.Warnings) != 1 {
-		t.Errorf("row 10 = %+v, want no category and a warning", it)
+	if it := got.Items[2]; it.CategoryName != "อาหาร" || it.CategoryID != nil ||
+		!slices.Equal(it.Warnings, []string{`category "อาหาร" is an expense category, left empty`}) {
+		t.Errorf("row 10 = %+v, want no category and the other-type warning", it)
+	}
+	if it := got.Items[1]; it.CategoryName != "salary" { // as written in the file, not as saved
+		t.Errorf("row 5 category_name = %q, want %q", it.CategoryName, "salary")
 	}
 	wantErrors := []importRowError{
 		{Row: 6, Message: errBadAmount.Error()},

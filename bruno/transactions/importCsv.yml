@@ -55,10 +55,13 @@ runtime:
         test("matches the category by name and type, ignoring case", function () {
           expect(res.body.items[0].category_id).to.equal(bru.getVar("categoryId"));
           expect(res.body.items[0].warnings).to.deep.equal([]);
+          // category_name is the name as written in the file, so the client can group the unmatched ones
+          expect(res.body.items[0].category_name).to.equal(bru.getVar("categoryName").toUpperCase());
         });
 
         test("an unknown category is left empty, with a warning", function () {
           expect(res.body.items[1].category_id).to.equal(null);
+          expect(res.body.items[1].category_name).to.equal("No such category");
           expect(res.body.items[1].warnings).to.deep.equal(['category "No such category" not found, left empty']);
         });
 

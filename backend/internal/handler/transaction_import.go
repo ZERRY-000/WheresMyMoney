@@ -32,14 +32,15 @@ const (
 // importItem is one row of the file that can become a draft row. It has the fields of a
 // transaction body, plus the file's row number and what the user should check.
 type importItem struct {
-	Row        int        `json:"row"` // row number in the file, the header being row 1
-	CategoryID *uuid.UUID `json:"category_id"`
-	Type       string     `json:"type"`
-	Topic      string     `json:"topic"`
-	Detail     *string    `json:"detail"`
-	Amount     int64      `json:"amount"`      // satang
-	OccurredAt time.Time  `json:"occurred_at"` // in Thai time
-	Warnings   []string   `json:"warnings"`
+	Row          int        `json:"row"`           // row number in the file, the header being row 1
+	CategoryName string     `json:"category_name"` // as written in the file, trimmed; "" if none
+	CategoryID   *uuid.UUID `json:"category_id"`   // nil when CategoryName is "" or matched none
+	Type         string     `json:"type"`
+	Topic        string     `json:"topic"`
+	Detail       *string    `json:"detail"`
+	Amount       int64      `json:"amount"`      // satang
+	OccurredAt   time.Time  `json:"occurred_at"` // in Thai time
+	Warnings     []string   `json:"warnings"`
 }
 
 // importRowError is a row of the file that can't be used, and why.
@@ -195,9 +196,9 @@ func parseImport(records [][]string, categories []model.Category) (importRespons
 		return importResponse{}, fmt.Errorf("file has more than %d rows", maxImportRows)
 	}
 
-	byName := map[string]uuid.UUID{} // type + "|" + lower-case name -> id; names are unique per type
+	byName := map[string]model.Category{} // type + "|" + lower-case name; names are unique per type
 	for _, c := range categories {
-		byName[c.Type+"|"+strings.ToLower(c.Name)] = c.ID
+		byName[c.Type+"|"+strings.ToLower(c.Name)] = c
 	}
 
 	res := importResponse{Items: []importItem{}, Errors: []importRowError{}}
@@ -223,7 +224,7 @@ func parseImport(records [][]string, categories []model.Category) (importRespons
 // parseImportRow reads one row through cell (a column name to its trimmed text). It checks
 // the fields with transactionRequest.validate, so the rules and messages are the same as
 // when the row is saved.
-func parseImportRow(cell func(string) string, categories map[string]uuid.UUID) (importItem, error) {
+func parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error) {
 	occurredAt, err := parseImportDate(cell("date"))
 	if err != nil {
 		return importItem{}, err
@@ -246,13 +247,24 @@ func parseImportRow(cell func(string) string, categories map[string]uuid.UUID) (
 		return importItem{}, err
 	}
 
-	item := importItem{Type: in.Type, Topic: in.Topic, Detail: in.Detail, Amount: in.Amount, OccurredAt: in.OccurredAt, Warnings: []string{}}
-	if name := cell("category"); name != "" {
-		if id, ok := categories[in.Type+"|"+strings.ToLower(name)]; ok {
-			item.CategoryID = &id
-		} else {
-			item.Warnings = append(item.Warnings, fmt.Sprintf("category %q not found, left empty", name))
-		}
+	name := cell("category")
+	item := importItem{CategoryName: name, Type: in.Type, Topic: in.Topic, Detail: in.Detail, Amount: in.Amount, OccurredAt: in.OccurredAt, Warnings: []string{}}
+	if name == "" {
+		return item, nil
+	}
+	if c, ok := categories[in.Type+"|"+strings.ToLower(name)]; ok {
+		item.CategoryID = &c.ID
+		return item, nil
+	}
+	other := model.TypeIncome
+	if in.Type == model.TypeIncome {
+		other = model.TypeExpense
+	}
+	if c, ok := categories[other+"|"+strings.ToLower(name)]; ok {
+		// the name is the user's, but for the other type: say so, a plain "not found" puzzles
+		item.Warnings = append(item.Warnings, fmt.Sprintf("category %q is an %s category, left empty", c.Name, c.Type))
+	} else {
+		item.Warnings = append(item.Warnings, fmt.Sprintf("category %q not found, left empty", name))
 	}
 	return item, nil
 }
