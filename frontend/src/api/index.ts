@@ -7,6 +7,7 @@ import type {
   ChangesResult,
   CategoryInput,
   CategoryTotal,
+  ImportResult,
   Notebook,
   PeriodTotal,
   PeriodUnit,
@@ -47,15 +48,17 @@ export class ApiError extends Error {
 export const isUnauthorized = (err: unknown) => err instanceof ApiError && err.status === 401
 
 // Sends one call and returns the response only when it is 2xx; anything else becomes an
-// ApiError. Shared by request() (JSON) and exportTransactions() (a file).
+// ApiError. Shared by request() (JSON) and exportTransactions() (a file). A FormData body
+// (a file upload) is sent as is: the browser sets its multipart Content-Type.
 async function send(method: string, path: string, body?: unknown): Promise<Response> {
+  const isForm = body instanceof FormData
   let res: Response
   try {
     res = await fetch(BASE + path, {
       method,
       credentials: 'same-origin',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined || isForm ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     })
   } catch {
     throw new ApiError(0, 'Cannot reach the server')
@@ -270,9 +273,21 @@ export async function exportTransactions(filter: TransactionFilter, format: 'csv
 }
 
 /**
+ * POST /notebooks/:id/transactions/import: reads a .csv or .xlsx file (up to 1 MB and 500
+ * rows, the export format) and returns its rows as transaction bodies, plus the rows it
+ * couldn't read. Nothing is saved. 400 for a file it can't use at all (wrong type, missing
+ * column, no rows, too many rows), 404 if the notebook isn't the user's, 413 over 1 MB.
+ */
+export function importTransactions(notebookId: string, file: File): Promise<ImportResult> {
+  const form = new FormData()
+  form.append('file', file)
+  return request('POST', `/notebooks/${notebookId}/transactions/import`, form)
+}
+
+/**
  * POST /transactions/changes: saves new rows (each in its notebook), edited rows (every
  * field replaced, as PUT /transactions/:id) and deleted rows in one DB transaction, 1 to
- * 100 items in all. 200 with the saved rows, each list in the order sent. If anything is
+ * 500 items in all. 200 with the saved rows, each list in the order sent. If anything is
  * wrong nothing is saved, and the ApiError's itemErrors lists every bad item by op and
  * index (bad field, notebook or transaction not found, category not the user's or of the
  * other type).

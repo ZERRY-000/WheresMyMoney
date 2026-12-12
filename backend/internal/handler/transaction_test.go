@@ -71,9 +71,9 @@ func TestCreateBatchRejectsTheWholeRequest(t *testing.T) {
 	}{
 		{"notebook id is not a UUID", "/notebooks/123/transactions/batch", `{"items": [` + validItem + `]}`, "invalid notebook id"},
 		{"body is not JSON", batchNotebook, `{"items": [`, "invalid request body"},
-		{"items missing", batchNotebook, `{}`, "items must have 1 to 100 transactions"},
-		{"items empty", batchNotebook, `{"items": []}`, "items must have 1 to 100 transactions"},
-		{"101 items", batchNotebook, tooMany, "items must have 1 to 100 transactions"},
+		{"items missing", batchNotebook, `{}`, "items must have 1 to 500 transactions"},
+		{"items empty", batchNotebook, `{"items": []}`, "items must have 1 to 500 transactions"},
+		{"501 items", batchNotebook, tooMany, "items must have 1 to 500 transactions"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -141,9 +141,9 @@ func TestApplyChangesRejectsTheWholeRequest(t *testing.T) {
 	tooMany := `{"delete": [` + strings.TrimSuffix(strings.Repeat(`"`+changeTxA+`",`, maxBatchItems+1), ",") + `]}`
 	testCases := []struct{ name, body, wantMessage string }{
 		{"body is not JSON", `{"create": [`, "invalid request body"},
-		{"no lists", `{}`, "changes must have 1 to 100 items"},
-		{"empty lists", `{"create": [], "update": [], "delete": []}`, "changes must have 1 to 100 items"},
-		{"101 items", tooMany, "changes must have 1 to 100 items"},
+		{"no lists", `{}`, "changes must have 1 to 500 items"},
+		{"empty lists", `{"create": [], "update": [], "delete": []}`, "changes must have 1 to 500 items"},
+		{"501 items", tooMany, "changes must have 1 to 500 items"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -167,7 +167,9 @@ func TestApplyChangesListsEveryInvalidItem(t *testing.T) {
 		"create": [
 			{` + changeNotebook + `, "type": "expense", "topic": "ok", "amount": 100},
 			{"type": "expense", "topic": "no notebook", "amount": 100},
-			{` + changeNotebook + `, "type": "expense", "topic": "   ", "amount": 100}
+			{` + changeNotebook + `, "type": "expense", "topic": "   ", "amount": 100},
+			{` + changeNotebook + `, "source": "import", "type": "expense", "topic": "from a file", "amount": 100},
+			{` + changeNotebook + `, "source": "ai", "type": "expense", "topic": "ok", "amount": 100}
 		],
 		"update": [
 			{"id": "` + changeTxA + `", "type": "expense", "topic": "ok", "amount": 100},
@@ -187,6 +189,7 @@ func TestApplyChangesListsEveryInvalidItem(t *testing.T) {
 	want := []changeError{
 		{Op: "create", Index: 1, Message: "notebook_id is required"},
 		{Op: "create", Index: 2, Message: "topic is required"},
+		{Op: "create", Index: 4, Message: "source must be manual or import"},
 		{Op: "update", Index: 1, Message: "id is required"},
 		{Op: "update", Index: 2, Message: "amount must be a positive number of satang"},
 		{Op: "delete", Index: 0, Message: "transaction appears more than once"}, // already in update

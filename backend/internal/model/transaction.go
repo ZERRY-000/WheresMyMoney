@@ -101,6 +101,7 @@ type TransactionInput struct {
 type TransactionCreate struct {
 	NotebookID uuid.UUID
 	Input      TransactionInput
+	Source     string // SourceManual or SourceImport
 }
 
 // TransactionUpdate replaces every user-set field of an existing transaction.

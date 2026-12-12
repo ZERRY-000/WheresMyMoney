@@ -23,7 +23,7 @@ const (
 	maxDetailLen    = 1000
 	defaultPageSize = 50
 	maxPageSize     = 200
-	maxBatchItems   = 100 // per POST /notebooks/:id/transactions/batch
+	maxBatchItems   = 500 // per POST /notebooks/:id/transactions/batch and POST /transactions/changes
 )
 
 type TransactionHandler struct {
@@ -347,7 +347,7 @@ func (h *TransactionHandler) CreateBatch(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
 	}
 	if len(req.Items) == 0 || len(req.Items) > maxBatchItems {
-		return echo.NewHTTPError(http.StatusBadRequest, "items must have 1 to 100 transactions")
+		return echo.NewHTTPError(http.StatusBadRequest, "items must have 1 to 500 transactions")
 	}
 
 	now := time.Now() // one time for every item without occurred_at
@@ -380,9 +380,11 @@ func (h *TransactionHandler) CreateBatch(c *echo.Context) error {
 }
 
 // changeCreate is one new row of POST /transactions/changes: a transaction body plus the
-// notebook it goes in.
+// notebook it goes in, and where the row came from ("manual" if missing, or "import" for a
+// row read from a file by POST /notebooks/:id/transactions/import).
 type changeCreate struct {
 	NotebookID *uuid.UUID `json:"notebook_id"`
+	Source     string     `json:"source"`
 	transactionRequest
 }
 
@@ -426,7 +428,7 @@ func (h *TransactionHandler) ApplyChanges(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
 	}
 	if n := len(req.Create) + len(req.Update) + len(req.Delete); n == 0 || n > maxBatchItems {
-		return echo.NewHTTPError(http.StatusBadRequest, "changes must have 1 to 100 items")
+		return echo.NewHTTPError(http.StatusBadRequest, "changes must have 1 to 500 items")
 	}
 
 	now := time.Now() // one time for every new row without occurred_at
@@ -436,13 +438,19 @@ func (h *TransactionHandler) ApplyChanges(c *echo.Context) error {
 
 	for i, item := range req.Create {
 		in, err := item.validate(now)
+		source := item.Source
+		if source == "" {
+			source = model.SourceManual
+		}
 		switch {
 		case item.NotebookID == nil:
 			bad("create", i, "notebook_id is required")
+		case source != model.SourceManual && source != model.SourceImport:
+			bad("create", i, "source must be manual or import")
 		case err != nil:
 			bad("create", i, err.Error())
 		default:
-			ch.Create = append(ch.Create, model.TransactionCreate{NotebookID: *item.NotebookID, Input: in})
+			ch.Create = append(ch.Create, model.TransactionCreate{NotebookID: *item.NotebookID, Input: in, Source: source})
 		}
 	}
 	seen := map[uuid.UUID]bool{} // an id may appear once across update and delete

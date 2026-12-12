@@ -5,6 +5,9 @@ import type { Category, ChangesInput, Transaction } from '@/types'
 
 import { fromTransaction, isBlank, isUnchanged, rowIssues, toInput, toUpdateInput, type DraftRow, type DraftState } from './draftRows'
 
+/** Most changes one Save may send: maxBatchItems in backend/internal/handler/transaction.go. */
+export const MAX_CHANGES = 500
+
 export interface SavedEdit {
   notebookId: string
   tx: Transaction // the row as loaded, to compare against and to show "old → new"
@@ -108,7 +111,7 @@ export function collectPending(drafts: DraftState, saved: SavedState, byId: Map<
 /** The POST /transactions/changes body, in the same order as `p` (errors come back by index). */
 export function toChangesInput(p: Pending): ChangesInput {
   return {
-    create: p.creates.map((c) => ({ ...toInput(c.row), notebook_id: c.notebookId })),
+    create: p.creates.map((c) => ({ ...toInput(c.row), notebook_id: c.notebookId, source: c.row.source })),
     update: p.updates.map((e) => ({ ...toUpdateInput(e), id: e.tx.id })),
     delete: p.deletes.map((d) => d.tx.id),
   }

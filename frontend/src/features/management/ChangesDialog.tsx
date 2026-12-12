@@ -10,7 +10,7 @@ import type { Category, Notebook, TransactionInput } from '@/types'
 
 import { CategoryTag } from './CategoryChip'
 import { toInput, toUpdateInput } from './draftRows'
-import type { Pending } from './savedChanges'
+import { MAX_CHANGES, type Pending } from './savedChanges'
 
 // The popup that lists what Save will send, as a table: new rows, edited rows (each
 // changed cell as old → new) and deleted rows. "save" comes from the Save bar; "leave"
@@ -45,7 +45,7 @@ export function ChangesDialog({
     ...pending.updates.map((e) => ({ kind: 'edited' as const, key: e.tx.id, notebookId: e.notebookId, old: e.tx, now: toUpdateInput(e) })),
     ...pending.deletes.map((d) => ({ kind: 'deleted' as const, key: d.tx.id, notebookId: d.notebookId, now: d.tx })),
   ]
-  const canSave = pending.total > 0 && pending.total <= 100
+  const canSave = pending.total > 0 && pending.total <= MAX_CHANGES
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && !busy && onStay()}>
@@ -63,7 +63,7 @@ export function ChangesDialog({
                 {mode === 'leave' ? ' and will be lost.' : '.'}
               </span>
             )}
-            {pending.total > 100 && <span className="mt-1 block text-red-600">At most 100 changes per save: remove some and save in parts.</span>}
+            {pending.total > MAX_CHANGES && <span className="mt-1 block text-red-600">At most {MAX_CHANGES} changes per save: remove some and save in parts.</span>}
           </DialogDescription>
 
           {rows.length > 0 && (
@@ -167,7 +167,7 @@ function Badge({ kind }: { kind: 'new' | 'edited' | 'deleted' }) {
   return <span className={cn('inline-block rounded-sm px-1.5 py-0.5 text-xs no-underline', style)}>{kind}</span>
 }
 
-function OutlineButton({ className, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+export function OutlineButton({ className, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"

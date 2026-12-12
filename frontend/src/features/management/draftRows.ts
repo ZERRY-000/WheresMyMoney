@@ -2,7 +2,7 @@
 // notebooks doesn't throw away what was typed.
 import { toDayKey, todayKey } from '@/lib/date'
 import { formatSatang, parseBaht } from '@/lib/money'
-import type { Category, Transaction, TransactionInput, TxType } from '@/types'
+import type { Category, ImportItem, Transaction, TransactionInput, TxSource, TxType } from '@/types'
 
 export const FIELDS = ['date', 'type', 'category', 'topic', 'detail', 'amount'] as const
 export type Field = (typeof FIELDS)[number]
@@ -19,12 +19,19 @@ export interface DraftRow {
   // Why the backend rejected this row on the last save (POST .../batch errors[].message).
   // Cleared as soon as the row is edited.
   serverError?: string
+  // Rows read from a file (Import): saved with this source, at the file's time of day
+  // (occurredAt, RFC 3339) while the date isn't changed, and showing what to check
+  // (warning) until a category is picked.
+  source?: TxSource
+  occurredAt?: string
+  warning?: string
 }
 
 export type DraftState = Record<string, DraftRow[]> // notebook id -> rows
 
 export type DraftAction =
   | { kind: 'add'; notebookId: string; row?: Partial<DraftRow> }
+  | { kind: 'addMany'; notebookId: string; rows: Partial<DraftRow>[] } // an imported file; replaces the empty rows
   | { kind: 'update'; notebookId: string; key: string; patch: Partial<DraftRow> }
   | { kind: 'touch'; notebookId: string; key: string; field: Field }
   | { kind: 'touchAll'; notebookId: string }
@@ -55,8 +62,15 @@ export function draftReducer(state: DraftState, a: DraftAction): DraftState {
   switch (a.kind) {
     case 'add':
       return set([...rows, newRow(a.row)])
+    case 'addMany':
+      return set([...rows.filter((r) => !isBlank(r)), ...a.rows.map((r) => newRow(r))])
     case 'update':
-      return patchRow(a.key, (r) => ({ ...r, ...a.patch, serverError: undefined }))
+      return patchRow(a.key, (r) => ({
+        ...r,
+        ...a.patch,
+        serverError: undefined,
+        warning: 'categoryId' in a.patch ? undefined : r.warning, // the warning is about the category
+      }))
     case 'touch':
       return patchRow(a.key, (r) => ({ ...r, touched: { ...r.touched, [a.field]: true } }))
     case 'touchAll':
@@ -161,7 +175,8 @@ export function isUnchanged(e: EditState): boolean {
 /** Turns a ready row into the request body. Call only when rowIssues(r) is empty. */
 export function toInput(r: DraftRow): TransactionInput {
   // The grid only asks for a date; use the current time of day so rows added today
-  // sort above the ones already saved today.
+  // sort above the ones already saved today. An imported row keeps the file's time
+  // until its date is changed.
   const nowTime = new Date().toTimeString().slice(0, 8)
   const detail = r.detail.trim()
   return {
@@ -170,6 +185,25 @@ export function toInput(r: DraftRow): TransactionInput {
     topic: r.topic.trim(),
     detail: detail === '' ? null : detail,
     amount: parseBaht(r.amount)!,
-    occurred_at: new Date(`${r.date}T${nowTime}`).toISOString(),
+    occurred_at:
+      r.occurredAt && toDayKey(new Date(r.occurredAt)) === r.date
+        ? new Date(r.occurredAt).toISOString()
+        : new Date(`${r.date}T${nowTime}`).toISOString(),
+  }
+}
+
+/** The draft row for one row of an imported file. Every field counts as touched, so a problem shows at once. */
+export function fromImport(it: ImportItem): Partial<DraftRow> {
+  return {
+    date: toDayKey(new Date(it.occurred_at)),
+    occurredAt: it.occurred_at,
+    type: it.type,
+    categoryId: it.category_id,
+    topic: it.topic,
+    detail: it.detail ?? '',
+    amount: formatSatang(it.amount),
+    touched: Object.fromEntries(FIELDS.map((f) => [f, true])),
+    source: 'import',
+    warning: it.warnings.length ? it.warnings.join('\n') : undefined,
   }
 }

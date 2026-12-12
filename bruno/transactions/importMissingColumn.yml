@@ -1,0 +1,43 @@
+info:
+  name: importMissingColumn
+  type: http
+  seq: 83
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{txNotebookId}}/transactions/import"
+  body:
+    type: text
+    data: replaced by the before-request script
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // no Amount column
+        const csv = "Date,Type,Topic\r\n2026-12-01,expense,Lunch";
+        const boundary = "bruno-import-boundary";
+        req.setHeader("Content-Type", "multipart/form-data; boundary=" + boundary);
+        req.setBody(
+          "--" + boundary + "\r\n" +
+          "Content-Disposition: form-data; name=\"file\"; filename=\"import.csv\"\r\n" +
+          "Content-Type: text/csv\r\n\r\n" +
+          csv + "\r\n" +
+          "--" + boundary + "--\r\n"
+        );
+    - type: tests
+      code: |-
+        test("returns 400 naming the missing column", function () {
+          expect(res.status).to.equal(400);
+          expect(res.body.message).to.equal("missing column: Amount");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

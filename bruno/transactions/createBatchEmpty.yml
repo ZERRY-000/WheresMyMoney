@@ -25,7 +25,7 @@ runtime:
         });
 
         test("says how many items are allowed", function () {
-          expect(res.body.message).to.equal("items must have 1 to 100 transactions");
+          expect(res.body.message).to.equal("items must have 1 to 500 transactions");
         });
 
 settings:

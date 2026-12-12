@@ -12,7 +12,8 @@ http:
       {
         "create": [
           { "notebook_id": "{{txNotebookId}}", "type": "expense", "topic": "Never saved", "amount": 100 },
-          { "notebook_id": "{{txNotebookId}}", "type": "expense", "topic": "Bad amount", "amount": 0 }
+          { "notebook_id": "{{txNotebookId}}", "type": "expense", "topic": "Bad amount", "amount": 0 },
+          { "notebook_id": "{{txNotebookId}}", "source": "ai", "type": "expense", "topic": "Bad source", "amount": 100 }
         ],
         "update": [
           { "id": "{{doomedTransactionId}}", "type": "expense", "topic": "Should not be saved", "amount": 1 }
@@ -30,7 +31,8 @@ runtime:
           expect(res.status).to.equal(400);
           expect(res.body.message).to.equal("some changes are invalid");
           expect(res.body.errors).to.deep.equal([
-            { op: "create", index: 1, message: "amount must be a positive number of satang" }
+            { op: "create", index: 1, message: "amount must be a positive number of satang" },
+            { op: "create", index: 2, message: "source must be manual or import" }
           ]);
         });
 

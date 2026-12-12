@@ -1,0 +1,83 @@
+info:
+  name: importCsv
+  type: http
+  seq: 82
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/{{txNotebookId}}/transactions/import"
+  body:
+    type: text
+    data: replaced by the before-request script
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // a CSV in the export format, sent as the multipart field "file"
+        const csv = [
+          "Date,Notebook,Type,Category,Topic,Detail,Amount",
+          "2026-12-01 12:30,Any name,expense," + bru.getVar("categoryName").toUpperCase() + ",ข้าวมันไก่,,\"1,234.50\"",
+          "01/12/2026,Any name,Expense,No such category,'=BTS,,44",
+          "2026-12-01,Any name,expense,,Bad amount,,abc",
+        ].join("\r\n");
+        const boundary = "bruno-import-boundary";
+        req.setHeader("Content-Type", "multipart/form-data; boundary=" + boundary);
+        req.setBody(
+          "--" + boundary + "\r\n" +
+          "Content-Disposition: form-data; name=\"file\"; filename=\"import.csv\"\r\n" +
+          "Content-Type: text/csv\r\n\r\n" +
+          csv + "\r\n" +
+          "--" + boundary + "--\r\n"
+        );
+    - type: tests
+      code: |-
+        test("returns 200 OK", function () {
+          expect(res.status).to.equal(200);
+        });
+
+        test("reads the good rows, in file order", function () {
+          expect(res.body.items).to.have.length(2);
+          const [lunch, bts] = res.body.items;
+          expect(lunch.row).to.equal(2);
+          expect(lunch.topic).to.equal("ข้าวมันไก่");
+          expect(lunch.amount).to.equal(123450);
+          expect(lunch.occurred_at).to.equal("2026-12-01T12:30:00+07:00");
+          expect(bts.row).to.equal(3);
+          expect(bts.type).to.equal("expense");
+          expect(bts.topic).to.equal("=BTS");
+          expect(bts.occurred_at).to.equal("2026-12-01T00:00:00+07:00");
+        });
+
+        test("matches the category by name and type, ignoring case", function () {
+          expect(res.body.items[0].category_id).to.equal(bru.getVar("categoryId"));
+          expect(res.body.items[0].warnings).to.deep.equal([]);
+          // category_name is the name as written in the file, so the client can group the unmatched ones
+          expect(res.body.items[0].category_name).to.equal(bru.getVar("categoryName").toUpperCase());
+        });
+
+        test("an unknown category is left empty, with a warning", function () {
+          expect(res.body.items[1].category_id).to.equal(null);
+          expect(res.body.items[1].category_name).to.equal("No such category");
+          expect(res.body.items[1].warnings).to.deep.equal(['category "No such category" not found, left empty']);
+        });
+
+        test("lists the bad row by its row number", function () {
+          expect(res.body.errors).to.deep.equal([
+            { row: 4, message: "amount must be a positive number of baht with at most 2 decimals" }
+          ]);
+        });
+
+        test("saves nothing: the rows have no id", function () {
+          expect(res.body.items[0]).to.not.have.property("id");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

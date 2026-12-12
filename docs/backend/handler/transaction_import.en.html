@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>handler/transaction_import.go</title>
+<style>
+  :root {
+    --bg: #fafaf9; --fg: #1c1917; --muted: #57534e; --border: #e7e5e4;
+    --card: #ffffff; --code-bg: #f5f5f4; --accent: #0f766e; --err: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --muted: #a8a29e; --border: #44403c;
+      --card: #292524; --code-bg: #0c0a09; --accent: #2dd4bf; --err: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+  }
+  main { max-width: 820px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.2rem; margin: 40px 0 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+  h3 { font-size: 1rem; margin: 24px 0 8px; color: var(--muted); }
+  p { margin: 8px 0; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  code { font: 0.9em ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  h1 code, h2 code { background: none; padding: 0; color: var(--accent); }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td:first-child { white-space: nowrap; }
+  ol { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .err { color: var(--err); font-weight: 600; }
+  /* snippets are always dark, whatever the page theme */
+  pre, .code { --snip-bg: #0d1117; --snip-fg: #e6edf3; --snip-muted: #8b949e; --snip-border: #30363d; }
+  pre { background: var(--snip-bg); color: var(--snip-fg); border: 1px solid var(--snip-border); border-radius: 8px; padding: 12px 14px; overflow-x: auto; margin: 12px 0; }
+  pre code { background: none; color: inherit; padding: 0; font-size: 0.85rem; line-height: 1.55; }
+  pre .c { color: var(--snip-muted); font-style: italic; }
+  /* Go syntax colors, filled in by the script at the bottom */
+  .t-kw  { color: #ff7b72; }                     /* func, return, if, var, const, nil */
+  .t-ty  { color: #7ee787; }                     /* string, error, any, pkg.Type */
+  .t-fn  { color: #d2a8ff; }                     /* function and method names */
+  .t-pkg { color: #79c0ff; }                     /* package names: echo, jwt, strings */
+  .t-par { color: #ffa657; font-style: italic; } /* parameters: secret, next, c */
+  .t-str { color: #a5d6ff; }                     /* "strings" */
+  .t-num { color: #79c0ff; }
+  .t-op  { color: #56d4dd; }                     /* := == ! || & * . , */
+  .t-pun { color: #e3b341; }                     /* ( ) [ ] { } */
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; background: #0d1117; border: 1px solid #30363d; border-radius: 8px;
+    padding: 8px 14px; margin: 12px 0; font: 0.8rem ui-monospace, "Cascadia Code", Consolas, monospace; color: #e6edf3; }
+  /* code block where each line is its own div, so a step can be colored across full lines */
+  .code { background: var(--snip-bg); color: var(--snip-fg); border: 1px solid var(--snip-border); border-radius: 8px; padding: 12px 0; overflow-x: auto; margin: 12px 0;
+    font: 0.85rem/1.55 ui-monospace, "Cascadia Code", Consolas, monospace; tab-size: 4; }
+  .code > div { white-space: pre; padding: 0 14px; min-height: 1.55em; border-left: 3px solid transparent; }
+  .code .c { color: var(--snip-muted); font-style: italic; }
+  .s1 { --step: #2563eb; } .s2 { --step: #9333ea; } .s3 { --step: #d97706; } .s4 { --step: #16a34a; }
+  /* lighter shades of the same step colors, readable on the dark snippet background */
+  .code .s1 { --step: #60a5fa; } .code .s2 { --step: #c084fc; } .code .s3 { --step: #fbbf24; } .code .s4 { --step: #4ade80; }
+  .code > div.s1, .code > div.s2, .code > div.s3, .code > div.s4 {
+    border-left-color: var(--step); background: color-mix(in srgb, var(--step) 16%, transparent); }
+  .steps { list-style: none; padding: 0; }
+  .steps li { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-left: 3px solid var(--step); border-radius: 4px;
+    background: color-mix(in srgb, var(--step) 10%, transparent); }
+  .badge { flex: none; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%;
+    background: var(--step); color: #fff; font-size: 0.8rem; font-weight: 700; }
+  html { scroll-behavior: smooth; }
+  h2 { scroll-margin-top: 16px; }
+  h2:target { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 25%, transparent); } to { background: transparent; } }
+  .toc { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; margin: 16px 0; }
+  .toc strong { font-size: 0.85rem; color: var(--muted); }
+  .toc ul { margin: 4px 0 0; padding-left: 20px; }
+  .toc a, h2 .top { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc li { margin: 8px 0; }
+  .toc .desc { display: block; color: var(--muted); font-size: 0.9rem; }
+  h2 .top { float: right; font-size: 0.8rem; font-weight: 400; }
+  /* names in snippets that jump to their section */
+  .code a, pre a { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .code a:hover, pre a:hover { text-decoration-style: solid; }
+  .note { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1><code>handler/transaction_import.go</code></h1>
+  <p class="sub">File: <code>backend/internal/handler/transaction_import.go</code> · <a href="transaction_import.html">ภาษาไทย</a></p>
+  <p>The handler for <code>POST /notebooks/:id/transactions/import</code>: it reads a CSV or XLSX file the user uploads and answers with its rows as transactions. <b>Nothing is saved to the DB.</b>
+    The Management page shows the rows as drafts to check and fix, then saves them with <code>POST /transactions/changes</code> (sending <code>"source": "import"</code>) as usual.
+    A file from <a href="transaction_export.en.html">export</a> reads back with every row. It is a method of <code>TransactionHandler</code> (in <a href="transaction.en.html">handler/transaction.go</a>).</p>
+
+  <div class="table-wrap"><table>
+    <tr><th>Method / path</th><th>Handler</th><th>Success</th><th>Errors</th></tr>
+    <tr><td><code>POST /notebooks/:id/transactions/import</code> (multipart field <code>file</code>)</td><td><a href="#Import"><code>Import</code></a></td><td>200 <code>{ items, errors }</code></td><td>400, 401, 404, 413</td></tr>
+  </table></div>
+
+  <nav class="toc" id="top">
+    <strong>Contents</strong>
+    <ul>
+      <li><a href="#maxImportBytes"><code>const maxImportBytes, maxImportRows, maxImportUnzip</code></a>
+        <span class="desc">Largest file, most rows, and the most an .xlsx may unzip to</span></li>
+      <li><a href="#importItem"><code>type importItem struct</code></a>
+        <span class="desc">One readable row: transaction fields + row number + warnings</span></li>
+      <li><a href="#importRowError"><code>type importRowError, importResponse struct</code></a>
+        <span class="desc">A row that can't be read, and the 200 body</span></li>
+      <li><a href="#Import"><code>(h *TransactionHandler) Import(c *echo.Context) error</code></a>
+        <span class="desc">Takes the file, checks its type, reads, converts and answers 200</span></li>
+      <li><a href="#errUnreadableFile"><code>var errUnreadableFile</code></a>
+        <span class="desc">400 <code>cannot read file</code></span></li>
+      <li><a href="#readCSV"><code>readCSV(data []byte) ([][]string, error)</code></a>
+        <span class="desc">UTF-8 CSV (with or without a BOM) → table</span></li>
+      <li><a href="#readXLSX"><code>readXLSX(data []byte) ([][]string, error)</code></a>
+        <span class="desc">XLSX → table, reading raw cell values</span></li>
+      <li><a href="#importColumns"><code>var importColumns, requiredColumns</code></a>
+        <span class="desc">Known column names, and the ones that must be there</span></li>
+      <li><a href="#parseImport"><code>parseImport(records [][]string, categories []model.Category) (importResponse, error)</code></a>
+        <span class="desc">Finds the header, checks the whole file, then converts row by row</span></li>
+      <li><a href="#parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error)</code></a>
+        <span class="desc">One row → <code>importItem</code>, with the same rules as saving</span></li>
+      <li><a href="#isBlankRecord"><code>isBlankRecord(r []string) bool</code></a>
+        <span class="desc">A row whose cells are all empty</span></li>
+      <li><a href="#unsafeCell"><code>unsafeCell(s string) string</code></a>
+        <span class="desc">Drops the <code>'</code> that export's <code>safeCell</code> adds</span></li>
+      <li><a href="#importType"><code>importType(s string) string</code></a>
+        <span class="desc">The Type cell: income / expense, or the Thai words</span></li>
+      <li><a href="#parseAmount"><code>parseAmount(s string) (int64, error)</code></a>
+        <span class="desc">Baht text → satang, without floats</span></li>
+      <li><a href="#isDigits"><code>isDigits(s string) bool</code></a>
+        <span class="desc">Only 0-9, and not empty</span></li>
+      <li><a href="#isoDate"><code>var isoDate, dmyDate, errBadDate</code></a>
+        <span class="desc">The two date layouts accepted, and the error message</span></li>
+      <li><a href="#parseImportDate"><code>parseImportDate(s string) (time.Time, error)</code></a>
+        <span class="desc">The Date cell → Thai time; takes Buddhist years and Excel dates</span></li>
+      <li><a href="#examples">Usage examples</a>
+        <span class="desc">The route, a curl call, the frontend call</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="maxImportBytes"><a id="maxImportRows"></a><a id="maxImportUnzip"></a><code>const maxImportBytes, maxImportRows, maxImportUnzip</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <div class="legend">
+    <span class="t-kw">keyword</span><span class="t-ty">type</span><span class="t-fn">function</span><span class="t-pkg">package</span>
+    <span class="t-par">parameter</span><span class="t-str">"string"</span><span class="t-op">operator := ! &amp; *</span><span class="t-pun">( ) { } [ ]</span>
+  </div>
+  <p>Limits on the file.</p>
+  <pre><code class="go">const (
+	maxImportBytes = 1024 * 1024   <span class="c">// the uploaded file itself</span>
+	maxImportRows  = maxBatchItems <span class="c">// so one Save can take every row of a file</span>
+	<span class="c">// an .xlsx is a zip: cap what it may unzip to, so a small file can't fill the memory</span>
+	maxImportUnzip = 32 * 1024 * 1024
+)</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>Value</th><th>Used for</th></tr>
+    <tr><td><code>maxImportBytes</code></td><td>1 MB</td><td>A bigger file gets <span class="err">413</span>. The route has its own body limit, a little larger to leave room for the multipart headers (<code>importBodyLimit</code> in <code>router.go</code>).</td></tr>
+    <tr><td><code>maxImportRows</code></td><td>500 (same as <code>maxBatchItems</code>)</td><td>More data rows than this is a <span class="err">400</span> for the whole file. It equals the limit of <code>/transactions/changes</code>, so every row of a file can be saved at once.</td></tr>
+    <tr><td><code>maxImportUnzip</code></td><td>32 MB</td><td>An <code>.xlsx</code> is a zip: a 1 MB file can unzip to something huge (a zip bomb), so this caps what excelize unzips.</td></tr>
+  </table></div>
+
+  <h2 id="importItem"><code>type importItem struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>One readable row of the file. Its fields match a transaction body (so the frontend turns it straight into a draft row), plus the row number in the file and warnings.</p>
+  <pre><code class="go"><span class="c">// importItem is one row of the file that can become a draft row. It has the fields of a</span>
+<span class="c">// transaction body, plus the file's row number and what the user should check.</span>
+type importItem struct {
+	Row          int        `json:"row"`           <span class="c">// row number in the file, the header being row 1</span>
+	CategoryName string     `json:"category_name"` <span class="c">// as written in the file, trimmed; "" if none</span>
+	CategoryID   *uuid.UUID `json:"category_id"`   <span class="c">// nil when CategoryName is "" or matched none</span>
+	Type         string     `json:"type"`
+	Topic        string     `json:"topic"`
+	Detail       *string    `json:"detail"`
+	Amount       int64      `json:"amount"`      <span class="c">// satang</span>
+	OccurredAt   time.Time  `json:"occurred_at"` <span class="c">// in Thai time</span>
+	Warnings     []string   `json:"warnings"`
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>What it is</th></tr>
+    <tr><td><code>Row</code></td><td>Row number in the file, the header being row 1, so it can be found in Excel</td></tr>
+    <tr><td><code>CategoryName</code></td><td>The Category cell as written in the file (trimmed), <code>""</code> if none. Set on every row, matched or not: the frontend groups the unmatched names by it in the Match categories popup, without parsing the warning text.</td></tr>
+    <tr><td><code>CategoryID</code></td><td>The user's category whose name and type match the Category cell, or <code>null</code> (no name, or it matched none)</td></tr>
+    <tr><td><code>Amount</code></td><td>Satang</td></tr>
+    <tr><td><code>OccurredAt</code></td><td>In Thai time, so the JSON reads <code>2026-12-01T12:30:00+07:00</code></td></tr>
+    <tr><td><code>Warnings</code></td><td>What the user should check; for now only a category name that matched none. A row with a warning can still be saved. Never <code>null</code> (empty is <code>[]</code>).</td></tr>
+  </table></div>
+
+  <h2 id="importRowError"><a id="importResponse"></a><code>type importRowError, importResponse struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p><code>importRowError</code> is a row that can't be used, with the reason. <code>importResponse</code> is the 200 body: every non-blank row is in exactly one of the two lists, in file order.</p>
+  <pre><code class="go"><span class="c">// importRowError is a row of the file that can't be used, and why.</span>
+type importRowError struct {
+	Row     int    `json:"row"`
+	Message string `json:"message"`
+}
+
+<span class="c">// importResponse is the 200 body of Import. Every non-blank row of the file is in exactly</span>
+<span class="c">// one of the two lists, in file order.</span>
+type importResponse struct {
+	Items  []importItem     `json:"items"`
+	Errors []importRowError `json:"errors"`
+}</code></pre>
+  <div class="note">A bad row does <b>not</b> fail the request (unlike <code>/batch</code> and <code>/changes</code>, which are all or nothing), because nothing is saved yet. The user can take the rows that were read and fix the rest in the file.</div>
+
+  <h2 id="Import"><code>(h *TransactionHandler) Import(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Takes the file from the multipart field <code>file</code>, reads it into a table, converts the rows and answers <code>200</code>. Every row goes into the notebook in the URL, so the file's Notebook column is not used.</p>
+  <div class="code">
+<div><span class="c">// Import is POST /notebooks/:id/transactions/import: it reads a CSV or XLSX file (the</span></div>
+<div><span class="c">// multipart field "file") and answers with its rows as transaction bodies. Nothing is</span></div>
+<div><span class="c">// saved: the client shows the rows as drafts and saves them with POST /transactions/changes.</span></div>
+<div><span class="c">// A bad row doesn't fail the request; it is listed in errors. A file of the export format</span></div>
+<div><span class="c">// (GET /transactions/export) reads back as the same rows; its Notebook column is ignored,</span></div>
+<div><span class="c">// since every row goes into the notebook in the URL.</span></div>
+<div>func (h *TransactionHandler) Import(c *echo.Context) error {</div>
+<div class="s1">	nbID, err := notebookID(c)</div>
+<div class="s1">	if err != nil {</div>
+<div class="s1">		return err</div>
+<div class="s1">	}</div>
+<div class="s1">	fh, err := c.FormFile("file")</div>
+<div class="s1">	if errors.Is(err, echo.ErrStatusRequestEntityTooLarge) {</div>
+<div class="s1">		return err</div>
+<div class="s1">	}</div>
+<div class="s1">	if err != nil {</div>
+<div class="s1">		return echo.NewHTTPError(http.StatusBadRequest, "file is required")</div>
+<div class="s1">	}</div>
+<div class="s1">	if fh.Size &gt; maxImportBytes {</div>
+<div class="s1">		return echo.NewHTTPError(http.StatusRequestEntityTooLarge, "file must be at most 1 MB")</div>
+<div class="s1">	}</div>
+<div class="s2">	name := strings.ToLower(fh.Filename)</div>
+<div class="s2">	isXLSX := strings.HasSuffix(name, ".xlsx")</div>
+<div class="s2">	if !isXLSX &amp;&amp; !strings.HasSuffix(name, ".csv") {</div>
+<div class="s2">		return echo.NewHTTPError(http.StatusBadRequest, "file must be .csv or .xlsx")</div>
+<div class="s2">	}</div>
+<div class="s2">	f, err := fh.Open()</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return err</div>
+<div class="s2">	}</div>
+<div class="s2">	defer f.Close()</div>
+<div class="s2">	data, err := io.ReadAll(io.LimitReader(f, maxImportBytes+1))</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return err</div>
+<div class="s2">	}</div>
+<div></div>
+<div class="s3">	var records [][]string</div>
+<div class="s3">	if isXLSX {</div>
+<div class="s3">		records, err = readXLSX(data)</div>
+<div class="s3">	} else {</div>
+<div class="s3">		records, err = readCSV(data)</div>
+<div class="s3">	}</div>
+<div class="s3">	if err != nil {</div>
+<div class="s3">		return err</div>
+<div class="s3">	}</div>
+<div></div>
+<div class="s4">	<span class="c">// check the notebook only now, so a bad file costs no DB query</span></div>
+<div class="s4">	categories, err := h.svc.ImportCategories(c.Request().Context(), middleware.UserID(c), nbID)</div>
+<div class="s4">	if err != nil {</div>
+<div class="s4">		return transactionErr(err)</div>
+<div class="s4">	}</div>
+<div class="s4">	res, err := parseImport(records, categories)</div>
+<div class="s4">	if err != nil {</div>
+<div class="s4">		return echo.NewHTTPError(http.StatusBadRequest, err.Error())</div>
+<div class="s4">	}</div>
+<div class="s4">	return c.JSON(http.StatusOK, res)</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Notebook id not a UUID → <span class="err">400</span> <code>invalid notebook id</code>. Body over the route's limit → <span class="err">413</span>. No <code>file</code> field → <span class="err">400</span> <code>file is required</code>. File over 1 MB → <span class="err">413</span> <code>file must be at most 1 MB</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>The type comes from the extension (any case); not <code>.csv</code> / <code>.xlsx</code> → <span class="err">400</span> <code>file must be .csv or .xlsx</code>. Then the whole file is read into memory.</span></li>
+    <li class="s3"><span class="badge">3</span><span>Read it as a <code>[][]string</code> table with <code>readXLSX</code> or <code>readCSV</code>; unreadable → <span class="err">400</span> <code>cannot read file</code> (or the UTF-8 message)</span></li>
+    <li class="s4"><span class="badge">4</span><span>Only now the DB: <code>svc.ImportCategories</code> checks the notebook is the user's (otherwise <span class="err">404</span> <code>notebook not found</code>) and returns their categories. Then <code>parseImport</code>; a problem with the whole file → <span class="err">400</span>; otherwise <code>200</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>nbID</code></td><td>Notebook id from the URL</td></tr>
+    <tr><td><code>fh</code></td><td>The file's <code>*multipart.FileHeader</code>: name, size, and a way to open it</td></tr>
+    <tr><td><code>isXLSX</code></td><td>The extension is <code>.xlsx</code></td></tr>
+    <tr><td><code>data</code></td><td>The whole file</td></tr>
+    <tr><td><code>records</code></td><td>The table of text, one slice per row</td></tr>
+    <tr><td><code>categories</code></td><td>All of the user's categories, both types</td></tr>
+    <tr><td><code>res</code></td><td>The body sent back</td></tr>
+  </table></div>
+  <div class="note">A malformed file gets 400 before the notebook is checked, so a broken file sent to a notebook that doesn't exist gets 400, not 404. In return, an unusable file costs no DB query.</div>
+
+  <h2 id="errUnreadableFile"><code>var errUnreadableFile</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>One error for every case where a parser can't read the file; the library's own message is not sent to the client.</p>
+  <pre><code class="go">var errUnreadableFile = echo.NewHTTPError(http.StatusBadRequest, "cannot read file")</code></pre>
+
+  <h2 id="readCSV"><code>readCSV(data []byte) ([][]string, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Reads a whole CSV into a table.</p>
+  <div class="code">
+<div><span class="c">// readCSV reads every record of a UTF-8 CSV file, with or without the BOM that export writes.</span></div>
+<div>func readCSV(data []byte) ([][]string, error) {</div>
+<div class="s1">	data = bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF"))</div>
+<div class="s1">	if !utf8.Valid(data) {</div>
+<div class="s1">		<span class="c">// Excel's plain "CSV" is saved in the Windows code page, which garbles Thai</span></div>
+<div class="s1">		return nil, echo.NewHTTPError(http.StatusBadRequest, "file must be UTF-8: in Excel, save as \"CSV UTF-8\"")</div>
+<div class="s1">	}</div>
+<div class="s2">	r := csv.NewReader(bytes.NewReader(data))</div>
+<div class="s2">	r.FieldsPerRecord = -1 <span class="c">// rows may have fewer cells than the header</span></div>
+<div class="s2">	records, err := r.ReadAll()</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return nil, errUnreadableFile</div>
+<div class="s2">	}</div>
+<div class="s2">	return records, nil</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Drop the BOM that export writes. Not UTF-8 → <span class="err">400</span> asking for "CSV UTF-8" (Excel's plain "CSV" is saved in the Windows code page, which garbles Thai)</span></li>
+    <li class="s2"><span class="badge">2</span><span>Read every record with <code>csv.Reader</code>. <code>FieldsPerRecord = -1</code> lets rows have different numbers of cells (Excel often drops empty cells at the end of a row). A malformed CSV, e.g. an unclosed <code>"</code> → <code>errUnreadableFile</code></span></li>
+  </ol>
+
+  <h2 id="readXLSX"><code>readXLSX(data []byte) ([][]string, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Reads an Excel file into a table.</p>
+  <div class="code">
+<div><span class="c">// readXLSX reads the sheet export writes (Transactions), or else the first sheet. Cells are</span></div>
+<div><span class="c">// read raw, without their number format: an amount comes as 1234.5 rather than "1,234.50",</span></div>
+<div><span class="c">// and a date cell as its serial number, which parseImportDate understands.</span></div>
+<div>func readXLSX(data []byte) ([][]string, error) {</div>
+<div class="s1">	x, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{UnzipSizeLimit: maxImportUnzip, UnzipXMLSizeLimit: maxImportUnzip})</div>
+<div class="s1">	if err != nil {</div>
+<div class="s1">		return nil, errUnreadableFile</div>
+<div class="s1">	}</div>
+<div class="s1">	defer x.Close()</div>
+<div class="s2">	sheets := x.GetSheetList()</div>
+<div class="s2">	if len(sheets) == 0 {</div>
+<div class="s2">		return nil, errUnreadableFile</div>
+<div class="s2">	}</div>
+<div class="s2">	sheet := sheets[0]</div>
+<div class="s2">	if slices.Contains(sheets, exportSheet) {</div>
+<div class="s2">		sheet = exportSheet</div>
+<div class="s2">	}</div>
+<div class="s3">	records, err := x.GetRows(sheet, excelize.Options{RawCellValue: true})</div>
+<div class="s3">	if err != nil {</div>
+<div class="s3">		return nil, errUnreadableFile</div>
+<div class="s3">	}</div>
+<div class="s3">	return records, nil</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Open the workbook from memory, capping what it may unzip to with <code>maxImportUnzip</code>; not an xlsx → <code>errUnreadableFile</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>Use the <code>Transactions</code> sheet (the name export gives) if there is one, otherwise the first sheet</span></li>
+    <li class="s3"><span class="badge">3</span><span>Read every row with <code>RawCellValue</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>excelize option</th><th>Why</th></tr>
+    <tr><td><code>UnzipSizeLimit</code>, <code>UnzipXMLSizeLimit</code></td><td>excelize's default is 16 GB; a file built to unzip big would eat the server's memory</td></tr>
+    <tr><td><code>RawCellValue: true</code></td><td>The stored value, not the number format: an amount as <code>1234.5</code> rather than <code>1,234.50</code> (or <code>1,235</code> with a format without decimals), and a date as its serial number rather than text in the computer's locale</td></tr>
+  </table></div>
+
+  <h2 id="importColumns"><a id="requiredColumns"></a><code>var importColumns, requiredColumns</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p><code>importColumns</code> are the columns used (lower case); others, Notebook included, are skipped. <code>requiredColumns</code> must be in the header, written as export writes them, so the error message matches the header.</p>
+  <pre><code class="go"><span class="c">// importColumns are the header names Import knows, lower case. Notebook is not one of them.</span>
+var importColumns = []string{"date", "type", "category", "topic", "detail", "amount"}
+
+<span class="c">// requiredColumns must be in the header, named as export names them.</span>
+var requiredColumns = []string{"Date", "Type", "Topic", "Amount"}</code></pre>
+
+  <h2 id="parseImport"><code>parseImport(records [][]string, categories []model.Category) (importResponse, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Turns the file's table into an <code>importResponse</code>. The error it returns is a problem with the whole file; a problem with one row goes in <code>Errors</code>.</p>
+  <div class="code">
+<div><span class="c">// parseImport turns the records of a file into rows. The header is the first non-blank</span></div>
+<div><span class="c">// record; its names are matched ignoring case and order. The error is for the whole file</span></div>
+<div><span class="c">// (missing column, no rows, too many rows); a problem with one row goes in Errors.</span></div>
+<div>func parseImport(records [][]string, categories []model.Category) (importResponse, error) {</div>
+<div class="s1">	header := slices.IndexFunc(records, func(r []string) bool { return !isBlankRecord(r) })</div>
+<div class="s1">	if header &lt; 0 {</div>
+<div class="s1">		return importResponse{}, errors.New("file has no rows")</div>
+<div class="s1">	}</div>
+<div class="s1">	col := map[string]int{}</div>
+<div class="s1">	for j, name := range records[header] {</div>
+<div class="s1">		key := strings.ToLower(strings.TrimSpace(name))</div>
+<div class="s1">		if _, seen := col[key]; !seen &amp;&amp; slices.Contains(importColumns, key) {</div>
+<div class="s1">			col[key] = j</div>
+<div class="s1">		}</div>
+<div class="s1">	}</div>
+<div class="s1">	for _, name := range requiredColumns {</div>
+<div class="s1">		if _, ok := col[strings.ToLower(name)]; !ok {</div>
+<div class="s1">			return importResponse{}, fmt.Errorf("missing column: %s", name)</div>
+<div class="s1">		}</div>
+<div class="s1">	}</div>
+<div></div>
+<div class="s2">	var data []int <span class="c">// indexes of the non-blank records after the header</span></div>
+<div class="s2">	for i := header + 1; i &lt; len(records); i++ {</div>
+<div class="s2">		if !isBlankRecord(records[i]) {</div>
+<div class="s2">			data = append(data, i)</div>
+<div class="s2">		}</div>
+<div class="s2">	}</div>
+<div class="s2">	if len(data) == 0 {</div>
+<div class="s2">		return importResponse{}, errors.New("file has no rows")</div>
+<div class="s2">	}</div>
+<div class="s2">	if len(data) &gt; maxImportRows {</div>
+<div class="s2">		return importResponse{}, fmt.Errorf("file has more than %d rows", maxImportRows)</div>
+<div class="s2">	}</div>
+<div></div>
+<div class="s3">	byName := map[string]model.Category{} <span class="c">// type + "|" + lower-case name; names are unique per type</span></div>
+<div class="s3">	for _, c := range categories {</div>
+<div class="s3">		byName[c.Type+"|"+strings.ToLower(c.Name)] = c</div>
+<div class="s3">	}</div>
+<div></div>
+<div class="s4">	res := importResponse{Items: []importItem{}, Errors: []importRowError{}}</div>
+<div class="s4">	for _, i := range data {</div>
+<div class="s4">		cell := func(name string) string {</div>
+<div class="s4">			j, ok := col[name]</div>
+<div class="s4">			if !ok || j &gt;= len(records[i]) {</div>
+<div class="s4">				return ""</div>
+<div class="s4">			}</div>
+<div class="s4">			return strings.TrimSpace(unsafeCell(records[i][j]))</div>
+<div class="s4">		}</div>
+<div class="s4">		item, err := parseImportRow(cell, byName)</div>
+<div class="s4">		if err != nil {</div>
+<div class="s4">			res.Errors = append(res.Errors, importRowError{Row: i + 1, Message: err.Error()})</div>
+<div class="s4">			continue</div>
+<div class="s4">		}</div>
+<div class="s4">		item.Row = i + 1</div>
+<div class="s4">		res.Items = append(res.Items, item)</div>
+<div class="s4">	}</div>
+<div class="s4">	return res, nil</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>The header is the first non-blank row. Note where each known column is (ignoring case and order; for a repeated name, the first one). No header → <code>file has no rows</code>; a needed column missing → <code>missing column: Amount</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>Collect the indexes of the non-blank data rows. None → <code>file has no rows</code>; more than <code>maxImportRows</code> → <code>file has more than 500 rows</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Map <code>type|lower-case name</code> to the id. Category names are unique per user and type (a unique index in the DB), so it always points at one category.</span></li>
+    <li class="s4"><span class="badge">4</span><span>For each row: <code>cell</code> returns a column's text (no such column, or a short row → <code>""</code>) through <code>unsafeCell</code> and trimmed, and <code>parseImportRow</code> reads it. Success goes in <code>Items</code>, failure in <code>Errors</code>; the row number is <code>i + 1</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>header</code></td><td>Index of the header row in <code>records</code></td></tr>
+    <tr><td><code>col</code></td><td>Column name (lower case) → position in the row</td></tr>
+    <tr><td><code>data</code></td><td>Indexes of the non-blank data rows</td></tr>
+    <tr><td><code>byName</code></td><td><code>type|lower-case name</code> → the category (whole, so the warning can name the other type's one)</td></tr>
+    <tr><td><code>cell</code></td><td>Reads a cell of the current row by column name</td></tr>
+  </table></div>
+  <div class="note"><code>Items</code> and <code>Errors</code> start as empty slices, not <code>nil</code>, so the JSON has <code>[]</code> rather than <code>null</code> and the frontend can use <code>.length</code> directly.</div>
+
+  <h2 id="parseImportRow"><code>parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Reads one row through <code>cell</code> and checks it with <code>transactionRequest.validate</code>, the same one create, batch and changes use, so the rules (topic not blank, at most 100 characters, …) and the error messages match saving.</p>
+  <div class="code">
+<div><span class="c">// parseImportRow reads one row through cell (a column name to its trimmed text). It checks</span></div>
+<div><span class="c">// the fields with transactionRequest.validate, so the rules and messages are the same as</span></div>
+<div><span class="c">// when the row is saved.</span></div>
+<div>func parseImportRow(cell func(string) string, categories map[string]model.Category) (importItem, error) {</div>
+<div class="s1">	occurredAt, err := parseImportDate(cell("date"))</div>
+<div class="s1">	if err != nil {</div>
+<div class="s1">		return importItem{}, err</div>
+<div class="s1">	}</div>
+<div class="s1">	amount, err := parseAmount(cell("amount"))</div>
+<div class="s1">	if err != nil {</div>
+<div class="s1">		return importItem{}, err</div>
+<div class="s1">	}</div>
+<div class="s2">	req := transactionRequest{</div>
+<div class="s2">		Type:       importType(cell("type")),</div>
+<div class="s2">		Topic:      cell("topic"),</div>
+<div class="s2">		Amount:     amount,</div>
+<div class="s2">		OccurredAt: &amp;occurredAt,</div>
+<div class="s2">	}</div>
+<div class="s2">	if d := cell("detail"); d != "" {</div>
+<div class="s2">		req.Detail = &amp;d</div>
+<div class="s2">	}</div>
+<div class="s2">	in, err := req.validate(occurredAt)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return importItem{}, err</div>
+<div class="s2">	}</div>
+<div></div>
+<div class="s3">	name := cell("category")</div>
+<div class="s3">	item := importItem{CategoryName: name, Type: in.Type, Topic: in.Topic, Detail: in.Detail, Amount: in.Amount, OccurredAt: in.OccurredAt, Warnings: []string{}}</div>
+<div class="s3">	if name == "" {</div>
+<div class="s3">		return item, nil</div>
+<div class="s3">	}</div>
+<div class="s3">	if c, ok := categories[in.Type+"|"+strings.ToLower(name)]; ok {</div>
+<div class="s3">		item.CategoryID = &amp;c.ID</div>
+<div class="s3">		return item, nil</div>
+<div class="s3">	}</div>
+<div class="s3">	other := model.TypeIncome</div>
+<div class="s3">	if in.Type == model.TypeIncome {</div>
+<div class="s3">		other = model.TypeExpense</div>
+<div class="s3">	}</div>
+<div class="s3">	if c, ok := categories[other+"|"+strings.ToLower(name)]; ok {</div>
+<div class="s3">		<span class="c">// the name is the user's, but for the other type: say so, a plain "not found" puzzles</span></div>
+<div class="s3">		item.Warnings = append(item.Warnings, fmt.Sprintf("category %q is an %s category, left empty", c.Name, c.Type))</div>
+<div class="s3">	} else {</div>
+<div class="s3">		item.Warnings = append(item.Warnings, fmt.Sprintf("category %q not found, left empty", name))</div>
+<div class="s3">	}</div>
+<div class="s3">	return item, nil</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Read the date with <code>parseImportDate</code> and the amount with <code>parseAmount</code>; a bad one returns <code>errBadDate</code> / <code>errBadAmount</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>Build a <code>transactionRequest</code> (Type through <code>importType</code>, an empty Detail as <code>nil</code>) and <code>validate</code> it; a failure is e.g. <code>type must be income or expense</code> or <code>topic is required</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>The name always goes in <code>CategoryName</code>. If it is not empty, look it up with the row's type: found → <code>CategoryID</code>. Otherwise try the other type: the user has this name there → the warning <code>category "Salary" is an income category, left empty</code>; not at all → <code>category "X" not found, left empty</code>. Either way <code>CategoryID</code> stays <code>nil</code>.</span></li>
+  </ol>
+
+  <h2 id="isBlankRecord"><code>isBlankRecord(r []string) bool</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>True when every cell is empty or only spaces (or the row has no cells). Such rows are skipped and don't count as data rows.</p>
+  <pre><code class="go">func isBlankRecord(r []string) bool {
+	return !slices.ContainsFunc(r, func(s string) bool { return strings.TrimSpace(s) != "" })
+}</code></pre>
+
+  <h2 id="unsafeCell"><code>unsafeCell(s string) string</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The reverse of export's <a href="transaction_export.en.html#safeCell"><code>safeCell</code></a>: if the text starts with <code>'</code> followed by <code>=</code> <code>+</code> <code>-</code> <code>@</code>, a tab or a CR, the <code>'</code> is dropped. A topic <code>=SUM(A1)</code> that export wrote as <code>'=SUM(A1)</code> imports back as <code>=SUM(A1)</code>.</p>
+  <pre><code class="go"><span class="c">// unsafeCell undoes safeCell: it drops the ' that export puts before = + - @ tab or CR.</span>
+func unsafeCell(s string) string {
+	if len(s) &gt;= 2 &amp;&amp; s[0] == '\'' &amp;&amp; strings.ContainsRune("=+-@\t\r", rune(s[1])) {
+		return s[1:]
+	}
+	return s
+}</code></pre>
+  <div class="note">Text the user typed as <code>'=</code> in the file loses its <code>'</code> too. That's acceptable: hardly anyone names a topic like that.</div>
+
+  <h2 id="importType"><code>importType(s string) string</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Reads the Type cell: <code>income</code> / <code>expense</code> in any case, or the Thai words <code>รายรับ</code> / <code>รายจ่าย</code>. Anything else is passed on unchanged for <code>validate</code> to reject.</p>
+  <pre><code class="go"><span class="c">// importType reads the Type cell: income or expense in any case, or the Thai words.</span>
+<span class="c">// Anything else is passed on for validate to reject.</span>
+func importType(s string) string {
+	switch strings.ToLower(s) {
+	case "income", "รายรับ":
+		return "income"
+	case "expense", "รายจ่าย":
+		return "expense"
+	}
+	return s
+}</code></pre>
+
+  <h2 id="parseAmount"><a id="errBadAmount"></a><code>parseAmount(s string) (int64, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Turns baht text into satang by splitting the string, never through a <code>float</code> (the reverse of <a href="transaction_export.en.html#formatBaht"><code>formatBaht</code></a>). Every failure returns <code>errBadAmount</code>.</p>
+  <div class="code">
+<div>var errBadAmount = errors.New("amount must be a positive number of baht with at most 2 decimals")</div>
+<div></div>
+<div><span class="c">// parseAmount turns baht text into satang without floats: "1,234.50" -&gt; 123450. ฿, commas</span></div>
+<div><span class="c">// and spaces are ignored. A spreadsheet may store a number like 1234.55 as</span></div>
+<div><span class="c">// 1234.5499999999999; such a binary float (10 or more decimals) is rounded to 2 decimals,</span></div>
+<div><span class="c">// but a person's 12.345 is refused.</span></div>
+<div>func parseAmount(s string) (int64, error) {</div>
+<div class="s1">	s = strings.NewReplacer("฿", "", ",", "", " ", "", "\u00a0", "").Replace(s) <span class="c">// \u00a0: no-break space</span></div>
+<div class="s1">	whole, frac, _ := strings.Cut(s, ".")</div>
+<div class="s1">	if whole == "" {</div>
+<div class="s1">		whole = "0" <span class="c">// ".5"</span></div>
+<div class="s1">	}</div>
+<div class="s1">	if !isDigits(whole) || (frac != "" &amp;&amp; !isDigits(frac)) || len(whole) &gt; 12 {</div>
+<div class="s1">		return 0, errBadAmount</div>
+<div class="s1">	}</div>
+<div class="s2">	frac = strings.TrimRight(frac, "0")</div>
+<div class="s2">	roundUp := false</div>
+<div class="s2">	if len(frac) &gt; 2 {</div>
+<div class="s2">		if len(frac) &lt; 10 {</div>
+<div class="s2">			return 0, errBadAmount</div>
+<div class="s2">		}</div>
+<div class="s2">		roundUp = frac[2] &gt;= '5'</div>
+<div class="s2">		frac = frac[:2]</div>
+<div class="s2">	}</div>
+<div class="s3">	baht, _ := strconv.ParseInt(whole, 10, 64)</div>
+<div class="s3">	cents, _ := strconv.ParseInt((frac + "00")[:2], 10, 64)</div>
+<div class="s3">	satang := baht*100 + cents</div>
+<div class="s3">	if roundUp {</div>
+<div class="s3">		satang++</div>
+<div class="s3">	}</div>
+<div class="s3">	if satang &lt;= 0 {</div>
+<div class="s3">		return 0, errBadAmount</div>
+<div class="s3">	}</div>
+<div class="s3">	return satang, nil</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Drop <code>฿</code>, <code>,</code>, spaces and no-break spaces, and split at <code>.</code>. Both parts must be digits only (negative, <code>1e3</code>, <code>NaN</code> don't pass); at most 12 digits of baht</span></li>
+    <li class="s2"><span class="badge">2</span><span>Drop trailing zeros of the decimals (<code>12.500</code> = <code>12.5</code>). Still more than 2 decimals: 3–9 is a typo (<code>12.345</code>) and refused; 10 or more is a float a spreadsheet stored (<code>1234.5499999999999</code>) and is rounded at the 3rd decimal</span></li>
+    <li class="s3"><span class="badge">3</span><span>Satang = baht × 100 + the first two decimals (plus 1 when rounding up); it must be more than 0</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Text</th><th>Satang</th></tr>
+    <tr><td><code>1,234.50</code></td><td><code>123450</code></td></tr>
+    <tr><td><code>฿ 1,234</code></td><td><code>123400</code></td></tr>
+    <tr><td><code>.5</code></td><td><code>50</code></td></tr>
+    <tr><td><code>1234.5499999999999</code></td><td><code>123455</code></td></tr>
+    <tr><td><code>12.345</code>, <code>0</code>, <code>-5</code>, <code>abc</code></td><td>error</td></tr>
+  </table></div>
+
+  <h2 id="isDigits"><code>isDigits(s string) bool</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>True when <code>s</code> is not empty and holds only <code>0</code>–<code>9</code>. Used by <code>parseAmount</code>, and to tell whether a Date cell is a serial number.</p>
+  <pre><code class="go">func isDigits(s string) bool {
+	return s != "" &amp;&amp; !strings.ContainsFunc(s, func(r rune) bool { return r &lt; '0' || r &gt; '9' })
+}</code></pre>
+
+  <h2 id="isoDate"><a id="dmyDate"></a><a id="errBadDate"></a><code>var isoDate, dmyDate, errBadDate</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The two date layouts accepted. The time (<code>HH:MM</code>; seconds allowed but dropped) is optional. The error is used when neither matches.</p>
+  <pre><code class="go">var (
+	isoDate = regexp.MustCompile(`^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::\d{2})?)?$`)
+	dmyDate = regexp.MustCompile(`^(\d{1,2})/(\d{1,2})/(\d{4})(?: +(\d{1,2}):(\d{2})(?::\d{2})?)?$`)
+)
+
+var errBadDate = errors.New("date must look like 2026-12-31 18:30 or 31/12/2026")</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>Examples</th></tr>
+    <tr><td><code>isoDate</code></td><td><code>2026-12-01 12:30</code> (what export writes), <code>2026-12-01</code>, <code>2026-12-01T12:30:45</code></td></tr>
+    <tr><td><code>dmyDate</code></td><td><code>31/12/2026</code>, <code>1/2/2026 18:00</code>: day first as in Thailand, not the US month/day</td></tr>
+  </table></div>
+
+  <h2 id="parseImportDate"><code>parseImportDate(s string) (time.Time, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Reads the Date cell as Thai time (<code>exportZone</code>). Every failure returns <code>errBadDate</code>.</p>
+  <div class="code">
+<div><span class="c">// parseImportDate reads the Date cell in Thai time: YYYY-MM-DD [HH:MM] (as export writes</span></div>
+<div><span class="c">// it), DD/MM/YYYY [HH:MM], or a spreadsheet date cell (a serial number of days). Without a</span></div>
+<div><span class="c">// time it is midnight. A year past 2400 is a Buddhist year (2569 -&gt; 2026).</span></div>
+<div>func parseImportDate(s string) (time.Time, error) {</div>
+<div class="s1">	if whole, frac, _ := strings.Cut(s, "."); isDigits(whole) &amp;&amp; (frac == "" || isDigits(frac)) {</div>
+<div class="s1">		serial, _ := strconv.ParseFloat(s, 64)</div>
+<div class="s1">		if serial &lt; 1 || serial &gt; 2958465 { <span class="c">// 1900-01-01 to 9999-12-31</span></div>
+<div class="s1">			return time.Time{}, errBadDate</div>
+<div class="s1">		}</div>
+<div class="s1">		t, err := excelize.ExcelDateToTime(serial, false)</div>
+<div class="s1">		if err != nil {</div>
+<div class="s1">			return time.Time{}, errBadDate</div>
+<div class="s1">		}</div>
+<div class="s1">		<span class="c">// the cell holds a wall-clock time, so read it in Thai time; seconds are dropped</span></div>
+<div class="s1">		<span class="c">// like in export (a serial's fraction is rarely exact to the second)</span></div>
+<div class="s1">		return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, exportZone), nil</div>
+<div class="s1">	}</div>
+<div></div>
+<div class="s2">	var y, m, d, hh, mm string</div>
+<div class="s2">	if p := isoDate.FindStringSubmatch(s); p != nil {</div>
+<div class="s2">		y, m, d, hh, mm = p[1], p[2], p[3], p[4], p[5]</div>
+<div class="s2">	} else if p := dmyDate.FindStringSubmatch(s); p != nil {</div>
+<div class="s2">		d, m, y, hh, mm = p[1], p[2], p[3], p[4], p[5]</div>
+<div class="s2">	} else {</div>
+<div class="s2">		return time.Time{}, errBadDate</div>
+<div class="s2">	}</div>
+<div class="s3">	num := func(s string) int { n, _ := strconv.Atoi(s); return n } <span class="c">// "" (no time) is 0</span></div>
+<div class="s3">	year, month, day, hour, minute := num(y), num(m), num(d), num(hh), num(mm)</div>
+<div class="s3">	if year &gt; 2400 {</div>
+<div class="s3">		year -= 543</div>
+<div class="s3">	}</div>
+<div class="s3">	if year &lt; 1900 || month &lt; 1 || month &gt; 12 || hour &gt; 23 || minute &gt; 59 {</div>
+<div class="s3">		return time.Time{}, errBadDate</div>
+<div class="s3">	}</div>
+<div class="s3">	t := time.Date(year, time.Month(month), day, hour, minute, 0, 0, exportZone)</div>
+<div class="s3">	if t.Day() != day { <span class="c">// 31/02 rolled over into March</span></div>
+<div class="s3">		return time.Time{}, errBadDate</div>
+<div class="s3">	}</div>
+<div class="s3">	return t, nil</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Digits only (decimals allowed): an Excel date cell read raw is the number of days since 1899-12-30, and the fraction is the time of day. Convert it with <code>excelize.ExcelDateToTime</code>, read the wall clock as Thai time, drop the seconds</span></li>
+    <li class="s2"><span class="badge">2</span><span>Otherwise try <code>isoDate</code>, then <code>dmyDate</code>, and take year, month, day, hour, minute; neither matches → error</span></li>
+    <li class="s3"><span class="badge">3</span><span>A year past 2400 is a Buddhist year: subtract 543. Check each value's range, build the time with <code>time.Date</code>, and check the day didn't roll over into the next month (<code>31/02</code> → error)</span></li>
+  </ol>
+  <div class="note">The Buddhist year is converted on the numbers before building a <code>time.Time</code>, not with <code>time.Parse</code> and then subtracting: <code>29/02/2567</code> is a real day (2024 is a leap year), but Gregorian 2567 has no 29 February, so <code>time.Parse</code> would refuse it.</div>
+
+  <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
+  <h3>The route (<code>router/router.go</code>), with its own body limit</h3>
+  <pre><code class="go">	<span class="c">// a CSV or XLSX file (multipart field "file") read into rows; saves nothing</span>
+	notebooks.POST("/:id/transactions/import", tx.Import, middleware.BodyLimit(importBodyLimit))</code></pre>
+  <h3>From curl</h3>
+<pre><code>curl -X POST "localhost:1323/notebooks/$NB/transactions/import" \
+  -H "Authorization: Bearer $TOKEN" -F "file=@bank.csv"
+# → 200 {"items":[{"row":2,"category_name":"Food","category_id":"0193…","type":"expense","topic":"Chicken rice",
+#        "detail":null,"amount":6000,"occurred_at":"2026-12-01T12:30:00+07:00","warnings":[]}],
+#        "errors":[{"row":5,"message":"amount must be a positive number of baht with at most 2 decimals"}]}
+
+curl -X POST "localhost:1323/notebooks/$NB/transactions/import" \
+  -H "Authorization: Bearer $TOKEN" -F "file=@notes.txt"
+# → 400 {"message":"file must be .csv or .xlsx"}</code></pre>
+  <h3>From the frontend (<code>frontend/src/api/index.ts</code>)</h3>
+<pre><code>export function importTransactions(notebookId: string, file: File): Promise&lt;ImportResult&gt; {
+  const form = new FormData()
+  form.append('file', file)
+  return request('POST', `/notebooks/${notebookId}/transactions/import`, form)
+}</code></pre>
+  <div class="note">The Management page turns each item into a draft row (<code>fromImport</code> in <code>draftRows.ts</code>), keeps <code>occurred_at</code> so the saved row has the file's time, and sends <code>source: "import"</code> with <code>POST /transactions/changes</code>.</div>
+</main>
+<script>
+// Tiny Go highlighter: wraps tokens of every Go snippet in t-* spans.
+// Comments are already wrapped in span.c by hand and are left alone.
+(() => {
+  // ---- fill these per page ----
+  // names documented on this page; their uses in snippets link to the section (h2 id)
+  const DOCUMENTED = new Set(['maxImportBytes','maxImportRows','maxImportUnzip','importItem','importRowError','importResponse','Import','errUnreadableFile','readCSV','readXLSX','importColumns','requiredColumns','parseImport','parseImportRow','isBlankRecord','unsafeCell','importType','errBadAmount','parseAmount','isDigits','isoDate','dmyDate','errBadDate','parseImportDate']);
+  // package names used in the snippets
+  const PKGS = new Set(['bytes','csv','errors','fmt','io','http','regexp','slices','strconv','strings','time','utf8','uuid','echo','excelize','middleware','model']);
+  // tooltip on those links, in the page language (build.js sets it from cfg.lang)
+  const LINK_TITLE = 'Go to ';
+  // -----------------------------
+
+  const KEYWORDS = new Set(['func', 'return', 'if', 'else', 'var', 'const', 'for', 'range', 'package', 'import',
+    'type', 'struct', 'nil', 'true', 'false', 'switch', 'case', 'default', 'defer', 'go', 'map', 'chan']);
+  const TYPES = new Set(['string', 'error', 'any', 'bool', 'int', 'int64', 'byte', 'rune']);
+  // 1 comment | 2 string | 3 number | 4 identifier | 5 operator | 6 bracket
+  const TOKEN = /(\/\/.*)|("(?:[^"\\\n]|\\.)*"|`[^`]*`)|(\b\d+\b)|([A-Za-z_]\w*)|(:=|==|!=|\|\||&&|[!&*=<>+\-.,;:])|([()[\]{}])/g;
+
+  // parameter names come from `func` lines: an identifier right after ( or , and followed by a type
+  function paramsOf(text) {
+    const params = new Set();
+    for (const line of text.split('\n')) {
+      if (!/\bfunc\b/.test(line)) continue;
+      for (const m of line.matchAll(/[(,]\s*([a-z_]\w*)\s+[*\[\w]/g)) params.add(m[1]);
+    }
+    return params;
+  }
+
+  function classOf(m, text, params) {
+    if (m[1]) return 'c';
+    if (m[2]) return 't-str';
+    if (m[3]) return 't-num';
+    if (m[5]) return 't-op';
+    if (m[6]) return 't-pun';
+    const word = m[0];
+    const before = text.slice(0, m.index);
+    const after = text.slice(m.index + word.length);
+    const afterDot = before.endsWith('.');
+    if (KEYWORDS.has(word)) return 't-kw';
+    if (TYPES.has(word)) return 't-ty';
+    if (!afterDot && params.has(word)) return 't-par';
+    if (after.startsWith('(')) return 't-fn';
+    if (!afterDot && PKGS.has(word) && after.startsWith('.')) return 't-pkg';
+    const qualifier = before.match(/(\w+)\.$/);
+    if (qualifier && PKGS.has(qualifier[1]) && /^[A-Z]/.test(word)) return 't-ty'; // echo.Context, jwt.RegisteredClaims
+    return null;
+  }
+
+  function highlight(text, params) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of text.matchAll(TOKEN)) {
+      const cls = classOf(m, text, params);
+      // link uses, but not the declaration itself (`func JWT`, `const userIDKey`, `type Category`)
+      const isLink = m[4] && DOCUMENTED.has(m[0]) && !/\b(func|const|type|var)\s+$/.test(text.slice(0, m.index));
+      if (!cls && !isLink) continue;
+      if (m.index > last) frag.append(text.slice(last, m.index));
+      const span = document.createElement(isLink ? 'a' : 'span');
+      if (isLink) {
+        span.href = '#' + m[0];
+        span.title = LINK_TITLE + m[0];
+      }
+      if (cls) span.className = cls;
+      span.textContent = m[0];
+      frag.append(span);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    return frag;
+  }
+
+  for (const block of document.querySelectorAll('.code, pre code.go')) {
+    const params = paramsOf(block.textContent);
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      if (!walker.currentNode.parentElement.closest('.c')) nodes.push(walker.currentNode);
+    }
+    for (const node of nodes) node.replaceWith(highlight(node.textContent, params));
+  }
+})();
+</script>
+</body>
+</html>
