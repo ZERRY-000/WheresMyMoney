@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"fmt"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -248,6 +249,53 @@ func TestBatchBodyLimit(t *testing.T) {
 			// the 400 must come from the handler having read the whole body
 			if testCase.wantStatus == http.StatusBadRequest && !strings.Contains(recorder.Body.String(), "type must be income or expense") {
 				t.Errorf("body = %.200s, want the item's validation error", recorder.Body)
+			}
+		})
+	}
+}
+
+func TestImportBodyLimit(t *testing.T) {
+	const secret = "test-secret"
+	// a nil service is fine: a .txt file gets 400 before the handler would call it
+	server := NewServer(nil, nil, nil, nil, handler.NewTransactionHandler(nil), activeUsers{}, secret, []string{allowedOrigin}, "")
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		Subject:   "0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7d",
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+	}).SignedString([]byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	testCases := []struct {
+		name       string
+		size       int // bytes of the file
+		wantStatus int
+	}{
+		{"over the 64 KB of other routes, under 1 MB", 512 * 1024, http.StatusBadRequest},
+		{"over the route's limit", 1100 * 1024, http.StatusRequestEntityTooLarge},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var body strings.Builder
+			w := multipart.NewWriter(&body)
+			part, err := w.CreateFormFile("file", "a.txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			part.Write([]byte(strings.Repeat("a", testCase.size)))
+			w.Close()
+			request := httptest.NewRequest(http.MethodPost, "/notebooks/0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7d/transactions/import", strings.NewReader(body.String()))
+			request.Header.Set(echo.HeaderContentType, w.FormDataContentType())
+			request.Header.Set(echo.HeaderAuthorization, "Bearer "+token)
+			recorder := httptest.NewRecorder()
+			server.ServeHTTP(recorder, request)
+
+			if recorder.Code != testCase.wantStatus {
+				t.Fatalf("status = %d, want %d (body %.200s)", recorder.Code, testCase.wantStatus, recorder.Body)
+			}
+			// the 400 must come from the handler having read the file
+			if testCase.wantStatus == http.StatusBadRequest && !strings.Contains(recorder.Body.String(), "file must be .csv or .xlsx") {
+				t.Errorf("body = %.200s, want the handler's file type error", recorder.Body)
 			}
 		})
 	}

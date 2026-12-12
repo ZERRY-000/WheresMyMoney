@@ -15,7 +15,10 @@ const (
 	batchBodyLimit = 2 * 1024 * 1024 // bytes, POST /notebooks/:id/transactions/batch and /transactions/changes
 	batchPath      = "/notebooks/:id/transactions/batch"
 	changesPath    = "/transactions/changes"
-	authRateLimit  = 60 // register + login per minute, shared (see the auth routes)
+	// a 1 MB file (handler maxImportBytes) plus the multipart headers around it
+	importBodyLimit = 1024*1024 + 16*1024
+	importPath      = "/notebooks/:id/transactions/import"
+	authRateLimit   = 60 // register + login per minute, shared (see the auth routes)
 )
 
 // originSecret is ORIGIN_SECRET: empty when the API is reached directly (local, CI), set when
@@ -33,11 +36,13 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	// Vercel) gets 403 and nothing more
 	e.Use(appmw.RequireOriginSecret(originSecret))
 	// every endpoint takes small JSON, so a bigger body gets 413 before it's read.
-	// The two batch routes are skipped here and get their own larger limit below, so the rest
-	// stay at 64 KB (a future file upload route would do the same).
+	// The two batch routes and the file upload are skipped here and get their own larger
+	// limit below, so the rest stay at 64 KB.
 	e.Use(middleware.BodyLimitWithConfig(middleware.BodyLimitConfig{
 		LimitBytes: bodyLimit,
-		Skipper:    func(c *echo.Context) bool { return c.Path() == batchPath || c.Path() == changesPath },
+		Skipper: func(c *echo.Context) bool {
+			return c.Path() == batchPath || c.Path() == changesPath || c.Path() == importPath
+		},
 	}))
 	// before the JWT groups, so a preflight (OPTIONS, no token) gets 204 instead of 401,
 	// and error responses like 401 still carry the CORS headers the browser needs to read them
@@ -88,6 +93,8 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	// up to 500 items, each up to ~3.5 KB of JSON, so 2 MB (under Vercel's 4.5 MB). It runs
 	// after the group's JWT, so only a logged-in user can send a body this big.
 	notebooks.POST("/:id/transactions/batch", tx.CreateBatch, middleware.BodyLimit(batchBodyLimit))
+	// a CSV or XLSX file (multipart field "file") read into rows; saves nothing
+	notebooks.POST("/:id/transactions/import", tx.Import, middleware.BodyLimit(importBodyLimit))
 
 	categories := e.Group("/categories", requireAuth)
 	categories.GET("", cat.List)

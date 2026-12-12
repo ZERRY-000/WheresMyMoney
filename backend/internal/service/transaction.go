@@ -127,6 +127,16 @@ func (s *TransactionService) Export(ctx context.Context, userID uuid.UUID, f mod
 	}
 	return s.repo.Export(ctx, userID, f)
 }
+
+// ImportCategories is what POST /notebooks/:id/transactions/import needs from the DB: it
+// checks that the notebook is the user's (ErrNotebookNotFound otherwise) and returns all
+// of the user's categories, to match the file's category names against.
+func (s *TransactionService) ImportCategories(ctx context.Context, userID uuid.UUID, notebookID uuid.UUID) ([]model.Category, error) {
+	if err := s.checkNotebooks(ctx, userID, []uuid.UUID{notebookID}); err != nil {
+		return nil, err
+	}
+	return s.categories.List(ctx, userID, "")
+}
 func (s *TransactionService) GetByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (model.Transaction, error) {
 	return s.repo.GetByID(ctx, userID, id)
 }

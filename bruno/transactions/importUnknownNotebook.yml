@@ -1,0 +1,42 @@
+info:
+  name: importUnknownNotebook
+  type: http
+  seq: 84
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks/00000000-0000-7000-8000-000000000000/transactions/import"
+  body:
+    type: text
+    data: replaced by the before-request script
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const csv = "Date,Type,Topic,Amount\r\n2026-12-01,expense,Lunch,60";
+        const boundary = "bruno-import-boundary";
+        req.setHeader("Content-Type", "multipart/form-data; boundary=" + boundary);
+        req.setBody(
+          "--" + boundary + "\r\n" +
+          "Content-Disposition: form-data; name=\"file\"; filename=\"import.csv\"\r\n" +
+          "Content-Type: text/csv\r\n\r\n" +
+          csv + "\r\n" +
+          "--" + boundary + "--\r\n"
+        );
+    - type: tests
+      code: |-
+        test("unknown notebook returns 404", function () {
+          expect(res.status).to.equal(404);
+          expect(res.body.message).to.equal("notebook not found");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
