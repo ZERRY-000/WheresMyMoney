@@ -6,7 +6,10 @@ import type {
   ChangesInput,
   ChangesResult,
   CategoryInput,
+  CategoryTotal,
   Notebook,
+  PeriodTotal,
+  PeriodUnit,
   TransactionFilter,
   TransactionPage,
   TransactionSummary,
@@ -224,6 +227,21 @@ export function listTransactions(params: TransactionFilter & { cursor?: string |
 /** GET /transactions/summary with the same filters as listTransactions (no paging). */
 export function getTransactionSummary(filter: TransactionFilter): Promise<TransactionSummary> {
   return request('GET', `/transactions/summary?${filterQuery(filter)}`)
+}
+
+/** GET /transactions/summary/categories with the same filters: totals per category and type, largest first. */
+export function getTotalsByCategory(filter: TransactionFilter): Promise<CategoryTotal[]> {
+  return request('GET', `/transactions/summary/categories?${filterQuery(filter)}`)
+}
+
+/**
+ * GET /transactions/summary/periods with the same filters plus unit: income and expense
+ * per day or month (Thai time), oldest first. Empty periods are left out.
+ */
+export function getTotalsByPeriod(filter: TransactionFilter, unit: PeriodUnit): Promise<PeriodTotal[]> {
+  const q = filterQuery(filter)
+  q.set('unit', unit)
+  return request('GET', `/transactions/summary/periods?${q}`)
 }
 
 /**

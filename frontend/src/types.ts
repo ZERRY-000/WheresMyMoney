@@ -99,3 +99,26 @@ export interface TransactionSummary {
   balance: number // income - expense; negative when spending more than earned
   count: number
 }
+
+// GET /transactions/summary/categories (model.CategoryTotal): one row per category and
+// type, largest first. category_id, name and color are null for uncategorized rows; a
+// deleted category keeps its name and color.
+export interface CategoryTotal {
+  category_id: string | null
+  name: string | null
+  color: CategoryColor | null
+  type: TxType
+  amount: number // satang
+  count: number
+}
+
+export type PeriodUnit = 'day' | 'month'
+
+// GET /transactions/summary/periods (model.PeriodTotal): days or months with at least one
+// transaction, oldest first, cut in Thai time.
+export interface PeriodTotal {
+  period: string // first day of the period, YYYY-MM-DD
+  income: number
+  expense: number
+  count: number
+}

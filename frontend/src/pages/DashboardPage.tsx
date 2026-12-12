@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
@@ -15,6 +15,9 @@ import { NotebookSidebar } from '@/features/management/NotebookSidebar'
 import { useIsDesktop } from '@/hooks/useIsDesktop'
 import { dayRangeToFilter, isDayKey, sortRange, todayKey, type DayRange } from '@/lib/date'
 import type { TransactionFilter } from '@/types'
+
+// Recharts is big; it loads only when the Graph view opens.
+const GraphView = lazy(() => import('@/features/dashboard/GraphView'))
 
 // Figma: Dashboard (10:135). Toggle notebooks on the left and categories on top, pick the
 // days in the Date bar, and the View bar switches what the middle shows. Everything picked
@@ -72,9 +75,14 @@ export function DashboardPage() {
   })
 
   let body: ReactNode
-  if (view === 'graph') body = <Placeholder>Graph · not drafted yet</Placeholder>
-  else if (notebookIds.length === 0)
+  if (notebookIds.length === 0)
     body = <Placeholder>{notebooks.isPending ? 'Loading…' : 'Pick one or more notebooks.'}</Placeholder>
+  else if (view === 'graph')
+    body = (
+      <Suspense fallback={<Placeholder>Loading…</Placeholder>}>
+        <GraphView filter={filter} range={range} />
+      </Suspense>
+    )
   else if (!isDesktop) body = <MobileNotebookList filter={filter} notebooks={notebooks.data ?? []} categories={categories.data ?? []} />
   else body = <NotebookTable filter={filter} notebooks={notebooks.data ?? []} categories={categories.data ?? []} />
 
