@@ -272,7 +272,7 @@ export async function exportTransactions(filter: TransactionFilter, format: 'csv
 /**
  * POST /transactions/changes: saves new rows (each in its notebook), edited rows (every
  * field replaced, as PUT /transactions/:id) and deleted rows in one DB transaction, 1 to
- * 100 items in all. 200 with the saved rows, each list in the order sent. If anything is
+ * 500 items in all. 200 with the saved rows, each list in the order sent. If anything is
  * wrong nothing is saved, and the ApiError's itemErrors lists every bad item by op and
  * index (bad field, notebook or transaction not found, category not the user's or of the
  * other type).

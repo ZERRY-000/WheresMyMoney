@@ -20,8 +20,8 @@ runtime:
   scripts:
     - type: before-request
       code: |-
-        // 101 items, one over the limit
-        req.setBody({ items: Array.from({ length: 101 }, (_, i) => ({ type: "expense", topic: "Row " + i, amount: 100 })) });
+        // 501 items, one over the limit
+        req.setBody({ items: Array.from({ length: 501 }, (_, i) => ({ type: "expense", topic: "Row " + i, amount: 100 })) });
     - type: tests
       code: |-
         test("returns 400", function () {
@@ -29,7 +29,7 @@ runtime:
         });
 
         test("says how many items are allowed", function () {
-          expect(res.body.message).to.equal("items must have 1 to 100 transactions");
+          expect(res.body.message).to.equal("items must have 1 to 500 transactions");
         });
 
 settings:

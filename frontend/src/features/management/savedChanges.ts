@@ -5,6 +5,9 @@ import type { Category, ChangesInput, Transaction } from '@/types'
 
 import { fromTransaction, isBlank, isUnchanged, rowIssues, toInput, toUpdateInput, type DraftRow, type DraftState } from './draftRows'
 
+/** Most changes one Save may send: maxBatchItems in backend/internal/handler/transaction.go. */
+export const MAX_CHANGES = 500
+
 export interface SavedEdit {
   notebookId: string
   tx: Transaction // the row as loaded, to compare against and to show "old → new"

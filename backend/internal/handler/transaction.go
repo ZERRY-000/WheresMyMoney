@@ -23,7 +23,7 @@ const (
 	maxDetailLen    = 1000
 	defaultPageSize = 50
 	maxPageSize     = 200
-	maxBatchItems   = 100 // per POST /notebooks/:id/transactions/batch
+	maxBatchItems   = 500 // per POST /notebooks/:id/transactions/batch and POST /transactions/changes
 )
 
 type TransactionHandler struct {
@@ -347,7 +347,7 @@ func (h *TransactionHandler) CreateBatch(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
 	}
 	if len(req.Items) == 0 || len(req.Items) > maxBatchItems {
-		return echo.NewHTTPError(http.StatusBadRequest, "items must have 1 to 100 transactions")
+		return echo.NewHTTPError(http.StatusBadRequest, "items must have 1 to 500 transactions")
 	}
 
 	now := time.Now() // one time for every item without occurred_at
@@ -426,7 +426,7 @@ func (h *TransactionHandler) ApplyChanges(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
 	}
 	if n := len(req.Create) + len(req.Update) + len(req.Delete); n == 0 || n > maxBatchItems {
-		return echo.NewHTTPError(http.StatusBadRequest, "changes must have 1 to 100 items")
+		return echo.NewHTTPError(http.StatusBadRequest, "changes must have 1 to 500 items")
 	}
 
 	now := time.Now() // one time for every new row without occurred_at

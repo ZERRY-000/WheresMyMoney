@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	bodyLimit      = 64 * 1024  // bytes, every route but the batch one
-	batchBodyLimit = 512 * 1024 // bytes, POST /notebooks/:id/transactions/batch
+	bodyLimit      = 64 * 1024       // bytes, every route but the batch ones
+	batchBodyLimit = 2 * 1024 * 1024 // bytes, POST /notebooks/:id/transactions/batch and /transactions/changes
 	batchPath      = "/notebooks/:id/transactions/batch"
 	changesPath    = "/transactions/changes"
 	authRateLimit  = 60 // register + login per minute, shared (see the auth routes)
@@ -85,8 +85,8 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	notebooks.PUT("/:id", nb.Update)
 	notebooks.DELETE("/:id", nb.Delete)
 	notebooks.POST("/:id/transactions", tx.Create)
-	// up to 100 items, each up to ~3.5 KB of JSON, so 512 KB. It runs after the group's
-	// JWT, so only a logged-in user can send a body this big.
+	// up to 500 items, each up to ~3.5 KB of JSON, so 2 MB (under Vercel's 4.5 MB). It runs
+	// after the group's JWT, so only a logged-in user can send a body this big.
 	notebooks.POST("/:id/transactions/batch", tx.CreateBatch, middleware.BodyLimit(batchBodyLimit))
 
 	categories := e.Group("/categories", requireAuth)
@@ -98,7 +98,7 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 
 	transactions := e.Group("/transactions", requireAuth)
 	transactions.GET("", tx.List) // ?notebook_id=&type=&category_id=&from=&to=&limit=&cursor= (ids repeatable)
-	// creates + updates + deletes in one DB transaction, up to 100 items: same limit as batch
+	// creates + updates + deletes in one DB transaction, up to 500 items: same limit as batch
 	transactions.POST("/changes", tx.ApplyChanges, middleware.BodyLimit(batchBodyLimit))
 	transactions.GET("/summary", tx.Summary)               // same filters as above, without limit and cursor
 	transactions.GET("/summary/categories", tx.ByCategory) // same filters as summary

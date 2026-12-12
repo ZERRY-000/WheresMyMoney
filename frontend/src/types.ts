@@ -64,7 +64,7 @@ export interface TransactionInput {
 }
 
 // Body of POST /transactions/changes (handler/transaction.go changesRequest). Each list
-// may be empty; 1 to 100 items in all.
+// may be empty; 1 to 500 items in all.
 export interface ChangesInput {
   create: (TransactionInput & { notebook_id: string })[]
   update: (TransactionInput & { id: string })[]

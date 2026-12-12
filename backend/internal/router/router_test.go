@@ -230,8 +230,8 @@ func TestBatchBodyLimit(t *testing.T) {
 		size       int // bytes of padding in the item's topic
 		wantStatus int
 	}{
-		{"over the 64 KB of other routes, under 512 KB", 100 * 1024, http.StatusBadRequest},
-		{"over 512 KB", 600 * 1024, http.StatusRequestEntityTooLarge},
+		{"over the 64 KB of other routes, under 2 MB", 1024 * 1024, http.StatusBadRequest},
+		{"over 2 MB", 2*1024*1024 + 1024, http.StatusRequestEntityTooLarge},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
