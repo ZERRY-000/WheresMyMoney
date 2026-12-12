@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
 import { exportTransactions, listCategories, listNotebooks } from '@/api'
+import { BottomNav } from '@/components/BottomNav'
 import { Navbar } from '@/components/Navbar'
 import { DateBar } from '@/features/dashboard/DateBar'
 import { NotebookTable } from '@/features/dashboard/NotebookTable'
@@ -70,7 +71,7 @@ export function DashboardPage() {
   let body: ReactNode
   if (view === 'graph') body = <Placeholder>Graph · not drafted yet</Placeholder>
   else if (notebookIds.length === 0)
-    body = <Placeholder>{notebooks.isPending ? 'Loading…' : 'Pick one or more notebooks on the left.'}</Placeholder>
+    body = <Placeholder>{notebooks.isPending ? 'Loading…' : 'Pick one or more notebooks.'}</Placeholder>
   else body = <NotebookTable filter={filter} notebooks={notebooks.data ?? []} categories={categories.data ?? []} />
 
   return (
@@ -117,6 +118,7 @@ export function DashboardPage() {
           />
         </main>
       </div>
+      <BottomNav />
     </div>
   )
 }

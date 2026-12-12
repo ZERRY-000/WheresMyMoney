@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import { useBlocker, useSearchParams } from 'react-router-dom'
 
 import { listCategories, listNotebooks } from '@/api'
+import { BottomNav } from '@/components/BottomNav'
 import { Navbar } from '@/components/Navbar'
 import { CategoryBar } from '@/features/management/CategoryBar'
 import { ChangesDialog } from '@/features/management/ChangesDialog'
@@ -156,6 +157,7 @@ export function ManagementPage() {
           )}
         </main>
       </div>
+      <BottomNav />
 
       <SaveBar
         pending={pending}

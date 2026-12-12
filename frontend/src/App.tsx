@@ -47,7 +47,8 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
-      <Toaster position="bottom-right" />
+      {/* on phones, clear of BottomNav (56px + safe area) */}
+      <Toaster position="bottom-right" mobileOffset={{ bottom: 'calc(72px + env(safe-area-inset-bottom))' }} />
     </QueryClientProvider>
   )
 }
