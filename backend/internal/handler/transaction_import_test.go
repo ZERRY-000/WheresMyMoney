@@ -26,6 +26,7 @@ func TestParseAmount(t *testing.T) {
 		"1234.50":             123450,
 		"1,234.50":            123450,
 		"฿ 1,234":             123400,
+		"1\u00a0234.50":       123450, // a no-break space between thousands
 		"12.500":              1250,   // trailing zeros are not decimals
 		"1234.5499999999999":  123455, // a spreadsheet's binary float
 		"0.30000000000000004": 30,

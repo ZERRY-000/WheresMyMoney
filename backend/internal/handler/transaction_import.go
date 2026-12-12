@@ -288,7 +288,7 @@ var errBadAmount = errors.New("amount must be a positive number of baht with at 
 // 1234.5499999999999; such a binary float (10 or more decimals) is rounded to 2 decimals,
 // but a person's 12.345 is refused.
 func parseAmount(s string) (int64, error) {
-	s = strings.NewReplacer("฿", "", ",", "", " ", "", " ", "").Replace(s)
+	s = strings.NewReplacer("฿", "", ",", "", " ", "", "\u00a0", "").Replace(s) // \u00a0: no-break space
 	whole, frac, _ := strings.Cut(s, ".")
 	if whole == "" {
 		whole = "0" // ".5"
