@@ -8,17 +8,20 @@ import { Navbar } from '@/components/Navbar'
 import { CategoryBar } from '@/features/management/CategoryBar'
 import { ChangesDialog } from '@/features/management/ChangesDialog'
 import { draftReducer, editKey, isBlank } from '@/features/management/draftRows'
+import { MobileTransactionList } from '@/features/management/MobileTransactionList'
 import { NotebookSidebar } from '@/features/management/NotebookSidebar'
 import { SaveBar } from '@/features/management/SaveBar'
 import { collectPending, countByNotebook, emptySaved, savedReducer } from '@/features/management/savedChanges'
 import { TransactionGrid, type FocusRequest } from '@/features/management/TransactionGrid'
 import { useSaveChanges } from '@/features/management/useSaveChanges'
+import { useIsDesktop } from '@/hooks/useIsDesktop'
 import type { Category, Transaction } from '@/types'
 
 // Figma: Desktop - 1 (1:3). Pick a notebook on the left and type into the grid: new rows on
 // top, saved rows editable in place. Every change waits for the Save button at the
 // bottom-right, which shows them in a popup and saves them all at once (or none).
 export function ManagementPage() {
+  const isDesktop = useIsDesktop()
   const notebooks = useQuery({ queryKey: ['notebooks'], queryFn: listNotebooks })
   const categories = useQuery({ queryKey: ['categories'], queryFn: listCategories })
   const byId = useMemo(() => new Map((categories.data ?? []).map((c) => [c.id, c])), [categories.data])
@@ -132,42 +135,55 @@ export function ManagementPage() {
             }
           }}
         />
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <CategoryBar
-            categories={categories.data ?? []}
-            selectedIds={activeCategoryId ? [activeCategoryId] : []}
-            onPick={pickCategory}
-          />
-          {selectedId ? (
-            <TransactionGrid
-              key={selectedId}
-              notebookId={selectedId}
-              rows={rows}
-              dispatch={dispatch}
-              saved={saved}
-              dispatchSaved={dispatchSaved}
+        {!isDesktop ? (
+          // Phones: cards, saved one at a time on their own page; no grid, chips or Save bar.
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {selectedId ? (
+              <MobileTransactionList key={selectedId} notebookId={selectedId} categories={categories.data ?? []} />
+            ) : (
+              <p className="p-8 text-neutral-400">{notebooks.isPending ? 'Loading…' : 'No notebooks yet. Tap the bar above to add one.'}</p>
+            )}
+          </main>
+        ) : (
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <CategoryBar
               categories={categories.data ?? []}
-              activeKey={activeKey}
-              onActiveChange={onActiveChange}
-              focusRequest={focusRequest}
-              onFocusRequest={onFocusRequest}
+              selectedIds={activeCategoryId ? [activeCategoryId] : []}
+              onPick={pickCategory}
             />
-          ) : (
-            <p className="p-8 text-neutral-400">{notebooks.isPending ? 'Loading…' : 'No notebooks yet. Add one with the + button.'}</p>
-          )}
-        </main>
+            {selectedId ? (
+              <TransactionGrid
+                key={selectedId}
+                notebookId={selectedId}
+                rows={rows}
+                dispatch={dispatch}
+                saved={saved}
+                dispatchSaved={dispatchSaved}
+                categories={categories.data ?? []}
+                activeKey={activeKey}
+                onActiveChange={onActiveChange}
+                focusRequest={focusRequest}
+                onFocusRequest={onFocusRequest}
+              />
+            ) : (
+              <p className="p-8 text-neutral-400">{notebooks.isPending ? 'Loading…' : 'No notebooks yet. Add one with the + button.'}</p>
+            )}
+          </main>
+        )}
       </div>
       <BottomNav />
 
-      <SaveBar
-        pending={pending}
-        busy={save.isPending}
-        onSave={() => {
-          // show what's missing on the new rows that won't be sent
-          for (const id of Object.keys(drafts)) dispatch({ kind: 'touchAll', notebookId: id })
-          setConfirmOpen(true)
-        }}
-      />
+      {isDesktop && (
+        <SaveBar
+          pending={pending}
+          busy={save.isPending}
+          onSave={() => {
+            // show what's missing on the new rows that won't be sent
+            for (const id of Object.keys(drafts)) dispatch({ kind: 'touchAll', notebookId: id })
+            setConfirmOpen(true)
+          }}
+        />
+      )}
       <ChangesDialog
         open={confirmOpen || leaving}
         mode={leaving ? 'leave' : 'save'}

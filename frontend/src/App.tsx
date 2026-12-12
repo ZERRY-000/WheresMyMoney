@@ -10,6 +10,7 @@ import { LandingPage } from '@/pages/LandingPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { LogoutPage } from '@/pages/LogoutPage'
 import { ManagementPage } from '@/pages/ManagementPage'
+import { TransactionFormPage } from '@/pages/TransactionFormPage'
 
 // A 401 from any call means the session is gone (cookie expired, user deleted): refetch
 // /users/me so RequireAuth sees the 401 and sends the user to /login. Login itself doesn't
@@ -38,6 +39,9 @@ const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   { path: '/logout', element: <LogoutPage /> },
   { path: '/management', element: <RequireAuth><ManagementPage /></RequireAuth> },
+  // phones: add / edit one transaction (pages/TransactionFormPage)
+  { path: '/management/new', element: <RequireAuth><TransactionFormPage /></RequireAuth> },
+  { path: '/management/edit/:id', element: <RequireAuth><TransactionFormPage /></RequireAuth> },
   { path: '/dashboard', element: <RequireAuth><DashboardPage /></RequireAuth> },
   { path: '/account', element: <RequireAuth><AccountPage /></RequireAuth> },
   { path: '*', element: <Navigate to="/" replace /> },
