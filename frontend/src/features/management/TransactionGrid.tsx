@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Check, CircleAlert, CircleDashed, Plus, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
+import { Check, CircleAlert, CircleDashed, Plus, RotateCcw, Trash2, TriangleAlert, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, type Dispatch, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 
 import { listTransactions } from '@/api'
@@ -11,6 +11,7 @@ import type { Category, Transaction } from '@/types'
 
 import { CategoryTag } from './CategoryChip'
 import { fromTransaction, isBlank, rowIssues, type DraftAction, type DraftRow, type Field } from './draftRows'
+import { ImportButton } from './ImportButton'
 import type { SavedAction, SavedState } from './savedChanges'
 
 export type FocusRequest = { key: string | 'last'; field: Field } | null
@@ -131,6 +132,7 @@ export function TransactionGrid({
         <Button variant="outline" onClick={() => addRow()}>
           <Plus /> Add row
         </Button>
+        <ImportButton notebookId={notebookId} dispatch={dispatch} />
         <span className="text-sm text-neutral-500">
           {readyCount} of {startedCount} new row{startedCount === 1 ? '' : 's'} ready
         </span>
@@ -322,6 +324,10 @@ function RowView({
       statusIcon = <span aria-label="Edited" className={cn('mx-auto block size-2.5 rounded-full', missing.length ? 'bg-red-500' : 'bg-amber-500')} />
       statusTitle = ['Edited, not saved yet', ...missing].join('\n')
     }
+  } else if (row.warning) {
+    // an imported row to check (its category matched none); it can still be saved as is
+    statusIcon = <TriangleAlert className="mx-auto size-4 text-amber-500" aria-label={`Check: ${row.warning}`} />
+    statusTitle = [row.warning, ...(ready ? ['Ready to save'] : missing)].join('\n')
   } else if (ready) {
     statusIcon = <Check className="mx-auto size-4 text-lime-text" aria-label="Ready" />
     statusTitle = 'Ready to save'
@@ -371,7 +377,10 @@ function RowView({
       </td>
 
       {/* The select is invisible on top of the chip, so the cell shows the colour but keeps native keyboard use. */}
-      <td className={cn('group/cell relative border border-neutral-200 p-0', shown('category') && invalidCell)}>
+      <td
+        className={cn('group/cell relative border border-neutral-200 p-0', shown('category') ? invalidCell : row.warning && 'bg-amber-50 ring-1 ring-inset ring-amber-400')}
+        title={row.warning}
+      >
         <div className={cn('pointer-events-none flex h-9 items-center px-2', deleted && 'opacity-50')}>
           {category ? <CategoryTag category={category} /> : <span className="text-neutral-400">—</span>}
         </div>

@@ -74,6 +74,20 @@ export interface ChangesInput {
   delete: string[] // transaction ids
 }
 
+// One readable row of an imported file (handler/transaction_import.go importItem): a
+// transaction body, its row number in the file (the header is row 1) and what to check.
+export interface ImportItem extends TransactionInput {
+  row: number
+  warnings: string[] // e.g. a category name that matched none, so category_id is null
+}
+
+// 200 of POST /notebooks/:id/transactions/import. Every non-blank row of the file is in
+// one of the two lists, in file order.
+export interface ImportResult {
+  items: ImportItem[]
+  errors: { row: number; message: string }[]
+}
+
 // 200 of POST /transactions/changes (model.TransactionChangesResult), in the order sent.
 export interface ChangesResult {
   created: Transaction[]

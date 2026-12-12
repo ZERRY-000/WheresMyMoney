@@ -111,7 +111,7 @@ export function collectPending(drafts: DraftState, saved: SavedState, byId: Map<
 /** The POST /transactions/changes body, in the same order as `p` (errors come back by index). */
 export function toChangesInput(p: Pending): ChangesInput {
   return {
-    create: p.creates.map((c) => ({ ...toInput(c.row), notebook_id: c.notebookId })),
+    create: p.creates.map((c) => ({ ...toInput(c.row), notebook_id: c.notebookId, source: c.row.source })),
     update: p.updates.map((e) => ({ ...toUpdateInput(e), id: e.tx.id })),
     delete: p.deletes.map((d) => d.tx.id),
   }

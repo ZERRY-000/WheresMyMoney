@@ -37,6 +37,7 @@ export interface Transaction {
   detail: string | null
   amount: number // satang
   occurred_at: string
+  source: 'manual' | 'import'
 }
 
 /** One row to create; amount in satang, day YYYY-MM-DD (Thai time, noon by default). */
