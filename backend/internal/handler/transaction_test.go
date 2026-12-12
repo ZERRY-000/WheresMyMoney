@@ -195,3 +195,20 @@ func TestApplyChangesListsEveryInvalidItem(t *testing.T) {
 		t.Errorf("got %+v\nwant message %q and errors %+v", got, "some changes are invalid", want)
 	}
 }
+
+func TestByPeriodRejectsBadUnit(t *testing.T) {
+	for _, query := range []string{"", "?unit=week", "?unit=DAY"} {
+		t.Run(query, func(t *testing.T) {
+			e := echo.New()
+			e.GET("/transactions/summary/periods", NewTransactionHandler(nil).ByPeriod)
+			recorder := httptest.NewRecorder()
+			e.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/transactions/summary/periods"+query, nil))
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400", recorder.Code)
+			}
+			if !strings.Contains(recorder.Body.String(), "unit must be day or month") {
+				t.Fatalf("body = %s", recorder.Body.String())
+			}
+		})
+	}
+}

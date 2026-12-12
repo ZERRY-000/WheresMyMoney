@@ -155,6 +155,72 @@ func (r *TransactionRepository) Summary(ctx context.Context, userID uuid.UUID, f
 	return s, err
 }
 
+// ByCategory totals the user's transactions matching f per category and type, largest
+// amount first (then by name, so equal amounts keep a fixed order).
+func (r *TransactionRepository) ByCategory(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.CategoryTotal, error) {
+	where, args := transactionWhere(userID, f)
+	rows, err := r.db.Query(ctx,
+		`SELECT t.category_id, c.name, c.color, t.type, SUM(t.amount)::bigint, count(*)
+		FROM transactions t JOIN notebooks n ON n.id = t.notebook_id
+		LEFT JOIN categories c ON c.id = t.category_id
+		WHERE `+where+`
+		GROUP BY t.category_id, c.name, c.color, t.type
+		ORDER BY 5 DESC, c.name NULLS LAST, t.type`,
+		args...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []model.CategoryTotal{}
+	for rows.Next() {
+		var ct model.CategoryTotal
+		if err := rows.Scan(&ct.CategoryID, &ct.Name, &ct.Color, &ct.Type, &ct.Amount, &ct.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, ct)
+	}
+	return out, rows.Err()
+}
+
+// periodZone is the zone days and months are cut in. Thai time, like the export
+// (handler/transaction_export.go); Postgres has the zone data, so Go needs none.
+const periodZone = "Asia/Bangkok"
+
+// ByPeriod totals the user's transactions matching f per day or month (unit is
+// model.PeriodDay or model.PeriodMonth), oldest first. Periods with no transaction are left out.
+func (r *TransactionRepository) ByPeriod(ctx context.Context, userID uuid.UUID, f model.TransactionFilter, unit string) ([]model.PeriodTotal, error) {
+	where, args := transactionWhere(userID, f)
+	args = append(args, unit, periodZone)
+	u, z := strconv.Itoa(len(args)-1), strconv.Itoa(len(args))
+	rows, err := r.db.Query(ctx,
+		`SELECT to_char(date_trunc($`+u+`, t.occurred_at AT TIME ZONE $`+z+`), 'YYYY-MM-DD') AS period,
+			COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'income'), 0)::bigint,
+			COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'expense'), 0)::bigint,
+			count(*)
+		FROM transactions t JOIN notebooks n ON n.id = t.notebook_id
+		WHERE `+where+`
+		GROUP BY period
+		ORDER BY period`,
+		args...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []model.PeriodTotal{}
+	for rows.Next() {
+		var p model.PeriodTotal
+		if err := rows.Scan(&p.Period, &p.Income, &p.Expense, &p.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 func (r *TransactionRepository) GetByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (model.Transaction, error) {
 	return scanTransaction(r.db.QueryRow(ctx,
 		`SELECT `+transactionColumns+` FROM transactions t JOIN notebooks n ON n.id = t.notebook_id

@@ -100,8 +100,10 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	transactions.GET("", tx.List) // ?notebook_id=&type=&category_id=&from=&to=&limit=&cursor= (ids repeatable)
 	// creates + updates + deletes in one DB transaction, up to 100 items: same limit as batch
 	transactions.POST("/changes", tx.ApplyChanges, middleware.BodyLimit(batchBodyLimit))
-	transactions.GET("/summary", tx.Summary) // same filters as above, without limit and cursor
-	transactions.GET("/export", tx.Export)   // same filters as summary, plus format=csv|xlsx
+	transactions.GET("/summary", tx.Summary)               // same filters as above, without limit and cursor
+	transactions.GET("/summary/categories", tx.ByCategory) // same filters as summary
+	transactions.GET("/summary/periods", tx.ByPeriod)      // same filters as summary, plus unit=day|month
+	transactions.GET("/export", tx.Export)                 // same filters as summary, plus format=csv|xlsx
 	transactions.GET("/:id", tx.Get)
 	transactions.PUT("/:id", tx.Update)
 	transactions.DELETE("/:id", tx.Delete)
