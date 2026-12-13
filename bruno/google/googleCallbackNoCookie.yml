@@ -3,16 +3,14 @@ info:
   type: http
   seq: 1
 
-# Needs the API started with GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET set (any values: nothing
+# Run the folder in order: the cookie jar carries oauth_google from googleLogin and googleLink
+# to the callbacks after them, as a browser would. Needs the API started with GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET set (any values: nothing
 # here reaches Google). Without them the /auth/google routes are 404.
 http:
   method: GET
   url: "{{URL}}/auth/google/callback?code=x&state=y"
-  headers:
-    # empty on purpose, ahead of anything the cookie jar adds: the API reads the first one
-    - name: Cookie
-      value: oauth_google=
-  auth: none
+  auth:
+    type: none
 
 runtime:
   scripts:

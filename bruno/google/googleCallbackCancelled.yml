@@ -1,16 +1,15 @@
 info:
   name: googleCallbackCancelled
   type: http
-  seq: 4
+  seq: 3
 
 # What Google sends back when the person presses Cancel: the state, and error instead of a code.
+# The oauth_google cookie comes from googleLogin, through the cookie jar.
 http:
   method: GET
   url: "{{URL}}/auth/google/callback?error=access_denied&state={{googleState}}"
-  headers:
-    - name: Cookie
-      value: oauth_google={{googleStateCookie}}
-  auth: none
+  auth:
+    type: none
 
 runtime:
   scripts:

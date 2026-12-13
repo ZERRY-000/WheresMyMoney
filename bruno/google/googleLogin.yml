@@ -6,23 +6,32 @@ info:
 http:
   method: GET
   url: "{{URL}}/auth/google/login"
-  auth: none
+  auth:
+    type: none
 
 runtime:
   scripts:
     - type: after-response
       code: |-
-        // kept for the callback requests below (runtime vars, never the env file)
-        const setCookie = [].concat(res.headers["set-cookie"] || []).join("; ");
-        const cookie = setCookie.match(/oauth_google=([^;]+)/);
-        if (cookie) bru.setVar("googleStateCookie", cookie[1]);
-        const location = res.headers["location"] || "";
-        if (location) bru.setVar("googleState", new URL(location).searchParams.get("state"));
+        // the state, for googleCallbackCancelled (a runtime var, never the env file).
+        // no URL in Bruno's script sandbox: read the query by hand
+        const query = {};
+        ((res.headers["location"] || "").split("?")[1] || "").split("&").forEach(function (kv) {
+          const i = kv.indexOf("=");
+          if (i > 0) query[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, " "));
+        });
+        if (query.state) bru.setVar("googleState", query.state);
     - type: tests
       code: |-
         const setCookie = [].concat(res.headers["set-cookie"] || []).join("; ");
         const location = res.headers["location"] || "";
-        const params = location ? new URL(location).searchParams : new URLSearchParams();
+        // no URL in Bruno's script sandbox: read the query by hand
+        const query = {};
+        (location.split("?")[1] || "").split("&").forEach(function (kv) {
+          const i = kv.indexOf("=");
+          if (i > 0) query[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, " "));
+        });
+        const params = { get: function (k) { return query[k]; } };
 
         test("redirects to Google's sign-in page", function () {
           expect(res.status).to.equal(302);
