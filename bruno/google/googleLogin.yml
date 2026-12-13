@@ -1,0 +1,58 @@
+info:
+  name: googleLogin
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{URL}}/auth/google/login"
+  auth: none
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        // kept for the callback requests below (runtime vars, never the env file)
+        const setCookie = [].concat(res.headers["set-cookie"] || []).join("; ");
+        const cookie = setCookie.match(/oauth_google=([^;]+)/);
+        if (cookie) bru.setVar("googleStateCookie", cookie[1]);
+        const location = res.headers["location"] || "";
+        if (location) bru.setVar("googleState", new URL(location).searchParams.get("state"));
+    - type: tests
+      code: |-
+        const setCookie = [].concat(res.headers["set-cookie"] || []).join("; ");
+        const location = res.headers["location"] || "";
+        const params = location ? new URL(location).searchParams : new URLSearchParams();
+
+        test("redirects to Google's sign-in page", function () {
+          expect(res.status).to.equal(302);
+          expect(location.startsWith("https://accounts.google.com/o/oauth2/v2/auth?")).to.equal(true);
+        });
+
+        test("asks for a code with openid, email and profile", function () {
+          expect(params.get("response_type")).to.equal("code");
+          expect(params.get("scope")).to.equal("openid email profile");
+          expect(params.get("client_id")).to.be.a("string").and.not.empty;
+          expect(params.get("redirect_uri")).to.match(/\/auth\/google\/callback$/);
+        });
+
+        test("sends state, nonce and a PKCE S256 challenge", function () {
+          expect(params.get("state")).to.be.a("string").and.not.empty;
+          expect(params.get("nonce")).to.be.a("string").and.not.empty;
+          expect(params.get("code_challenge_method")).to.equal("S256");
+          expect(params.get("code_challenge")).to.have.length(43);
+        });
+
+        test("keeps them in an HttpOnly, SameSite=Lax cookie for 10 minutes", function () {
+          expect(setCookie).to.match(/oauth_google=[^;]+/);
+          expect(setCookie).to.include("HttpOnly");
+          expect(setCookie).to.include("SameSite=Lax");
+          expect(setCookie).to.include("Max-Age=600");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

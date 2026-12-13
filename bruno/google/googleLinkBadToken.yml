@@ -1,0 +1,27 @@
+info:
+  name: googleLinkBadToken
+  type: http
+  seq: 5
+
+# The header wins over any token cookie the jar holds, so this is "not logged in" whatever ran before.
+http:
+  method: GET
+  url: "{{URL}}/auth/google/link"
+  auth:
+    type: bearer
+    token: not-a-jwt
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("linking needs a logged-in user: 401", function () {
+          expect(res.status).to.equal(401);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
