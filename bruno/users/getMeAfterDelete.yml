@@ -1,7 +1,7 @@
 info:
   name: getMeAfterDelete
   type: http
-  seq: 11
+  seq: 13
 
 http:
   method: GET
@@ -14,7 +14,7 @@ runtime:
   scripts:
     - type: tests
       code: |-
-        // the token from login is still signed and unexpired; only its user is gone
+        // the token is still signed, unexpired and of the current version; only its user is gone
         test("a deleted user's token gets 401", function () {
           expect(res.status).to.equal(401);
           expect(res.body.message).to.equal("user no longer exists");
