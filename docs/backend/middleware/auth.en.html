@@ -91,7 +91,7 @@
 <main>
 <h1><code>middleware/auth.go</code></h1>
   <p class="sub">File: <code>backend/internal/middleware/auth.go</code> · <a href="auth.html">ภาษาไทย</a></p>
-  <p>Verifies the JWT before routes that need a login, checks that the token's user hasn't been deleted, and stores the user id for handlers.
+  <p>Verifies the JWT before routes that need a login, checks that the token's user hasn't been deleted and that the token hasn't been revoked (its version matches the DB), and stores the user id for handlers.
     Used on the <code>/users/me</code>, <code>/notebooks</code>, <code>/categories</code> and <code>/transactions</code> groups in <code>router/router.go</code>.</p>
 
   <nav class="toc" id="top">
@@ -101,10 +101,12 @@
         <span class="desc">the context key of the user id, and the name of the cookie login sets for the browser</span></li>
       <li><a href="#tokenFrom"><code>tokenFrom(c *echo.Context) (string, bool)</code></a>
         <span class="desc">takes the token from <code>Authorization: Bearer</code>, or from the cookie when there is no header</span></li>
+      <li><a href="#TokenClaims"><code>type TokenClaims struct</code></a>
+        <span class="desc">what a login token holds: the user id and <code>ver</code> (the token_version when it was signed)</span></li>
       <li><a href="#UserChecker"><code>type UserChecker interface</code></a>
-        <span class="desc">what <code>JWT</code> asks whether the user still exists (that's <code>service.UserService</code>)</span></li>
+        <span class="desc">what <code>JWT</code> asks whether the user still exists and what its token_version is (that's <code>service.UserService</code>)</span></li>
       <li><a href="#JWT"><code>JWT(secret string, users UserChecker) echo.MiddlewareFunc</code></a>
-        <span class="desc">middleware that checks the token and the user; on success stores the user id in the context, otherwise 401</span></li>
+        <span class="desc">middleware that checks the token, the user and the version; on success stores the user id in the context, otherwise 401</span></li>
       <li><a href="#UserID"><code>UserID(c *echo.Context) uuid.UUID</code></a>
         <span class="desc">reads the user id stored by <code>JWT</code>, in handlers of routes behind <code>JWT</code></span></li>
       <li><a href="#examples">Usage examples</a>
@@ -159,24 +161,44 @@ const TokenCookie = "token"</code></pre>
     <tr><td><code>cookie</code></td><td>the <code>token</code> cookie sent by the browser</td></tr>
   </table></div>
 
-  <h2 id="UserChecker"><code>type UserChecker interface</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>What <code>JWT</code> needs to check that the token's user still exists. At runtime it's <code>service.UserService</code>, which calls <code>UserRepository.IsActive</code>
-    (<code>SELECT EXISTS … WHERE id = $1 AND is_delete = FALSE</code>). An interface keeps the middleware from importing service, and lets tests pass a fake.</p>
-<pre><code class="go"><span class="c">// UserChecker tells JWT whether the token's user still exists (service.UserService).</span>
-type UserChecker interface {
-	IsActive(ctx context.Context, id uuid.UUID) (bool, error)
+  <h2 id="TokenClaims"><code>type TokenClaims struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>What a login token (password or Google) holds: the standard JWT claims (<code>sub</code> = user id, <code>iat</code>, <code>exp</code>) plus <code>ver</code>,
+    the user's <code>users.token_version</code> when it was signed. <code>service.AuthService</code> signs it and <code>JWT</code> reads it.</p>
+<pre><code class="go"><span class="c">// TokenClaims is what a login token holds: the user id as the subject, and Version, the</span>
+<span class="c">// user's token_version when the token was signed. service.AuthService signs them.</span>
+type TokenClaims struct {
+	jwt.RegisteredClaims
+	<span class="c">// Version is 0 in tokens signed before the claim existed, the same as an unraised</span>
+	<span class="c">// token_version, so those stay valid.</span>
+	Version int `json:"ver,omitempty"`
 }</code></pre>
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>
-    <tr><td><code>IsActive</code></td><td>returns <code>true</code> if the user exists and isn't deleted · returns an error if the DB fails</td></tr>
+    <tr><td><code>jwt.RegisteredClaims</code></td><td>the standard claims, embedded so <code>claims.Subject</code> reads directly</td></tr>
+    <tr><td><code>Version</code></td><td>claim <code>ver</code> · with <code>omitempty</code> a version-0 token has no such claim, the same as a token signed before it existed</td></tr>
+  </table></div>
+  <div class="note"><code>token_version</code> came later (migration 000012). An older token has no <code>ver</code> and reads as 0, the column's default, so tokens already issued stay valid until they expire.</div>
+
+  <h2 id="UserChecker"><code>type UserChecker interface</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>What <code>JWT</code> needs to check that the token's user still exists and what its token_version is. At runtime it's <code>service.UserService</code>, which calls <code>UserRepository.TokenVersion</code>
+    (<code>SELECT token_version … WHERE id = $1 AND is_delete = FALSE</code>). An interface keeps the middleware from importing service, and lets tests pass a fake.</p>
+<pre><code class="go"><span class="c">// UserChecker tells JWT whether the token's user still exists and its current token_version</span>
+<span class="c">// (service.UserService).</span>
+type UserChecker interface {
+	TokenVersion(ctx context.Context, id uuid.UUID) (version int, active bool, err error)
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>TokenVersion</code></td><td>returns <code>version</code> (the current token_version) and <code>active</code> = <code>true</code> if the user exists and isn't deleted · returns an error if the DB fails</td></tr>
   </table></div>
 
   <h2 id="JWT"><code>JWT(secret string, users UserChecker) echo.MiddlewareFunc</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Builds a middleware that verifies the token (header or cookie) and asks the DB whether the user still exists.
+  <p>Builds a middleware that verifies the token (header or cookie) and asks the DB whether the user still exists and the token is of the current version.
     On success it stores the user id in the context and moves on to the handler; otherwise it answers <code>401</code> right away.</p>
 <div class="code">
 <div><span class="c">// JWT verifies the token (Bearer header or cookie), checks that its user hasn't been</span></div>
-<div><span class="c">// deleted, and stores the user id in the context.</span></div>
+<div><span class="c">// deleted and that the token's version is the user's current one, and stores the user id</span></div>
+<div><span class="c">// in the context.</span></div>
 <div>func JWT(secret string, users UserChecker) echo.MiddlewareFunc {</div>
 <div>	key := []byte(secret)</div>
 <div>	return func(next echo.HandlerFunc) echo.HandlerFunc {</div>
@@ -186,7 +208,7 @@ type UserChecker interface {
 <div class="s1">				return echo.NewHTTPError(http.StatusUnauthorized, "missing or malformed token")</div>
 <div class="s1">			}</div>
 <div></div>
-<div class="s2">			var claims jwt.RegisteredClaims</div>
+<div class="s2">			var claims TokenClaims</div>
 <div class="s2">			_, err := jwt.ParseWithClaims(tokenStr, &amp;claims,</div>
 <div class="s2">				func(*jwt.Token) (any, error) { return key, nil },</div>
 <div class="s2">				<span class="c">// only accept HS256, so a token can't pick another alg (e.g. "none")</span></div>
@@ -201,13 +223,17 @@ type UserChecker interface {
 <div class="s3">			if err != nil {</div>
 <div class="s3">				return echo.NewHTTPError(http.StatusUnauthorized, "invalid token subject")</div>
 <div class="s3">			}</div>
-<div class="s3">			<span class="c">// a signed token outlives its user (24h), so ask the DB on every request</span></div>
-<div class="s3">			active, err := users.IsActive(c.Request().Context(), id)</div>
+<div class="s3">			<span class="c">// a signed token outlives its user and a password change (24h), so ask the DB on</span></div>
+<div class="s3">			<span class="c">// every request</span></div>
+<div class="s3">			version, active, err := users.TokenVersion(c.Request().Context(), id)</div>
 <div class="s3">			if err != nil {</div>
 <div class="s3">				return err <span class="c">// 500</span></div>
 <div class="s3">			}</div>
 <div class="s3">			if !active {</div>
 <div class="s3">				return echo.NewHTTPError(http.StatusUnauthorized, "user no longer exists")</div>
+<div class="s3">			}</div>
+<div class="s3">			if claims.Version != version {</div>
+<div class="s3">				return echo.NewHTTPError(http.StatusUnauthorized, "token revoked, log in again")</div>
 <div class="s3">			}</div>
 <div class="s4">			c.Set(userIDKey, id)</div>
 <div class="s4">			return next(c)</div>
@@ -221,10 +247,11 @@ type UserChecker interface {
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Find the token with <code>tokenFrom</code>; none → <span class="err">401</span> <code>missing or malformed token</code></span></li>
     <li class="s2"><span class="badge">2</span><span>Check the signature with the secret, accept HS256 only, and require an unexpired <code>exp</code> → otherwise <span class="err">401</span> <code>invalid or expired token</code></span></li>
-    <li class="s3"><span class="badge">3</span><span>Parse <code>sub</code> as a UUID → fails <span class="err">401</span> <code>invalid token subject</code> · then ask <code>users.IsActive</code> → DB error <span class="err">500</span> · deleted user <span class="err">401</span> <code>user no longer exists</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Parse <code>sub</code> as a UUID → fails <span class="err">401</span> <code>invalid token subject</code> · then ask <code>users.TokenVersion</code> → DB error <span class="err">500</span> · deleted user <span class="err">401</span> <code>user no longer exists</code> · the token's <code>ver</code> isn't the DB's (a password change, or Google taking the account back, after the token was issued) <span class="err">401</span> <code>token revoked, log in again</code></span></li>
     <li class="s4"><span class="badge">4</span><span><code>c.Set(userIDKey, id)</code>, then call <code>next(c)</code></span></li>
   </ol>
-  <div class="note">A signed token stays valid for 24 hours even after its user deletes the account, so step 3 asks the DB on every request (one primary-key query); a deleted user's token stops working at once.</div>
+  <div class="note">A signed token stays valid for 24 hours even after its user deletes the account or changes the password, so step 3 asks the DB on every request (one primary-key query) and such tokens stop working at once.
+    Revoking raises <code>token_version</code> by 1 (not an "issued before time X" rule), so it doesn't depend on the DB's and the API's clocks agreeing.</div>
 
   <h3>Variables inside</h3>
   <div class="table-wrap"><table>
@@ -235,9 +262,9 @@ type UserChecker interface {
     <tr><td><code>next</code></td><td>the next handler in the chain; called only when every step passes</td></tr>
     <tr><td><code>c</code></td><td>the current request's context</td></tr>
     <tr><td><code>tokenStr</code>, <code>ok</code></td><td>the token from <code>tokenFrom</code> and whether one was found</td></tr>
-    <tr><td><code>claims</code></td><td>the token's data (<code>sub</code>, <code>exp</code>, …) that <code>ParseWithClaims</code> fills in</td></tr>
+    <tr><td><code>claims</code></td><td>the token's <code>TokenClaims</code> (<code>sub</code>, <code>exp</code>, <code>ver</code>, …) that <code>ParseWithClaims</code> fills in</td></tr>
     <tr><td><code>id</code></td><td>the user id (UUID) from <code>claims.Subject</code></td></tr>
-    <tr><td><code>active</code></td><td>the result of <code>users.IsActive</code>: <code>false</code> if the user is gone or deleted</td></tr>
+    <tr><td><code>version</code>, <code>active</code></td><td>the result of <code>users.TokenVersion</code>: the current token_version, and <code>false</code> if the user is gone or deleted</td></tr>
   </table></div>
 
   <h3>Options passed to <code>jwt.ParseWithClaims</code></h3>
@@ -265,10 +292,9 @@ func UserID(c *echo.Context) uuid.UUID {
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>Build once and attach to every route group (<code>router/router.go</code>)</h3>
 <pre><code class="go">	<span class="c">// routes below require a valid token of a user that still exists; the user id comes from it</span>
-	requireAuth := appmw.JWT(jwtSecret, users)
-	me := e.Group("/users/me", requireAuth)</code></pre>
+	requireAuth := appmw.JWT(jwtSecret, users)</code></pre>
   <h3>Pass <code>UserService</code> as the <code>UserChecker</code> (<code>cmd/api/main.go</code>)</h3>
-<pre><code class="go">	e := router.NewServer(h, authH, nbH, catH, txH, svc, cfg.JWTSecret, cfg.CORSOrigins)</code></pre>
+<pre><code class="go">	e := router.NewServer(h, authH, nbH, catH, txH, svc, cfg.JWTSecret, cfg.CORSOrigins, cfg.OriginSecret, googleH)</code></pre>
   <h3>Read the user id in a handler (<code>handler/notebook.go</code>)</h3>
 <pre><code class="go">func (h *NotebookHandler) List(c *echo.Context) error {
 	notebooks, err := h.svc.List(c.Request().Context(), middleware.UserID(c))
@@ -289,7 +315,7 @@ fetch("http://localhost:1323/notebooks", { credentials: "include" })</code></pre
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['userIDKey','TokenCookie','tokenFrom','UserChecker','JWT','UserID']);
+  const DOCUMENTED = new Set(['userIDKey','TokenCookie','tokenFrom','TokenClaims','UserChecker','JWT','UserID']);
   // package names used in the snippets
   const PKGS = new Set(['context','http','strings','jwt','uuid','echo','middleware','appmw','router']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)

@@ -100,7 +100,7 @@
     <tr><th>Method / path</th><th>Handler</th><th>สำเร็จ</th><th>ไม่สำเร็จ</th></tr>
     <tr><td><code>GET /auth/google/login</code></td><td><a href="#Login"><code>Login</code></a></td><td>302 ไป Google</td><td>429 (rate limit)</td></tr>
     <tr><td><code>GET /auth/google/link</code> (ต้อง login)</td><td><a href="#Link"><code>Link</code></a></td><td>302 ไป Google</td><td>401</td></tr>
-    <tr><td><code>GET /auth/google/callback</code></td><td><a href="#Callback"><code>Callback</code></a></td><td>302 <code>/management</code> หรือ <code>/account?google=linked</code></td><td>302 <code>/login?error=…</code> หรือ <code>/account?error=…</code></td></tr>
+    <tr><td><code>GET /auth/google/callback</code></td><td><a href="#Callback"><code>Callback</code></a></td><td>302 <code>/management</code>, <code>/account?google=reclaimed</code> หรือ <code>/account?google=linked</code></td><td>302 <code>/login?error=…</code> หรือ <code>/account?error=…</code></td></tr>
   </table></div>
 
   <nav class="toc" id="top">
@@ -112,7 +112,7 @@
         <span class="desc">ทำอะไรกับบัญชี Google ที่ตรวจแล้ว: login หรือ link</span></li>
       <li><a href="#GoogleStateCookie"><code>const GoogleStateCookie = "oauth_google"</code></a>
         <span class="desc">ชื่อ cookie อายุสั้น และค่าคงที่ของมัน</span></li>
-      <li><a href="#googleLoginDone"><code>const googleLoginDone, googleLinkDone, googleLoginFail, googleLinkFail</code></a>
+      <li><a href="#googleLoginDone"><code>const googleLoginDone, googleReclaimDone, googleLinkDone, googleLoginFail, googleLinkFail</code></a>
         <span class="desc">หน้า frontend ที่ส่ง browser ไปหลัง callback</span></li>
       <li><a href="#googleState"><code>type googleState struct</code></a>
         <span class="desc">สิ่งที่อยู่ใน cookie: JWT ที่เซ็นแล้ว แก้ไม่ได้</span></li>
@@ -158,13 +158,13 @@ type GoogleProvider interface {
   <p>สิ่งที่ทำกับบัญชี Google ที่ตรวจแล้ว ตัวจริงคือ <code>service.GoogleAuthService</code> (หา user ด้วย <code>sub</code>, สมัครให้, ผูกบัญชี)</p>
   <pre><code class="go"><span class="c">// GoogleAccounts is what to do with a verified Google account (service.GoogleAuthService).</span>
 type GoogleAccounts interface {
-	Login(ctx context.Context, g service.GoogleClaims) (string, model.User, error)
+	Login(ctx context.Context, g service.GoogleClaims) (service.GoogleLogin, error)
 	Link(ctx context.Context, userID uuid.UUID, g service.GoogleClaims) error
 	DeviceToken(email string) string
 }</code></pre>
   <div class="table-wrap"><table>
     <tr><th>Method</th><th>ทำอะไร</th></tr>
-    <tr><td><code>Login</code></td><td>คืน JWT ของ user ที่ผูกกับบัญชี Google นี้ (ถ้ายังไม่มีก็สมัครให้) อีเมลชนบัญชีที่มีอยู่ → <code>service.ErrGoogleEmailTaken</code></td></tr>
+    <tr><td><code>Login</code></td><td>คืน JWT ของ user ที่ผูกกับบัญชี Google นี้ (ถ้ายังไม่มีก็สมัครให้) อีเมลชนบัญชีที่ยังไม่ผูก Google: ถ้า Google เป็นเจ้าของอีเมล (Gmail หรือ Workspace) ยึดบัญชีนั้นคืนให้ (<code>Reclaimed</code> = true) ไม่งั้น → <code>service.ErrGoogleEmailTaken</code> · คืน <code>service.GoogleLogin</code> (token, user, <code>Reclaimed</code>)</td></tr>
     <tr><td><code>Link</code></td><td>ผูกบัญชี Google กับ <code>userID</code> ผูกกับคนอื่นอยู่แล้ว → <code>service.ErrGoogleAlreadyLinked</code></td></tr>
     <tr><td><code>DeviceToken</code></td><td>ค่าของ cookie <code>device</code> ของอีเมลนั้น เหมือน login ด้วยรหัสผ่าน</td></tr>
   </table></div>
@@ -188,16 +188,20 @@ const (
     <tr><td><code>googleModeLogin</code> / <code>googleModeLink</code></td><td>บอก callback ว่าเริ่มมาจาก <code>Login</code> หรือ <code>Link</code></td></tr>
   </table></div>
 
-  <h2 id="googleLoginDone"><a id="googleLinkDone"></a><a id="googleLoginFail"></a><a id="googleLinkFail"></a><code>const googleLoginDone, googleLinkDone, googleLoginFail, googleLinkFail</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h2 id="googleLoginDone"><a id="googleReclaimDone"></a><a id="googleLinkDone"></a><a id="googleLoginFail"></a><a id="googleLinkFail"></a><code>const googleLoginDone, googleReclaimDone, googleLinkDone, googleLoginFail, googleLinkFail</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>path ของหน้า frontend ที่ callback redirect ไป เป็น path เปล่า (ไม่มี host) browser จึงไปที่ origin เดียวกับ callback คือ frontend ที่ proxy <code>/api</code> มา
     ค่า <code>?error=</code> ที่ต่อท้ายคือ <code>google</code>, <code>google_cancelled</code>, <code>google_email_taken</code>, <code>google_email_unverified</code> หรือ <code>google_already_linked</code>
-    หน้า frontend แปลงเป็นข้อความใน <code>features/auth/googleErrors.ts</code></p>
+    หน้า frontend แปลงเป็นข้อความใน <code>features/auth/googleErrors.ts</code>
+    <code>googleReclaimDone</code> พาไปหน้า Account แทน <code>/management</code> เพราะบัญชีที่ถูกยึดคืนไม่มีรหัสผ่านแล้ว หน้า Account บอกเหตุผลและมีฟอร์มตั้งรหัสใหม่</p>
   <pre><code class="go"><span class="c">// where the browser goes after the callback (paths of the frontend, on the same origin)</span>
 const (
 	googleLoginDone = "/management"
-	googleLinkDone  = "/account?google=linked"
-	googleLoginFail = "/login?error="
-	googleLinkFail  = "/account?error="
+	<span class="c">// a user taken back from whoever had the email lost its password: Account shows why and</span>
+	<span class="c">// the form to set one</span>
+	googleReclaimDone = "/account?google=reclaimed"
+	googleLinkDone    = "/account?google=linked"
+	googleLoginFail   = "/login?error="
+	googleLinkFail    = "/account?error="
 )</code></pre>
 
   <h2 id="googleState"><code>type googleState struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
@@ -385,7 +389,7 @@ func (h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool) {
 <div class="s3">	if st.Mode == googleModeLink {</div>
 <div class="s3">		return h.finishLink(c, st.UID, claims)</div>
 <div class="s3">	}</div>
-<div class="s4">	token, u, err := h.accounts.Login(ctx, claims)</div>
+<div class="s4">	login, err := h.accounts.Login(ctx, claims)</div>
 <div class="s4">	switch {</div>
 <div class="s4">	case errors.Is(err, service.ErrGoogleEmailTaken):</div>
 <div class="s4">		return c.Redirect(http.StatusFound, fail+"google_email_taken")</div>
@@ -395,8 +399,11 @@ func (h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool) {
 <div class="s4">		slog.Error("google login failed", "error", err)</div>
 <div class="s4">		return c.Redirect(http.StatusFound, fail+"google")</div>
 <div class="s4">	}</div>
-<div class="s4">	c.SetCookie(h.auth.tokenCookie(token, int(service.TokenTTL.Seconds())))</div>
-<div class="s4">	c.SetCookie(h.auth.deviceCookie(h.accounts.DeviceToken(u.Email)))</div>
+<div class="s4">	c.SetCookie(h.auth.tokenCookie(login.Token, int(service.TokenTTL.Seconds())))</div>
+<div class="s4">	c.SetCookie(h.auth.deviceCookie(h.accounts.DeviceToken(login.User.Email)))</div>
+<div class="s4">	if login.Reclaimed {</div>
+<div class="s4">		return c.Redirect(http.StatusFound, googleReclaimDone)</div>
+<div class="s4">	}</div>
 <div class="s4">	return c.Redirect(http.StatusFound, googleLoginDone)</div>
 <div>}</div>
 </div>
@@ -405,7 +412,7 @@ func (h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool) {
     <li class="s1"><span class="badge">1</span><span>อ่าน cookie ด้วย <code>readState</code> แล้วลบ cookie ทันที (ใช้ครั้งเดียว) ไม่มีหรือไม่ผ่าน → <span class="err">302</span> <code>/login?error=google</code> ถ้าเป็น link หน้าที่กลับเมื่อพลาดคือ <code>/account</code></span></li>
     <li class="s2"><span class="badge">2</span><span><code>state</code> ใน query ไม่ตรงกับ cookie (เทียบแบบ constant time) → <span class="err">302</span> <code>?error=google</code> มี <code>error</code> จาก Google → <span class="err">302</span> <code>?error=google_cancelled</code></span></li>
     <li class="s3"><span class="badge">3</span><span>แลก code และตรวจ ID token ด้วย <code>Exchange</code> → พลาด <span class="err">302</span> <code>?error=google</code> (log เป็น warn) ถ้าเป็น link ไปต่อที่ <code>finishLink</code></span></li>
-    <li class="s4"><span class="badge">4</span><span>เรียก <code>accounts.Login</code> → อีเมลชนบัญชีที่มีอยู่ <span class="err">302</span> <code>?error=google_email_taken</code>, อีเมลยังไม่ยืนยัน <span class="err">302</span> <code>?error=google_email_unverified</code>; สำเร็จ: ตั้ง cookie <code>token</code> กับ <code>device</code> แล้ว <code>302</code> <code>/management</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>เรียก <code>accounts.Login</code> → อีเมลชนบัญชีที่มีอยู่ <span class="err">302</span> <code>?error=google_email_taken</code>, อีเมลยังไม่ยืนยัน <span class="err">302</span> <code>?error=google_email_unverified</code>; สำเร็จ: ตั้ง cookie <code>token</code> กับ <code>device</code> แล้ว <code>302</code> <code>/management</code> หรือ <code>/account?google=reclaimed</code> ถ้าเพิ่งยึดบัญชีคืน</span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
@@ -413,10 +420,11 @@ func (h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool) {
     <tr><td><code>fail</code></td><td>หน้าที่กลับเมื่อพลาด: <code>googleLoginFail</code> หรือ <code>googleLinkFail</code> ตาม <code>Mode</code></td></tr>
     <tr><td><code>q</code></td><td>query ที่ Google ส่งมา: <code>code</code>, <code>state</code>, <code>error</code></td></tr>
     <tr><td><code>claims</code></td><td>ตัวตนจาก ID token ที่ตรวจแล้ว: <code>Sub</code>, <code>Email</code>, <code>EmailVerified</code>, <code>Name</code></td></tr>
-    <tr><td><code>token</code>, <code>u</code></td><td>JWT login และ user ที่ได้</td></tr>
+    <tr><td><code>login</code></td><td>ผลจาก <code>accounts.Login</code>: <code>Token</code> (JWT login), <code>User</code> และ <code>Reclaimed</code></td></tr>
   </table></div>
-  <div class="note">ระบบไม่ผูกบัญชีให้เองเมื่ออีเมลจาก Google ตรงกับบัญชีที่มีรหัสผ่านอยู่แล้ว เพราะตอนสมัครแอปไม่ได้ยืนยันอีเมล
-    ถ้าผูกเอง คนร้ายจะสมัครด้วยอีเมลของเหยื่อรอไว้ได้ (pre-account takeover) เจ้าของบัญชีจึงต้อง login ด้วยรหัสผ่านก่อน แล้วค่อยกด Connect Google ในหน้า Account</div>
+  <div class="note">แอปไม่ได้ยืนยันอีเมลตอนสมัคร บัญชีที่มีอีเมลตรงกับ Google จึงอาจเป็นของคนที่เอาอีเมลคนอื่นไปสมัครรอไว้ (pre-account takeover) ระบบจึงไม่ผูกเข้าบัญชีนั้นเฉย ๆ
+    ถ้า Google เป็นเจ้าของอีเมล (Gmail หรือ Workspace) ระบบ<b>ยึดบัญชีคืน</b>ให้คนที่ login Google: ผูก Google, ลบรหัสผ่านเดิม และเพิ่ม token_version ใน UPDATE เดียว คนที่สมัครไว้ก่อนเข้าไม่ได้อีกทั้งด้วยรหัสผ่านและ token เดิม
+    อีเมลแบบอื่น Google ตรวจแค่ตอนเพิ่มเข้าบัญชี จึงยังปฏิเสธ (<code>google_email_taken</code>) เจ้าของต้อง login ด้วยรหัสผ่านแล้วกด Connect Google ในหน้า Account</div>
 
   <h2 id="finishLink"><code>(h *GoogleAuthHandler) finishLink(c *echo.Context, uid string, claims service.GoogleClaims) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>ช่วงท้ายของ <code>Callback</code> ตอนเป็นการ link: ผูกบัญชี Google เข้ากับ user ที่อยู่ใน cookie ไม่ตั้ง cookie <code>token</code> เพราะ user login อยู่แล้ว</p>
@@ -475,9 +483,9 @@ curl -i localhost:1323/auth/google/link</code></pre>
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['GoogleProvider','GoogleAccounts','GoogleStateCookie','googleStateTTL','googleStateAudience','googleModeLogin','googleModeLink','googleLoginDone','googleLinkDone','googleLoginFail','googleLinkFail','googleState','GoogleAuthHandler','NewGoogleAuthHandler','start','stateCookie','readState','Callback','finishLink']);
+  const DOCUMENTED = new Set(['GoogleProvider','GoogleAccounts','GoogleStateCookie','googleStateTTL','googleStateAudience','googleModeLogin','googleModeLink','googleLoginDone','googleReclaimDone','googleLinkDone','googleLoginFail','googleLinkFail','googleState','GoogleAuthHandler','NewGoogleAuthHandler','start','stateCookie','readState','Callback','finishLink']);
   // package names used in the snippets
-  const PKGS = new Set(['context','rand','subtle','errors','slog','http','time','jwt','uuid','echo','middleware','model','service','handler','router']);
+  const PKGS = new Set(['context','rand','subtle','errors','slog','http','time','jwt','uuid','echo','middleware','service','handler','router']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)
   const LINK_TITLE = 'ไปที่ ';
   // -----------------------------
