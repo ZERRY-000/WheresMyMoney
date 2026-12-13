@@ -8,6 +8,12 @@ type User struct {
 	Email    string    `json:"email"`
 	IsDelete bool      `json:"is_delete"`
 
+	// HasPassword is false for a user who signed up with Google and never set a password,
+	// so the frontend hides the change-password form.
+	HasPassword bool `json:"has_password"`
+	// GoogleLinked is true when a Google account can log in to this user.
+	GoogleLinked bool `json:"google_linked"`
+
 	// PasswordHash is a bcrypt hash; never serialized. Not loaded by the
 	// regular read queries, only by those that need it (e.g. login).
 	PasswordHash string `json:"-"`
