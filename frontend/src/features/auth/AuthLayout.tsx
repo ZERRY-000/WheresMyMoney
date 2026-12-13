@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 
 import { Navbar } from '@/components/Navbar'
 
@@ -32,8 +33,15 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         </section>
 
         {/* right-landing-page */}
-        <section id="auth" className="flex items-start justify-center bg-paper px-4 pb-16 pt-8 md:items-center md:pt-16">
+        <section
+          id="auth"
+          className="flex flex-col items-center justify-start bg-paper px-4 pb-16 pt-8 md:justify-center md:pt-16"
+        >
           {children}
+          {/* Google's consent screen checks that the home page links to the privacy policy */}
+          <Link to="/privacy" className="mt-6 select-none text-xs text-neutral-500 underline underline-offset-4 hover:text-black">
+            Privacy policy
+          </Link>
         </section>
       </main>
     </div>
