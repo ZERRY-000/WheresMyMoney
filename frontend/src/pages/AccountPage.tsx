@@ -27,8 +27,8 @@ export function AccountPage() {
           <>
             {/* keyed by id so another user's data never fills this form */}
             <ProfileForm key={me.data.id} user={me.data} />
-            {/* a user who signed up with Google has no current password to type */}
-            {me.data.has_password && <PasswordForm />}
+            {/* a user who signed up with Google has no password yet: the form sets one */}
+            <PasswordForm hasPassword={me.data.has_password} />
             {GOOGLE_LOGIN_ENABLED && <GoogleSection user={me.data} />}
             <DeleteAccountSection user={me.data} />
           </>

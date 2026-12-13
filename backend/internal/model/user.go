@@ -14,6 +14,10 @@ type User struct {
 	// GoogleLinked is true when a Google account can log in to this user.
 	GoogleLinked bool `json:"google_linked"`
 
+	// TokenVersion goes into every login token (claim "ver"); the JWT middleware refuses
+	// tokens with an older one, so raising it logs the user out everywhere. Never serialized.
+	TokenVersion int `json:"-"`
+
 	// PasswordHash is a bcrypt hash; never serialized. Not loaded by the
 	// regular read queries, only by those that need it (e.g. login).
 	PasswordHash string `json:"-"`

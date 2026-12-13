@@ -34,17 +34,30 @@ func makeTokenWithSubject(t *testing.T, secret, subject string) string {
 	})
 }
 
-// fakeUsers stands in for UserService: active and err are what IsActive returns.
+// fakeUsers stands in for UserService: what TokenVersion returns.
 type fakeUsers struct {
-	active bool
-	err    error
+	version int
+	active  bool
+	err     error
 }
 
-func (f fakeUsers) IsActive(context.Context, uuid.UUID) (bool, error) {
-	return f.active, f.err
+func (f fakeUsers) TokenVersion(context.Context, uuid.UUID) (int, bool, error) {
+	return f.version, f.active, f.err
 }
 
-func signToken(t *testing.T, secret string, claims jwt.RegisteredClaims) string {
+// makeTokenWithVersion signs a valid, unexpired token for testUserID with claim "ver".
+func makeTokenWithVersion(t *testing.T, secret string, version int) string {
+	t.Helper()
+	return signToken(t, secret, TokenClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   testUserID.String(),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		},
+		Version: version,
+	})
+}
+
+func signToken(t *testing.T, secret string, claims jwt.Claims) string {
 	t.Helper()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signedToken, err := token.SignedString([]byte(secret))
@@ -82,6 +95,13 @@ func TestJWT(t *testing.T) {
 		// the token is still signed and unexpired, but its user was deleted
 		{"deleted user", "Bearer " + validToken, "", fakeUsers{}, false},
 		{"db error", "Bearer " + validToken, "", fakeUsers{err: errors.New("db down")}, false},
+		// a token without "ver" (signed before the claim) is version 0
+		{"no ver, user at 0", "Bearer " + validToken, "", fakeUsers{active: true, version: 0}, true},
+		{"no ver, user raised", "Bearer " + validToken, "", fakeUsers{active: true, version: 1}, false},
+		{"current version", "Bearer " + makeTokenWithVersion(t, secret, 3), "", fakeUsers{active: true, version: 3}, true},
+		// issued before a password change or a reclaim raised the version
+		{"older version", "Bearer " + makeTokenWithVersion(t, secret, 2), "", fakeUsers{active: true, version: 3}, false},
+		{"older version in the cookie", "", makeTokenWithVersion(t, secret, 2), fakeUsers{active: true, version: 3}, false},
 	}
 
 	for _, testCase := range testCases {

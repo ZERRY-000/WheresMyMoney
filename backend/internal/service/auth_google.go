@@ -16,8 +16,8 @@ var (
 	// can't sign up (the email would go on the new user).
 	ErrGoogleEmailNotVerified = errors.New("google email is not verified")
 	// ErrGoogleEmailTaken: no user is linked to this Google account, but a user already has
-	// its email. Login doesn't link them by itself (the app doesn't verify emails at register,
-	// so the existing user may not own the email); the owner logs in and links from Account.
+	// its email, and Google doesn't vouch for who owns that email (see googleOwnsEmail), so
+	// Login can't take the account back. The owner logs in and links from Account.
 	ErrGoogleEmailTaken = errors.New("email already has an account: log in with the password, then connect Google in Account")
 	// ErrGoogleAlreadyLinked: the Google account is already linked to another user.
 	ErrGoogleAlreadyLinked = errors.New("this google account is already linked to another user")
@@ -29,6 +29,19 @@ type GoogleClaims struct {
 	Email         string
 	EmailVerified bool
 	Name          string
+	HostedDomain  string // claim "hd": the Google Workspace domain of the email; "" for others
+}
+
+// googleOwnsEmail reports whether Google vouches that whoever signed in owns the email:
+// Google decides who gets a @gmail.com address and a Workspace domain's addresses (hd set).
+// Other emails on a Google account were checked once, when added, so they may have changed
+// hands since. Google's guidance: rely on the email only in these two cases.
+func googleOwnsEmail(g GoogleClaims) bool {
+	if !g.EmailVerified {
+		return false
+	}
+	email := strings.ToLower(strings.TrimSpace(g.Email))
+	return strings.HasSuffix(email, "@gmail.com") || g.HostedDomain != ""
 }
 
 // GoogleUserStore is the part of repository.UserRepository Google login uses (an interface
@@ -38,6 +51,16 @@ type GoogleUserStore interface {
 	GetByEmail(ctx context.Context, email string) (model.User, error)
 	CreateGoogle(ctx context.Context, username, email, sub string) (model.User, error)
 	SetGoogleSub(ctx context.Context, id uuid.UUID, sub string) error
+	ReclaimForGoogle(ctx context.Context, id uuid.UUID, sub string) (model.User, error)
+}
+
+// GoogleLogin is the result of a Google login.
+type GoogleLogin struct {
+	Token string
+	User  model.User
+	// Reclaimed is true when the login took back a user that had the email but wasn't linked
+	// to this Google account: its password is gone and its other sessions are logged out.
+	Reclaimed bool
 }
 
 type GoogleAuthService struct {
@@ -49,47 +72,61 @@ func NewGoogleAuthService(users GoogleUserStore, auth *AuthService) *GoogleAuthS
 	return &GoogleAuthService{users: users, auth: auth}
 }
 
-// Login returns a login JWT for the user linked to the Google account, signing one up first
-// if there is none, and the user (the handler sets the device cookie for its email).
-func (s *GoogleAuthService) Login(ctx context.Context, g GoogleClaims) (string, model.User, error) {
+// Login returns a login JWT for the user linked to the Google account. With none linked, it
+// signs one up, or takes back the user that has the email when Google vouches for it (see
+// signUp).
+func (s *GoogleAuthService) Login(ctx context.Context, g GoogleClaims) (GoogleLogin, error) {
+	reclaimed := false
 	u, err := s.users.GetByGoogleSub(ctx, g.Sub)
 	if errors.Is(err, repository.ErrUserNotFound) {
-		u, err = s.signUp(ctx, g)
+		u, reclaimed, err = s.signUp(ctx, g)
 	}
 	if err != nil {
-		return "", model.User{}, err
+		return GoogleLogin{}, err
 	}
-	token, err := s.auth.issueToken(u.ID)
+	token, err := s.auth.issueToken(u)
 	if err != nil {
-		return "", model.User{}, err
+		return GoogleLogin{}, err
 	}
-	return token, u, nil
+	return GoogleLogin{Token: token, User: u, Reclaimed: reclaimed}, nil
 }
 
-// signUp creates a user for a Google account no user is linked to.
-func (s *GoogleAuthService) signUp(ctx context.Context, g GoogleClaims) (model.User, error) {
+// signUp handles a Google account no user is linked to. A new email gets a new user. An email
+// a user already has is taken back for whoever signed in, if Google vouches that they own it
+// (googleOwnsEmail): the app doesn't verify emails at register, so that user may have been
+// made by someone else to squat the email. Otherwise it is ErrGoogleEmailTaken.
+func (s *GoogleAuthService) signUp(ctx context.Context, g GoogleClaims) (u model.User, reclaimed bool, err error) {
 	if !g.EmailVerified {
-		return model.User{}, ErrGoogleEmailNotVerified
+		return model.User{}, false, ErrGoogleEmailNotVerified
 	}
 	email := strings.ToLower(strings.TrimSpace(g.Email)) // same as register
 	// checked first for the clear error; the unique index still decides if two race
-	_, err := s.users.GetByEmail(ctx, email)
-	if err == nil {
-		return model.User{}, ErrGoogleEmailTaken
-	}
-	if !errors.Is(err, repository.ErrUserNotFound) {
-		return model.User{}, err
+	existing, err := s.users.GetByEmail(ctx, email)
+	switch {
+	case err == nil && googleOwnsEmail(g):
+		u, err = s.users.ReclaimForGoogle(ctx, existing.ID, g.Sub)
+		if errors.Is(err, repository.ErrGoogleSubTaken) {
+			// linked to a user in another request meanwhile (a double click): use that one
+			u, err = s.users.GetByGoogleSub(ctx, g.Sub)
+			return u, false, err
+		}
+		return u, err == nil, err
+	case err == nil:
+		return model.User{}, false, ErrGoogleEmailTaken
+	case !errors.Is(err, repository.ErrUserNotFound):
+		return model.User{}, false, err
 	}
 
-	u, err := s.users.CreateGoogle(ctx, googleUsername(g.Name, email), email, g.Sub)
+	u, err = s.users.CreateGoogle(ctx, googleUsername(g.Name, email), email, g.Sub)
 	switch {
 	case errors.Is(err, repository.ErrEmailTaken):
-		return model.User{}, ErrGoogleEmailTaken
+		// someone registered the email meanwhile; the next sign-in can take it back
+		return model.User{}, false, ErrGoogleEmailTaken
 	case errors.Is(err, repository.ErrGoogleSubTaken):
 		// the same account signed up in another request meanwhile (a double click): use it
-		return s.users.GetByGoogleSub(ctx, g.Sub)
+		u, err = s.users.GetByGoogleSub(ctx, g.Sub)
 	}
-	return u, err
+	return u, false, err
 }
 
 // googleUsername is the Google profile name, or the part of the email before @ if it has none.

@@ -14,7 +14,6 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"wheresmymoney/internal/middleware"
-	"wheresmymoney/internal/model"
 	"wheresmymoney/internal/service"
 )
 
@@ -26,7 +25,7 @@ type GoogleProvider interface {
 
 // GoogleAccounts is what to do with a verified Google account (service.GoogleAuthService).
 type GoogleAccounts interface {
-	Login(ctx context.Context, g service.GoogleClaims) (string, model.User, error)
+	Login(ctx context.Context, g service.GoogleClaims) (service.GoogleLogin, error)
 	Link(ctx context.Context, userID uuid.UUID, g service.GoogleClaims) error
 	DeviceToken(email string) string
 }
@@ -45,9 +44,12 @@ const (
 // where the browser goes after the callback (paths of the frontend, on the same origin)
 const (
 	googleLoginDone = "/management"
-	googleLinkDone  = "/account?google=linked"
-	googleLoginFail = "/login?error="
-	googleLinkFail  = "/account?error="
+	// a user taken back from whoever had the email lost its password: Account shows why and
+	// the form to set one
+	googleReclaimDone = "/account?google=reclaimed"
+	googleLinkDone    = "/account?google=linked"
+	googleLoginFail   = "/login?error="
+	googleLinkFail    = "/account?error="
 )
 
 // googleState is the GoogleStateCookie value: a JWT signed with the JWT secret, so the browser
@@ -171,7 +173,7 @@ func (h *GoogleAuthHandler) Callback(c *echo.Context) error {
 	if st.Mode == googleModeLink {
 		return h.finishLink(c, st.UID, claims)
 	}
-	token, u, err := h.accounts.Login(ctx, claims)
+	login, err := h.accounts.Login(ctx, claims)
 	switch {
 	case errors.Is(err, service.ErrGoogleEmailTaken):
 		return c.Redirect(http.StatusFound, fail+"google_email_taken")
@@ -181,8 +183,11 @@ func (h *GoogleAuthHandler) Callback(c *echo.Context) error {
 		slog.Error("google login failed", "error", err)
 		return c.Redirect(http.StatusFound, fail+"google")
 	}
-	c.SetCookie(h.auth.tokenCookie(token, int(service.TokenTTL.Seconds())))
-	c.SetCookie(h.auth.deviceCookie(h.accounts.DeviceToken(u.Email)))
+	c.SetCookie(h.auth.tokenCookie(login.Token, int(service.TokenTTL.Seconds())))
+	c.SetCookie(h.auth.deviceCookie(h.accounts.DeviceToken(login.User.Email)))
+	if login.Reclaimed {
+		return c.Redirect(http.StatusFound, googleReclaimDone)
+	}
 	return c.Redirect(http.StatusFound, googleLoginDone)
 }
 

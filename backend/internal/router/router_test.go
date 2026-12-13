@@ -238,7 +238,7 @@ func TestGoogleRoutes(t *testing.T) {
 // activeUsers says every user still exists, so a validly signed token passes the JWT check.
 type activeUsers struct{}
 
-func (activeUsers) IsActive(context.Context, uuid.UUID) (bool, error) { return true, nil }
+func (activeUsers) TokenVersion(context.Context, uuid.UUID) (int, bool, error) { return 0, true, nil }
 
 func TestBatchBodyLimit(t *testing.T) {
 	const secret = "test-secret"

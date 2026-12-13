@@ -139,3 +139,36 @@ func (h *AuthHandler) Logout(c *echo.Context) error {
 	c.SetCookie(h.tokenCookie("", -1))
 	return c.NoContent(http.StatusNoContent)
 }
+
+type changePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+}
+
+// ChangePassword (PUT /users/me/password) changes the password, or sets one for a user who has
+// none (signed up with Google). With a password, current_password must match, so a stolen
+// session alone can't lock the owner out. The change logs out every token issued before, so
+// this device gets a new one: the token cookie, and in the body for non-browser clients.
+func (h *AuthHandler) ChangePassword(c *echo.Context) error {
+	var req changePasswordRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	// same rule as register; bcrypt rejects inputs over 72 bytes
+	if len(req.NewPassword) < 8 || len(req.NewPassword) > 72 {
+		return echo.NewHTTPError(http.StatusBadRequest, "password must be 8-72 characters")
+	}
+
+	token, err := h.svc.ChangePassword(c.Request().Context(), middleware.UserID(c), req.CurrentPassword, req.NewPassword)
+	if errors.Is(err, service.ErrWrongPassword) {
+		return echo.NewHTTPError(http.StatusForbidden, "current password is wrong")
+	}
+	if errors.Is(err, repository.ErrUserNotFound) {
+		return echo.NewHTTPError(http.StatusNotFound, "user not found")
+	}
+	if err != nil {
+		return err
+	}
+	c.SetCookie(h.tokenCookie(token, int(service.TokenTTL.Seconds())))
+	return c.JSON(http.StatusOK, map[string]string{"token": token})
+}

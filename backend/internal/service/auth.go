@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
+	"wheresmymoney/internal/middleware"
 	"wheresmymoney/internal/model"
 	"wheresmymoney/internal/repository"
 )
@@ -115,17 +116,31 @@ func (s *AuthService) Login(ctx context.Context, email, password, deviceToken st
 		}
 	}
 
-	return s.issueToken(u.ID)
+	return s.issueToken(u)
 }
 
-// issueToken signs the login JWT for a user; password and Google login both end here, so
-// the middleware sees the same token either way.
-func (s *AuthService) issueToken(userID uuid.UUID) (string, error) {
+// ChangePassword changes (or, for a user without one, sets) the password and returns a new
+// token for the device that asked: the change logs out every token issued before, this
+// device's included.
+func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, current, next string) (string, error) {
+	u, err := s.users.ChangePassword(ctx, userID, current, next)
+	if err != nil {
+		return "", err
+	}
+	return s.issueToken(u)
+}
+
+// issueToken signs the login JWT for a user, with its current token_version; password and
+// Google login both end here, so the middleware sees the same token either way.
+func (s *AuthService) issueToken(u model.User) (string, error) {
 	now := time.Now()
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Subject:   userID.String(),
-		IssuedAt:  jwt.NewNumericDate(now),
-		ExpiresAt: jwt.NewNumericDate(now.Add(TokenTTL)),
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, middleware.TokenClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   u.ID.String(),
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(TokenTTL)),
+		},
+		Version: u.TokenVersion,
 	})
 	return token.SignedString(s.jwtSecret)
 }
