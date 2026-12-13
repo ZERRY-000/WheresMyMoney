@@ -98,6 +98,25 @@ export async function login(input: { email: string; password: string }): Promise
   await request('POST', '/auth/login', input) // the body's token is for non-browser clients
 }
 
+/**
+ * Sign in with Google is on only when the API has a Google OAuth client (GOOGLE_CLIENT_ID)
+ * and this build was told so (VITE_GOOGLE_LOGIN=true); off, the Google buttons are hidden.
+ */
+export const GOOGLE_LOGIN_ENABLED = import.meta.env.VITE_GOOGLE_LOGIN === 'true'
+
+/**
+ * GET /auth/google/login: not a fetch but a page the browser goes to (a link). The API sends
+ * it to Google and, when Google sends it back, sets the token cookie and redirects to
+ * /management, or to /login?error=<code> (see features/auth/GoogleButton).
+ */
+export const GOOGLE_LOGIN_URL = `${BASE}/auth/google/login`
+
+/**
+ * GET /auth/google/link (logged in): like GOOGLE_LOGIN_URL, but links the Google account to
+ * the logged-in user and comes back to /account?google=linked or /account?error=<code>.
+ */
+export const GOOGLE_LINK_URL = `${BASE}/auth/google/link`
+
 /** POST /auth/logout: clears the cookie. Always 204. */
 export function logout(): Promise<void> {
   return request('POST', '/auth/logout')

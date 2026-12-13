@@ -13,6 +13,8 @@ export interface User {
   username: string
   email: string
   is_delete: boolean
+  has_password: boolean // false: signed up with Google and never set one
+  google_linked: boolean // a Google account can log in to this user
 }
 
 export interface Notebook {

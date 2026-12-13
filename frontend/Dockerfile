@@ -7,6 +7,10 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# "true" shows the Sign in with Google buttons (the API also needs GOOGLE_CLIENT_ID).
+# .env.local isn't copied (.dockerignore), so compose passes it as a build arg.
+ARG VITE_GOOGLE_LOGIN=false
+ENV VITE_GOOGLE_LOGIN=$VITE_GOOGLE_LOGIN
 RUN npm run build
 
 FROM nginx:alpine
