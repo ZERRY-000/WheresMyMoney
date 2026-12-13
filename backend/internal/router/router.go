@@ -22,8 +22,8 @@ const (
 )
 
 // originSecret is ORIGIN_SECRET: empty when the API is reached directly (local, CI), set when
-// it runs behind Vercel (Lambda).
-func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.NotebookHandler, cat *handler.CategoryHandler, tx *handler.TransactionHandler, users appmw.UserChecker, jwtSecret string, corsOrigins []string, originSecret string) *echo.Echo {
+// it runs behind Vercel (Lambda). google is nil when GOOGLE_CLIENT_ID isn't set: no Google routes.
+func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.NotebookHandler, cat *handler.CategoryHandler, tx *handler.TransactionHandler, users appmw.UserChecker, jwtSecret string, corsOrigins []string, originSecret string, google *handler.GoogleAuthHandler) *echo.Echo {
 	e := echo.New()
 	// No e.IPExtractor on purpose: c.RealIP() (rate limit, request log) is the connection's
 	// address, which a client can't fake. Behind Vercel that's 127.0.0.1 for everyone (the
@@ -77,6 +77,15 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 
 	// routes below require a valid token of a user that still exists; the user id comes from it
 	requireAuth := appmw.JWT(jwtSecret, users)
+
+	// Sign in with Google. GETs, because the browser navigates to them (a link, then Google's
+	// redirect), so SameOriginWrites doesn't apply; the state in the oauth_google cookie is
+	// their CSRF guard. login and callback share the auth quota (callback calls Google).
+	if google != nil {
+		e.GET("/auth/google/login", google.Login, authLimit)
+		e.GET("/auth/google/callback", google.Callback, authLimit)
+		e.GET("/auth/google/link", google.Link, requireAuth) // link to the logged-in user
+	}
 	me := e.Group("/users/me", requireAuth)
 	me.GET("", h.GetMe)
 	me.PUT("", h.UpdateMe)

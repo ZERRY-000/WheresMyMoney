@@ -53,7 +53,14 @@ func main() {
 	nbH := handler.NewNotebookHandler(service.NewNotebookService(nbRepo))
 	catH := handler.NewCategoryHandler(service.NewCategoryService(catRepo))
 	txH := handler.NewTransactionHandler(service.NewTransactionService(repository.NewTransactionRepository(pool), nbRepo, catRepo))
-	e := router.NewServer(h, authH, nbH, catH, txH, svc, cfg.JWTSecret, cfg.CORSOrigins, cfg.OriginSecret)
+	// Sign in with Google only when a Google OAuth client is configured (not in CI or e2e)
+	var googleH *handler.GoogleAuthHandler
+	if cfg.GoogleClientID != "" {
+		googleH = handler.NewGoogleAuthHandler(
+			service.NewGoogleOIDC(cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.GoogleRedirectURL),
+			service.NewGoogleAuthService(repo, authSvc), authH, cfg.JWTSecret)
+	}
+	e := router.NewServer(h, authH, nbH, catH, txH, svc, cfg.JWTSecret, cfg.CORSOrigins, cfg.OriginSecret, googleH)
 
 	// Start server. Without timeouts a slow client (e.g. slowloris sending headers a byte at a time)
 	// holds a connection open forever.

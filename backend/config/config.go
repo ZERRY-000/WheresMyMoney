@@ -18,6 +18,8 @@ const (
 	defaultCORSOrigins = "http://localhost:5173"
 	// ORIGIN_SECRET is compared against a header anyone can send, so it must be too long to guess
 	minOriginSecretLen = 32
+	// the Google callback through Vite's /api proxy
+	defaultGoogleRedirectURL = "http://localhost:5173/api/auth/google/callback"
 )
 
 type Config struct {
@@ -32,6 +34,13 @@ type Config struct {
 	// Requests without it are refused (403), so nothing reaches the API around Vercel.
 	// Empty (local, CI): no check.
 	OriginSecret string
+	// Sign in with Google: the OAuth client from Google Cloud Console. GoogleClientID empty
+	// (CI, e2e) turns it off; set, the secret is required too. GoogleRedirectURL is the
+	// callback as the browser reaches it (through the frontend's /api proxy), and must be one
+	// of the client's "Authorized redirect URIs" exactly.
+	GoogleClientID     string
+	GoogleClientSecret string
+	GoogleRedirectURL  string
 }
 
 func Load() (*Config, error) {
@@ -57,9 +66,16 @@ func Load() (*Config, error) {
 		CORSOrigins:  origins,
 		CookieSecure: cookieSecure,
 		OriginSecret: originSecret,
+
+		GoogleClientID:     strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
+		GoogleClientSecret: strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")),
+		GoogleRedirectURL:  getEnv("GOOGLE_REDIRECT_URL", defaultGoogleRedirectURL),
 	}
 	if cfg.JWTSecret == "" {
 		return nil, errors.New("JWT_SECRET is required")
+	}
+	if cfg.GoogleClientID != "" && cfg.GoogleClientSecret == "" {
+		return nil, errors.New("GOOGLE_CLIENT_SECRET is required when GOOGLE_CLIENT_ID is set")
 	}
 	return cfg, nil
 }

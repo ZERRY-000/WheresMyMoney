@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
 	"wheresmymoney/internal/model"
@@ -114,9 +115,15 @@ func (s *AuthService) Login(ctx context.Context, email, password, deviceToken st
 		}
 	}
 
+	return s.issueToken(u.ID)
+}
+
+// issueToken signs the login JWT for a user; password and Google login both end here, so
+// the middleware sees the same token either way.
+func (s *AuthService) issueToken(userID uuid.UUID) (string, error) {
 	now := time.Now()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Subject:   u.ID.String(),
+		Subject:   userID.String(),
 		IssuedAt:  jwt.NewNumericDate(now),
 		ExpiresAt: jwt.NewNumericDate(now.Add(TokenTTL)),
 	})
