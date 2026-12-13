@@ -1,8 +1,8 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 
-import { ApiError, changePassword } from '@/api'
+import { ApiError, changePassword, ME_KEY } from '@/api'
 import { AuthButton, FormError } from '@/features/auth/AuthInputs'
 
 import { AccountField, AccountSection } from './AccountSection'
@@ -15,10 +15,13 @@ const tooLong = (s: string) => new TextEncoder().encode(s).length > 72
 
 type FieldErrors = { current?: string; next?: string; confirm?: string }
 
-// Current, new and confirm. Checked here first so the usual mistakes show at once under
-// their field; the backend checks again (400) and answers 403 on a wrong current password.
-// Tokens issued before the change stay valid, so this session stays logged in.
-export function PasswordForm() {
+// Current, new and confirm; a user without a password (signed up with Google, or whose
+// account Google took back) gets only new and confirm, to set one. Checked here first so the
+// usual mistakes show at once under their field; the backend checks again (400) and answers
+// 403 on a wrong current password. The change logs out every other session; this one gets a
+// new token cookie from the answer.
+export function PasswordForm({ hasPassword }: { hasPassword: boolean }) {
+  const queryClient = useQueryClient()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -30,7 +33,9 @@ export function PasswordForm() {
       setCurrent('')
       setNext('')
       setConfirm('')
-      toast.success('Password changed')
+      toast.success(hasPassword ? 'Password changed' : 'Password set')
+      // has_password is now true: the form gets its current-password field
+      if (!hasPassword) void queryClient.invalidateQueries({ queryKey: ME_KEY })
     },
     onError: (err) => {
       if (err instanceof ApiError && err.status === 403) setErrors({ current: err.message })
@@ -44,12 +49,13 @@ export function PasswordForm() {
     e.preventDefault()
     if (save.isPending) return
     const found: FieldErrors = {}
-    if (current === '') found.current = 'Enter your current password'
+    if (hasPassword && current === '') found.current = 'Enter your current password'
     if (next.length < 8 || tooLong(next)) found.next = LENGTH_ERROR
     if (confirm !== next) found.confirm = "Passwords don't match"
     setErrors(found)
     save.reset()
-    if (Object.keys(found).length === 0) save.mutate({ current_password: current, new_password: next })
+    if (Object.keys(found).length > 0) return
+    save.mutate(hasPassword ? { current_password: current, new_password: next } : { new_password: next })
   }
 
   // Typing in a field clears its own error and the server's answer.
@@ -62,17 +68,23 @@ export function PasswordForm() {
   }
 
   return (
-    <AccountSection title="Password">
+    <AccountSection title={hasPassword ? 'Password' : 'Set a password'}>
       <form onSubmit={onSubmit} noValidate className="flex flex-col items-start gap-4">
-        <AccountField
-          label="Current password"
-          password
-          name="current_password"
-          autoComplete="current-password"
-          value={current}
-          error={errors.current}
-          onChange={edit('current', setCurrent)}
-        />
+        {hasPassword ? (
+          <AccountField
+            label="Current password"
+            password
+            name="current_password"
+            autoComplete="current-password"
+            value={current}
+            error={errors.current}
+            onChange={edit('current', setCurrent)}
+          />
+        ) : (
+          <p className="text-neutral-700">
+            This account has no password. Set one to log in with your email too.
+          </p>
+        )}
         <AccountField
           label="New password"
           password
@@ -93,7 +105,7 @@ export function PasswordForm() {
         />
         <FormError message={formError} />
         <AuthButton type="submit" disabled={save.isPending}>
-          Change
+          {hasPassword ? 'Change' : 'Set'}
         </AuthButton>
       </form>
     </AccountSection>

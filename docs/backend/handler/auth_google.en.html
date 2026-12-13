@@ -100,7 +100,7 @@
     <tr><th>Method / path</th><th>Handler</th><th>Success</th><th>Failure</th></tr>
     <tr><td><code>GET /auth/google/login</code></td><td><a href="#Login"><code>Login</code></a></td><td>302 to Google</td><td>429 (rate limit)</td></tr>
     <tr><td><code>GET /auth/google/link</code> (logged in)</td><td><a href="#Link"><code>Link</code></a></td><td>302 to Google</td><td>401</td></tr>
-    <tr><td><code>GET /auth/google/callback</code></td><td><a href="#Callback"><code>Callback</code></a></td><td>302 <code>/management</code> or <code>/account?google=linked</code></td><td>302 <code>/login?error=…</code> or <code>/account?error=…</code></td></tr>
+    <tr><td><code>GET /auth/google/callback</code></td><td><a href="#Callback"><code>Callback</code></a></td><td>302 <code>/management</code>, <code>/account?google=reclaimed</code> or <code>/account?google=linked</code></td><td>302 <code>/login?error=…</code> or <code>/account?error=…</code></td></tr>
   </table></div>
 
   <nav class="toc" id="top">
@@ -112,7 +112,7 @@
         <span class="desc">What to do with a verified Google account: log in or link</span></li>
       <li><a href="#GoogleStateCookie"><code>const GoogleStateCookie = "oauth_google"</code></a>
         <span class="desc">The short-lived cookie's name and its constants</span></li>
-      <li><a href="#googleLoginDone"><code>const googleLoginDone, googleLinkDone, googleLoginFail, googleLinkFail</code></a>
+      <li><a href="#googleLoginDone"><code>const googleLoginDone, googleReclaimDone, googleLinkDone, googleLoginFail, googleLinkFail</code></a>
         <span class="desc">Frontend pages the callback sends the browser to</span></li>
       <li><a href="#googleState"><code>type googleState struct</code></a>
         <span class="desc">What the cookie holds: a signed JWT that can't be changed</span></li>
@@ -158,13 +158,13 @@ type GoogleProvider interface {
   <p>What to do with a verified Google account. The real one is <code>service.GoogleAuthService</code> (finds the user by <code>sub</code>, signs up, links).</p>
   <pre><code class="go"><span class="c">// GoogleAccounts is what to do with a verified Google account (service.GoogleAuthService).</span>
 type GoogleAccounts interface {
-	Login(ctx context.Context, g service.GoogleClaims) (string, model.User, error)
+	Login(ctx context.Context, g service.GoogleClaims) (service.GoogleLogin, error)
 	Link(ctx context.Context, userID uuid.UUID, g service.GoogleClaims) error
 	DeviceToken(email string) string
 }</code></pre>
   <div class="table-wrap"><table>
     <tr><th>Method</th><th>What it does</th></tr>
-    <tr><td><code>Login</code></td><td>Returns a JWT for the user linked to this Google account, signing one up if there is none. An email that already has an account → <code>service.ErrGoogleEmailTaken</code></td></tr>
+    <tr><td><code>Login</code></td><td>Returns a JWT for the user linked to this Google account, signing one up if there is none. An email whose user isn't linked to Google: taken back for this Google account if Google owns the email (Gmail or Workspace; <code>Reclaimed</code> = true), otherwise → <code>service.ErrGoogleEmailTaken</code> · returns a <code>service.GoogleLogin</code> (token, user, <code>Reclaimed</code>)</td></tr>
     <tr><td><code>Link</code></td><td>Links the Google account to <code>userID</code>. Already linked to someone else → <code>service.ErrGoogleAlreadyLinked</code></td></tr>
     <tr><td><code>DeviceToken</code></td><td>The <code>device</code> cookie value for that email, as in password login</td></tr>
   </table></div>
@@ -188,16 +188,20 @@ const (
     <tr><td><code>googleModeLogin</code> / <code>googleModeLink</code></td><td>Tells the callback whether <code>Login</code> or <code>Link</code> started it</td></tr>
   </table></div>
 
-  <h2 id="googleLoginDone"><a id="googleLinkDone"></a><a id="googleLoginFail"></a><a id="googleLinkFail"></a><code>const googleLoginDone, googleLinkDone, googleLoginFail, googleLinkFail</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <h2 id="googleLoginDone"><a id="googleReclaimDone"></a><a id="googleLinkDone"></a><a id="googleLoginFail"></a><a id="googleLinkFail"></a><code>const googleLoginDone, googleReclaimDone, googleLinkDone, googleLoginFail, googleLinkFail</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Paths of the frontend pages the callback redirects to. They have no host, so the browser stays on the callback's origin: the frontend that proxies <code>/api</code>.
     The <code>?error=</code> values are <code>google</code>, <code>google_cancelled</code>, <code>google_email_taken</code>, <code>google_email_unverified</code> and <code>google_already_linked</code>;
-    the frontend turns them into messages in <code>features/auth/googleErrors.ts</code>.</p>
+    the frontend turns them into messages in <code>features/auth/googleErrors.ts</code>.
+    <code>googleReclaimDone</code> goes to Account instead of <code>/management</code>: a user taken back has no password any more, and Account says why and has the form to set one.</p>
   <pre><code class="go"><span class="c">// where the browser goes after the callback (paths of the frontend, on the same origin)</span>
 const (
 	googleLoginDone = "/management"
-	googleLinkDone  = "/account?google=linked"
-	googleLoginFail = "/login?error="
-	googleLinkFail  = "/account?error="
+	<span class="c">// a user taken back from whoever had the email lost its password: Account shows why and</span>
+	<span class="c">// the form to set one</span>
+	googleReclaimDone = "/account?google=reclaimed"
+	googleLinkDone    = "/account?google=linked"
+	googleLoginFail   = "/login?error="
+	googleLinkFail    = "/account?error="
 )</code></pre>
 
   <h2 id="googleState"><code>type googleState struct</code> <a class="top" href="#top">↑ Contents</a></h2>
@@ -385,7 +389,7 @@ func (h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool) {
 <div class="s3">	if st.Mode == googleModeLink {</div>
 <div class="s3">		return h.finishLink(c, st.UID, claims)</div>
 <div class="s3">	}</div>
-<div class="s4">	token, u, err := h.accounts.Login(ctx, claims)</div>
+<div class="s4">	login, err := h.accounts.Login(ctx, claims)</div>
 <div class="s4">	switch {</div>
 <div class="s4">	case errors.Is(err, service.ErrGoogleEmailTaken):</div>
 <div class="s4">		return c.Redirect(http.StatusFound, fail+"google_email_taken")</div>
@@ -395,8 +399,11 @@ func (h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool) {
 <div class="s4">		slog.Error("google login failed", "error", err)</div>
 <div class="s4">		return c.Redirect(http.StatusFound, fail+"google")</div>
 <div class="s4">	}</div>
-<div class="s4">	c.SetCookie(h.auth.tokenCookie(token, int(service.TokenTTL.Seconds())))</div>
-<div class="s4">	c.SetCookie(h.auth.deviceCookie(h.accounts.DeviceToken(u.Email)))</div>
+<div class="s4">	c.SetCookie(h.auth.tokenCookie(login.Token, int(service.TokenTTL.Seconds())))</div>
+<div class="s4">	c.SetCookie(h.auth.deviceCookie(h.accounts.DeviceToken(login.User.Email)))</div>
+<div class="s4">	if login.Reclaimed {</div>
+<div class="s4">		return c.Redirect(http.StatusFound, googleReclaimDone)</div>
+<div class="s4">	}</div>
 <div class="s4">	return c.Redirect(http.StatusFound, googleLoginDone)</div>
 <div>}</div>
 </div>
@@ -405,7 +412,7 @@ func (h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool) {
     <li class="s1"><span class="badge">1</span><span>Read the cookie with <code>readState</code> and delete it at once (used once). Missing or invalid → <span class="err">302</span> <code>/login?error=google</code>. For a link, the failure page is <code>/account</code></span></li>
     <li class="s2"><span class="badge">2</span><span><code>state</code> in the query doesn't match the cookie (constant-time compare) → <span class="err">302</span> <code>?error=google</code>. An <code>error</code> from Google → <span class="err">302</span> <code>?error=google_cancelled</code></span></li>
     <li class="s3"><span class="badge">3</span><span>Trade the code and verify the ID token with <code>Exchange</code> → failure <span class="err">302</span> <code>?error=google</code> (logged as a warning). For a link, go on in <code>finishLink</code></span></li>
-    <li class="s4"><span class="badge">4</span><span>Call <code>accounts.Login</code> → email of an existing account <span class="err">302</span> <code>?error=google_email_taken</code>, unverified email <span class="err">302</span> <code>?error=google_email_unverified</code>; success: set the <code>token</code> and <code>device</code> cookies, then <code>302</code> <code>/management</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>Call <code>accounts.Login</code> → email of an existing account <span class="err">302</span> <code>?error=google_email_taken</code>, unverified email <span class="err">302</span> <code>?error=google_email_unverified</code>; success: set the <code>token</code> and <code>device</code> cookies, then <code>302</code> <code>/management</code>, or <code>/account?google=reclaimed</code> after taking an account back</span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>
@@ -413,10 +420,11 @@ func (h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool) {
     <tr><td><code>fail</code></td><td>Page to go back to on failure: <code>googleLoginFail</code> or <code>googleLinkFail</code>, by <code>Mode</code></td></tr>
     <tr><td><code>q</code></td><td>The query Google sent: <code>code</code>, <code>state</code>, <code>error</code></td></tr>
     <tr><td><code>claims</code></td><td>Who the verified ID token names: <code>Sub</code>, <code>Email</code>, <code>EmailVerified</code>, <code>Name</code></td></tr>
-    <tr><td><code>token</code>, <code>u</code></td><td>The login JWT and the user</td></tr>
+    <tr><td><code>login</code></td><td>What <code>accounts.Login</code> returns: <code>Token</code> (the login JWT), <code>User</code> and <code>Reclaimed</code></td></tr>
   </table></div>
-  <div class="note">A Google email that matches an account with a password is not linked by itself, because the app doesn't verify emails at register.
-    Linking it would let someone sign up with a victim's email in advance (pre-account takeover). The owner logs in with the password first, then presses Connect Google on the Account page.</div>
+  <div class="note">The app doesn't verify emails at register, so a user with the Google account's email may have been made by someone squatting it (pre-account takeover); Google login never just joins that user.
+    When Google owns the email (Gmail or Workspace) the user is <b>taken back</b> for whoever signed in: linked to Google, its password removed and its token_version raised in one UPDATE, so whoever registered first can't get in by password or by an old token.
+    Google checked other emails only when they were added to the account, so those are still refused (<code>google_email_taken</code>): the owner logs in with the password and presses Connect Google on the Account page.</div>
 
   <h2 id="finishLink"><code>(h *GoogleAuthHandler) finishLink(c *echo.Context, uid string, claims service.GoogleClaims) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The end of <code>Callback</code> for a link: links the Google account to the user in the cookie. It sets no <code>token</code> cookie, since the user is already logged in.</p>
@@ -475,9 +483,9 @@ curl -i localhost:1323/auth/google/link</code></pre>
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['GoogleProvider','GoogleAccounts','GoogleStateCookie','googleStateTTL','googleStateAudience','googleModeLogin','googleModeLink','googleLoginDone','googleLinkDone','googleLoginFail','googleLinkFail','googleState','GoogleAuthHandler','NewGoogleAuthHandler','start','stateCookie','readState','Callback','finishLink']);
+  const DOCUMENTED = new Set(['GoogleProvider','GoogleAccounts','GoogleStateCookie','googleStateTTL','googleStateAudience','googleModeLogin','googleModeLink','googleLoginDone','googleReclaimDone','googleLinkDone','googleLoginFail','googleLinkFail','googleState','GoogleAuthHandler','NewGoogleAuthHandler','start','stateCookie','readState','Callback','finishLink']);
   // package names used in the snippets
-  const PKGS = new Set(['context','rand','subtle','errors','slog','http','time','jwt','uuid','echo','middleware','model','service','handler','router']);
+  const PKGS = new Set(['context','rand','subtle','errors','slog','http','time','jwt','uuid','echo','middleware','service','handler','router']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)
   const LINK_TITLE = 'Go to ';
   // -----------------------------

@@ -40,16 +40,17 @@ func (f *fakeGoogle) Exchange(_ context.Context, code, verifier, nonce string) (
 	return f.claims, f.err
 }
 
-// fakeAccounts records the Login and Link calls and answers with err.
+// fakeAccounts records the Login and Link calls and answers with err; Login says reclaimed.
 type fakeAccounts struct {
-	err      error
-	loggedIn bool
-	linkedTo uuid.UUID
+	err       error
+	reclaimed bool
+	loggedIn  bool
+	linkedTo  uuid.UUID
 }
 
-func (f *fakeAccounts) Login(context.Context, service.GoogleClaims) (string, model.User, error) {
+func (f *fakeAccounts) Login(context.Context, service.GoogleClaims) (service.GoogleLogin, error) {
 	f.loggedIn = f.err == nil
-	return "the-token", model.User{Email: "a@example.com"}, f.err
+	return service.GoogleLogin{Token: "the-token", User: model.User{Email: "a@example.com"}, Reclaimed: f.reclaimed}, f.err
 }
 
 func (f *fakeAccounts) Link(_ context.Context, id uuid.UUID, _ service.GoogleClaims) error {
@@ -166,6 +167,21 @@ func TestGoogleCallbackLogin(t *testing.T) {
 	}
 	if state := cookieNamed(res, GoogleStateCookie); state == nil || state.MaxAge >= 0 {
 		t.Errorf("oauth_google cookie = %+v, want deleted", state)
+	}
+}
+
+// A login that took the email's user back goes to Account (to set a password), logged in.
+func TestGoogleCallbackReclaimed(t *testing.T) {
+	g := &fakeGoogle{claims: service.GoogleClaims{Sub: "sub", Email: "a@gmail.com", EmailVerified: true}}
+	h := newGoogleTestHandler(g, &fakeAccounts{reclaimed: true})
+	cookie := startGoogle(t, h, uuid.Nil)
+
+	res := callback(t, h, "code=the-code&state="+url.QueryEscape(g.gotState), cookie)
+	if loc := res.Header.Get("Location"); res.StatusCode != http.StatusFound || loc != "/account?google=reclaimed" {
+		t.Fatalf("got %d to %q, want 302 to /account?google=reclaimed", res.StatusCode, loc)
+	}
+	if token := cookieNamed(res, middleware.TokenCookie); token == nil || token.Value != "the-token" {
+		t.Errorf("token cookie = %+v, want the-token", token)
 	}
 }
 

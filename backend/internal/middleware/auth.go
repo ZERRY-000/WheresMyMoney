@@ -29,13 +29,24 @@ func tokenFrom(c *echo.Context) (string, bool) {
 	return cookie.Value, true
 }
 
-// UserChecker tells JWT whether the token's user still exists (service.UserService).
+// TokenClaims is what a login token holds: the user id as the subject, and Version, the
+// user's token_version when the token was signed. service.AuthService signs them.
+type TokenClaims struct {
+	jwt.RegisteredClaims
+	// Version is 0 in tokens signed before the claim existed, the same as an unraised
+	// token_version, so those stay valid.
+	Version int `json:"ver,omitempty"`
+}
+
+// UserChecker tells JWT whether the token's user still exists and its current token_version
+// (service.UserService).
 type UserChecker interface {
-	IsActive(ctx context.Context, id uuid.UUID) (bool, error)
+	TokenVersion(ctx context.Context, id uuid.UUID) (version int, active bool, err error)
 }
 
 // JWT verifies the token (Bearer header or cookie), checks that its user hasn't been
-// deleted, and stores the user id in the context.
+// deleted and that the token's version is the user's current one, and stores the user id
+// in the context.
 func JWT(secret string, users UserChecker) echo.MiddlewareFunc {
 	key := []byte(secret)
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
@@ -45,7 +56,7 @@ func JWT(secret string, users UserChecker) echo.MiddlewareFunc {
 				return echo.NewHTTPError(http.StatusUnauthorized, "missing or malformed token")
 			}
 
-			var claims jwt.RegisteredClaims
+			var claims TokenClaims
 			_, err := jwt.ParseWithClaims(tokenStr, &claims,
 				func(*jwt.Token) (any, error) { return key, nil },
 				// only accept HS256, so a token can't pick another alg (e.g. "none")
@@ -60,13 +71,17 @@ func JWT(secret string, users UserChecker) echo.MiddlewareFunc {
 			if err != nil {
 				return echo.NewHTTPError(http.StatusUnauthorized, "invalid token subject")
 			}
-			// a signed token outlives its user (24h), so ask the DB on every request
-			active, err := users.IsActive(c.Request().Context(), id)
+			// a signed token outlives its user and a password change (24h), so ask the DB on
+			// every request
+			version, active, err := users.TokenVersion(c.Request().Context(), id)
 			if err != nil {
 				return err // 500
 			}
 			if !active {
 				return echo.NewHTTPError(http.StatusUnauthorized, "user no longer exists")
+			}
+			if claims.Version != version {
+				return echo.NewHTTPError(http.StatusUnauthorized, "token revoked, log in again")
 			}
 			c.Set(userIDKey, id)
 			return next(c)

@@ -86,9 +86,16 @@ func (g *GoogleOIDC) Exchange(ctx context.Context, code, verifier, nonce string)
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
 		Name          string `json:"name"`
+		HostedDomain  string `json:"hd"`
 	}
 	if err := idToken.Claims(&c); err != nil {
 		return GoogleClaims{}, err
 	}
-	return GoogleClaims{Sub: idToken.Subject, Email: c.Email, EmailVerified: c.EmailVerified, Name: c.Name}, nil
+	return GoogleClaims{
+		Sub:           idToken.Subject,
+		Email:         c.Email,
+		EmailVerified: c.EmailVerified,
+		Name:          c.Name,
+		HostedDomain:  c.HostedDomain,
+	}, nil
 }

@@ -1,7 +1,7 @@
-<!--config {"lang": "th", "title": "middleware/auth.go", "documented": ["userIDKey", "TokenCookie", "tokenFrom", "UserChecker", "JWT", "UserID"], "pkgs": ["context", "http", "strings", "jwt", "uuid", "echo", "middleware", "appmw", "router"]} -->
+<!--config {"lang": "th", "title": "middleware/auth.go", "documented": ["userIDKey", "TokenCookie", "tokenFrom", "TokenClaims", "UserChecker", "JWT", "UserID"], "pkgs": ["context", "http", "strings", "jwt", "uuid", "echo", "middleware", "appmw", "router"]} -->
   <h1><code>middleware/auth.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/middleware/auth.go</code> · <a href="auth.en.html">English</a></p>
-  <p>ตรวจ JWT ก่อนเข้า route ที่ต้อง login, เช็กว่า user เจ้าของ token ยังไม่ถูกลบ แล้วเก็บ user id ไว้ให้ handler ใช้
+  <p>ตรวจ JWT ก่อนเข้า route ที่ต้อง login, เช็กว่า user เจ้าของ token ยังไม่ถูกลบและ token ยังไม่ถูกยกเลิก (version ตรงกับใน DB) แล้วเก็บ user id ไว้ให้ handler ใช้
     ใช้กับ group <code>/users/me</code>, <code>/notebooks</code>, <code>/categories</code>, <code>/transactions</code> ใน <code>router/router.go</code></p>
 
   <nav class="toc" id="top">
@@ -11,10 +11,12 @@
         <span class="desc">key ของ user id ใน context และชื่อ cookie ที่ login ตั้งให้ browser</span></li>
       <li><a href="#tokenFrom"><code>tokenFrom(c *echo.Context) (string, bool)</code></a>
         <span class="desc">ดึง token จาก header <code>Authorization: Bearer</code> ก่อน ถ้าไม่มี header ค่อยอ่านจาก cookie</span></li>
+      <li><a href="#TokenClaims"><code>type TokenClaims struct</code></a>
+        <span class="desc">ข้อมูลใน token ที่ login ออกให้: user id กับ <code>ver</code> (token_version ตอนเซ็น)</span></li>
       <li><a href="#UserChecker"><code>type UserChecker interface</code></a>
-        <span class="desc">สิ่งที่ <code>JWT</code> ใช้ถามว่า user ยังอยู่ไหม (คือ <code>service.UserService</code>)</span></li>
+        <span class="desc">สิ่งที่ <code>JWT</code> ใช้ถามว่า user ยังอยู่ไหมและ token_version ตอนนี้เป็นเท่าไร (คือ <code>service.UserService</code>)</span></li>
       <li><a href="#JWT"><code>JWT(secret string, users UserChecker) echo.MiddlewareFunc</code></a>
-        <span class="desc">middleware ตรวจ token และ user ถ้าผ่านเก็บ user id ไว้ใน context ถ้าไม่ผ่านตอบ 401</span></li>
+        <span class="desc">middleware ตรวจ token, user และ version ถ้าผ่านเก็บ user id ไว้ใน context ถ้าไม่ผ่านตอบ 401</span></li>
       <li><a href="#UserID"><code>UserID(c *echo.Context) uuid.UUID</code></a>
         <span class="desc">อ่าน user id ที่ <code>JWT</code> เก็บไว้ ใช้ใน handler ของ route ที่อยู่หลัง <code>JWT</code></span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
@@ -49,29 +51,41 @@
     <tr><td><code>cookie</code></td><td>cookie <code>token</code> ที่ browser ส่งมา</td></tr>
   </table></div>
 
-  <h2 id="UserChecker"><code>type UserChecker interface</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>สิ่งที่ <code>JWT</code> ต้องการเพื่อเช็กว่า user ของ token ยังอยู่ ตอนรันจริงคือ <code>service.UserService</code> ซึ่งเรียก <code>UserRepository.IsActive</code>
-    (<code>SELECT EXISTS … WHERE id = $1 AND is_delete = FALSE</code>) ใช้ interface เพื่อให้ middleware ไม่ต้อง import service และเทสส่งของปลอมได้</p>
-{{pre:backend/internal/middleware/auth.go:32-35}}
+  <h2 id="TokenClaims"><code>type TokenClaims struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>สิ่งที่อยู่ใน token ที่ login ออกให้ (ทั้งรหัสผ่านและ Google): claim มาตรฐานของ JWT (<code>sub</code> = user id, <code>iat</code>, <code>exp</code>) บวก <code>ver</code>
+    คือ <code>users.token_version</code> ตอนเซ็น <code>service.AuthService</code> เป็นคนเซ็น ส่วน <code>JWT</code> เป็นคนอ่าน</p>
+{{pre:backend/internal/middleware/auth.go:32-39}}
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
-    <tr><td><code>IsActive</code></td><td>คืน <code>true</code> ถ้ามี user นี้และยังไม่ถูกลบ · คืน error ถ้า DB มีปัญหา</td></tr>
+    <tr><td><code>jwt.RegisteredClaims</code></td><td>claim มาตรฐาน ฝังไว้ใน struct จึงอ่าน <code>claims.Subject</code> ได้ตรง ๆ</td></tr>
+    <tr><td><code>Version</code></td><td>claim <code>ver</code> · <code>omitempty</code> ทำให้ token ที่ version เป็น 0 ไม่มี claim นี้ ซึ่งเหมือนกับ token ที่ออกก่อนมี claim นี้</td></tr>
+  </table></div>
+  <div class="note">เพิ่ม <code>token_version</code> ทีหลัง (migration 000012) token เก่าไม่มี <code>ver</code> อ่านได้เป็น 0 ซึ่งตรงกับค่าเริ่มต้นของคอลัมน์ token ที่ออกไปก่อนแล้วจึงยังใช้ได้จนหมดอายุ</div>
+
+  <h2 id="UserChecker"><code>type UserChecker interface</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>สิ่งที่ <code>JWT</code> ต้องการเพื่อเช็กว่า user ของ token ยังอยู่และ token_version ตอนนี้เป็นเท่าไร ตอนรันจริงคือ <code>service.UserService</code> ซึ่งเรียก <code>UserRepository.TokenVersion</code>
+    (<code>SELECT token_version … WHERE id = $1 AND is_delete = FALSE</code>) ใช้ interface เพื่อให้ middleware ไม่ต้อง import service และเทสส่งของปลอมได้</p>
+{{pre:backend/internal/middleware/auth.go:41-45}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>TokenVersion</code></td><td>คืน <code>version</code> (token_version ตอนนี้) และ <code>active</code> = <code>true</code> ถ้ามี user นี้และยังไม่ถูกลบ · คืน error ถ้า DB มีปัญหา</td></tr>
   </table></div>
 
   <h2 id="JWT"><code>JWT(secret string, users UserChecker) echo.MiddlewareFunc</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>สร้าง middleware ที่ตรวจ token (จาก header หรือ cookie) แล้วถาม DB ว่า user ยังอยู่
+  <p>สร้าง middleware ที่ตรวจ token (จาก header หรือ cookie) แล้วถาม DB ว่า user ยังอยู่และ token ยังเป็น version ปัจจุบัน
     ถ้าผ่าน จะเก็บ user id ไว้ใน context แล้วไปต่อที่ handler ถ้าไม่ผ่านตอบ <code>401</code> ทันที</p>
-{{code:backend/internal/middleware/auth.go:37-75:s1=43-46,s2=48-57,s3=59-70,s4=71-72}}
+{{code:backend/internal/middleware/auth.go:47-90:s1=54-57,s2=59-68,s3=70-85,s4=86-87}}
   <p>ฟังก์ชันซ้อนกัน 3 ชั้น: ชั้นนอกรับ <code>secret</code> และ <code>users</code> ครั้งเดียวตอนตั้ง route, ชั้นกลางรับ <code>next</code> ตอน Echo ประกอบสาย middleware, ชั้นในสุดคือโค้ดที่รันทุก request</p>
 
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>หา token ด้วย <code>tokenFrom</code> ไม่เจอ → <span class="err">401</span> <code>missing or malformed token</code></span></li>
     <li class="s2"><span class="badge">2</span><span>ตรวจลายเซ็นด้วย secret, ยอมรับเฉพาะ HS256 และ token ต้องมีวันหมดอายุ (<code>exp</code>) และยังไม่หมด → ไม่ผ่านได้ <span class="err">401</span> <code>invalid or expired token</code></span></li>
-    <li class="s3"><span class="badge">3</span><span>แปลง <code>sub</code> เป็น UUID → แปลงไม่ได้ <span class="err">401</span> <code>invalid token subject</code> · แล้วถาม <code>users.IsActive</code> → DB error ได้ <span class="err">500</span> · user ถูกลบแล้ว <span class="err">401</span> <code>user no longer exists</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>แปลง <code>sub</code> เป็น UUID → แปลงไม่ได้ <span class="err">401</span> <code>invalid token subject</code> · แล้วถาม <code>users.TokenVersion</code> → DB error ได้ <span class="err">500</span> · user ถูกลบแล้ว <span class="err">401</span> <code>user no longer exists</code> · <code>ver</code> ใน token ไม่ตรงกับใน DB (เปลี่ยนรหัสผ่าน หรือ Google ยึดบัญชีคืนหลังออก token นี้) <span class="err">401</span> <code>token revoked, log in again</code></span></li>
     <li class="s4"><span class="badge">4</span><span><code>c.Set(userIDKey, id)</code> แล้วเรียก <code>next(c)</code></span></li>
   </ol>
-  <div class="note">token ที่เซ็นแล้วใช้ได้ 24 ชม. แม้ user จะลบบัญชีไปแล้ว ขั้นที่ 3 จึงต้องถาม DB ทุก request (1 query ด้วย primary key) เพื่อให้ token ของ user ที่ลบแล้วใช้ไม่ได้ทันที</div>
+  <div class="note">token ที่เซ็นแล้วใช้ได้ 24 ชม. แม้ user จะลบบัญชีหรือเปลี่ยนรหัสผ่านไปแล้ว ขั้นที่ 3 จึงต้องถาม DB ทุก request (1 query ด้วย primary key) เพื่อให้ token พวกนั้นใช้ไม่ได้ทันที
+    การยกเลิกทำโดยเพิ่ม <code>token_version</code> ทีละ 1 (ไม่ใช้เวลา "ออกก่อนเวลา X" จึงไม่ขึ้นกับนาฬิกาของ DB กับเครื่องที่รัน API)</div>
 
   <h3>ตัวแปรข้างใน</h3>
   <div class="table-wrap"><table>
@@ -82,9 +96,9 @@
     <tr><td><code>next</code></td><td>handler ตัวถัดไปในสาย ถูกเรียกเมื่อผ่านทุกขั้นเท่านั้น</td></tr>
     <tr><td><code>c</code></td><td>context ของ request ปัจจุบัน</td></tr>
     <tr><td><code>tokenStr</code>, <code>ok</code></td><td>token ที่ได้จาก <code>tokenFrom</code> และว่าหาเจอไหม</td></tr>
-    <tr><td><code>claims</code></td><td>ข้อมูลใน token (<code>sub</code>, <code>exp</code> ฯลฯ) ที่ <code>ParseWithClaims</code> อ่านออกมาให้</td></tr>
+    <tr><td><code>claims</code></td><td><code>TokenClaims</code> ของ token (<code>sub</code>, <code>exp</code>, <code>ver</code> ฯลฯ) ที่ <code>ParseWithClaims</code> อ่านออกมาให้</td></tr>
     <tr><td><code>id</code></td><td>user id (UUID) ที่ได้จาก <code>claims.Subject</code></td></tr>
-    <tr><td><code>active</code></td><td>ผลจาก <code>users.IsActive</code>: <code>false</code> ถ้า user ไม่มีแล้วหรือถูกลบ</td></tr>
+    <tr><td><code>version</code>, <code>active</code></td><td>ผลจาก <code>users.TokenVersion</code>: token_version ตอนนี้ และ <code>false</code> ถ้า user ไม่มีแล้วหรือถูกลบ</td></tr>
   </table></div>
 
   <h3>ตัวเลือกที่ส่งให้ <code>jwt.ParseWithClaims</code></h3>
@@ -97,7 +111,7 @@
 
   <h2 id="UserID"><code>UserID(c *echo.Context) uuid.UUID</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>อ่าน user id ที่ <code>JWT</code> เก็บไว้ใน context ใช้ใน handler เช่น <code>middleware.UserID(c)</code></p>
-{{pre:backend/internal/middleware/auth.go:77-81}}
+{{pre:backend/internal/middleware/auth.go:92-96}}
   <div class="note">ถ้าไม่มีค่า (route ไม่ได้อยู่หลัง <code>JWT</code>) จะได้ <code>uuid.Nil</code> กลับมาแทนที่จะ panic ดังนั้นใช้ได้เฉพาะ route ที่อยู่หลัง <code>JWT</code> เท่านั้น</div>
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
@@ -107,9 +121,9 @@
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>สร้างครั้งเดียวแล้วผูกกับทุก route group (<code>router/router.go</code>)</h3>
-{{pre:backend/internal/router/router.go:53-55}}
+{{pre:backend/internal/router/router.go:78-79}}
   <h3>ส่ง <code>UserService</code> เป็น <code>UserChecker</code> (<code>cmd/api/main.go</code>)</h3>
-{{pre:backend/cmd/api/main.go:56-56}}
+{{pre:backend/cmd/api/main.go:63-63}}
   <h3>อ่าน user id ใน handler (<code>handler/notebook.go</code>)</h3>
 {{pre:backend/internal/handler/notebook.go:62-68}}
   <h3>เรียกจาก client</h3>

@@ -139,12 +139,13 @@ export function updateMe(input: { username?: string; email?: string }): Promise<
 }
 
 /**
- * PUT /users/me/password: 204. 400 when current_password is empty or the new one isn't
- * 8-72 characters (bytes, as on register), 403 "current password is wrong". The session
- * stays logged in: tokens issued before the change stay valid until they expire.
+ * PUT /users/me/password: changes the password, or sets one for a user who has none (signed up
+ * with Google; current_password is left out). 200 with a new token cookie: the change logs out
+ * every other session, this one gets a fresh token. 400 when the new one isn't 8-72 characters
+ * (bytes, as on register), 403 "current password is wrong".
  */
-export function changePassword(input: { current_password: string; new_password: string }): Promise<void> {
-  return request('PUT', '/users/me/password', input)
+export async function changePassword(input: { current_password?: string; new_password: string }): Promise<void> {
+  await request('PUT', '/users/me/password', input)
 }
 
 /**

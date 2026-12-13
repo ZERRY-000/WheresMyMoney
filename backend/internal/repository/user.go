@@ -26,11 +26,11 @@ const googleSubActiveKey = "users_google_sub_active_key"
 // userColumns is what every query that returns a model.User selects, in scanUser's order.
 // has_password and google_linked are worked out in SQL, so the hash and the sub stay in the DB.
 const userColumns = `id, username, email, is_delete,
-	(password_hash IS NOT NULL AND password_hash <> ''), (google_sub IS NOT NULL)`
+	(password_hash IS NOT NULL AND password_hash <> ''), (google_sub IS NOT NULL), token_version`
 
 // scanUser reads userColumns into u, then any extra destinations after them.
 func scanUser(row pgx.Row, u *model.User, extra ...any) error {
-	dest := []any{&u.ID, &u.Username, &u.Email, &u.IsDelete, &u.HasPassword, &u.GoogleLinked}
+	dest := []any{&u.ID, &u.Username, &u.Email, &u.IsDelete, &u.HasPassword, &u.GoogleLinked, &u.TokenVersion}
 	return row.Scan(append(dest, extra...)...)
 }
 
@@ -67,14 +67,17 @@ func (r *UserRepository) GetByID(ctx context.Context, id uuid.UUID) (model.User,
 	return u, err
 }
 
-// IsActive reports whether the user exists and isn't deleted; the JWT middleware calls it
-// on every request, so a deleted user's token stops working at once.
-func (r *UserRepository) IsActive(ctx context.Context, id uuid.UUID) (bool, error) {
-	var active bool
-	err := r.db.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND is_delete = FALSE)`, id,
-	).Scan(&active)
-	return active, err
+// TokenVersion returns an active user's token_version; active is false if the user doesn't
+// exist or is deleted. The JWT middleware calls it on every request, so a deleted user's
+// token, or one issued before the version was raised, stops working at once.
+func (r *UserRepository) TokenVersion(ctx context.Context, id uuid.UUID) (version int, active bool, err error) {
+	err = r.db.QueryRow(ctx,
+		`SELECT token_version FROM users WHERE id = $1 AND is_delete = FALSE`, id,
+	).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	return version, err == nil, err
 }
 
 // GetByEmail also loads PasswordHash, for login. A user with no password (signed up with
@@ -115,19 +118,20 @@ func (r *UserRepository) PasswordHash(ctx context.Context, id uuid.UUID) (string
 	return hash, err
 }
 
-// SetPassword replaces an active user's bcrypt hash. users has no updated_at column, so
-// only the hash changes.
-func (r *UserRepository) SetPassword(ctx context.Context, id uuid.UUID, passwordHash string) error {
-	tag, err := r.db.Exec(ctx,
-		`UPDATE users SET password_hash = $1 WHERE id = $2 AND is_delete = FALSE`, passwordHash, id,
-	)
-	if err != nil {
-		return err
+// SetPassword replaces an active user's bcrypt hash and raises token_version, so every token
+// issued before stops working; it returns the user with the new version, to sign a token for
+// the device that made the change. users has no updated_at column.
+func (r *UserRepository) SetPassword(ctx context.Context, id uuid.UUID, passwordHash string) (model.User, error) {
+	var u model.User
+	err := scanUser(r.db.QueryRow(ctx,
+		`UPDATE users SET password_hash = $1, token_version = token_version + 1
+		WHERE id = $2 AND is_delete = FALSE RETURNING `+userColumns,
+		passwordHash, id,
+	), &u)
+	if errors.Is(err, pgx.ErrNoRows) { // no such user, or deleted meanwhile
+		return model.User{}, ErrUserNotFound
 	}
-	if tag.RowsAffected() == 0 { // no such user, or deleted meanwhile
-		return ErrUserNotFound
-	}
-	return nil
+	return u, err
 }
 
 // SetGoogleSub links an active user to a Google account, replacing any account linked
@@ -143,6 +147,26 @@ func (r *UserRepository) SetGoogleSub(ctx context.Context, id uuid.UUID, sub str
 		return ErrUserNotFound
 	}
 	return nil
+}
+
+// ReclaimForGoogle hands an active user to the Google account that owns its email: links it
+// to sub (replacing any other Google account), removes the password and raises token_version,
+// in one statement. Whoever registered with the email before can't log in any more, by
+// password or by a token. ErrGoogleSubTaken if another active user is linked to sub.
+func (r *UserRepository) ReclaimForGoogle(ctx context.Context, id uuid.UUID, sub string) (model.User, error) {
+	var u model.User
+	err := scanUser(r.db.QueryRow(ctx,
+		`UPDATE users SET google_sub = $1, password_hash = NULL, token_version = token_version + 1
+		WHERE id = $2 AND is_delete = FALSE RETURNING `+userColumns,
+		sub, id,
+	), &u)
+	if errors.Is(err, pgx.ErrNoRows) { // deleted meanwhile
+		return model.User{}, ErrUserNotFound
+	}
+	if err != nil {
+		return model.User{}, uniqueErr(err)
+	}
+	return u, nil
 }
 
 func (r *UserRepository) Create(ctx context.Context, username, email, passwordHash string) (model.User, error) {
