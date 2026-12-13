@@ -96,3 +96,21 @@ func TestParseOriginSecret(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadGoogle(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-secret")
+	t.Setenv("GOOGLE_CLIENT_ID", "id.apps.googleusercontent.com")
+	t.Setenv("GOOGLE_CLIENT_SECRET", "")
+	if _, err := Load(); err == nil {
+		t.Error("client ID without a secret: want an error")
+	}
+
+	t.Setenv("GOOGLE_CLIENT_SECRET", "the-secret")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GoogleRedirectURL != defaultGoogleRedirectURL {
+		t.Errorf("GoogleRedirectURL = %q, want the default %q", cfg.GoogleRedirectURL, defaultGoogleRedirectURL)
+	}
+}

@@ -74,7 +74,7 @@ jobs:
         run: npm run lint
 
   # API tests against the real stack (Postgres + migrations + API image) on this runner.
-  # /auth/login + /auth/register allow 60 calls/min per IP here (no Vercel in CI); the three bru runs below use 9.
+  # /auth/login, /auth/register and /auth/google/{login,callback} share 60 calls/min per IP here (no Vercel in CI); the three bru runs below use 14.
   bruno:
     name: API tests (Bruno)
     runs-on: ubuntu-latest
@@ -89,6 +89,10 @@ jobs:
         run: |
           cp backend/.env.example backend/.env
           sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 32)|" backend/.env
+          # placeholder Google client: turns the /auth/google routes on for bruno/google,
+          # whose requests never reach Google
+          sed -i "s|^GOOGLE_CLIENT_ID=.*|GOOGLE_CLIENT_ID=ci.apps.googleusercontent.com|" backend/.env
+          sed -i "s|^GOOGLE_CLIENT_SECRET=.*|GOOGLE_CLIENT_SECRET=ci-placeholder|" backend/.env
 
       # naming api starts it with what it depends on (db, migrate); web isn't needed here
       - name: Start db, migrations and API
@@ -117,9 +121,9 @@ jobs:
         working-directory: bruno
         run: bru run users/register.yml users/login.yml notebooks categories transactions -r --env DEV --reporter-html ../bruno-report/crud.html
 
-      - name: Cross-user, tokens, CORS (seed users)
+      - name: Cross-user, tokens, CORS, Google (seed users)
         working-directory: bruno
-        run: bru run crossUser tokens cors -r --env DEV --reporter-html ../bruno-report/seed-users.html
+        run: bru run crossUser tokens cors google -r --env DEV --reporter-html ../bruno-report/seed-users.html
 
       - name: Users (register, change password, delete)
         working-directory: bruno

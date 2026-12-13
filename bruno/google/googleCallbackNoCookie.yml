@@ -1,0 +1,35 @@
+info:
+  name: googleCallbackNoCookie
+  type: http
+  seq: 1
+
+# Run the folder in order: the cookie jar carries oauth_google from googleLogin and googleLink
+# to the callbacks after them, as a browser would. Needs the API started with GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET set (any values: nothing
+# here reaches Google). Without them the /auth/google routes are 404.
+http:
+  method: GET
+  url: "{{URL}}/auth/google/callback?code=x&state=y"
+  auth:
+    type: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        const setCookie = [].concat(res.headers["set-cookie"] || []).join("; ");
+
+        test("without the oauth_google cookie, back to the login page", function () {
+          expect(res.status).to.equal(302);
+          expect(res.headers["location"]).to.equal("/login?error=google");
+        });
+
+        test("doesn't log in", function () {
+          expect(setCookie).to.not.match(/(^|; )token=/);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

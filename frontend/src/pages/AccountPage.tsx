@@ -2,14 +2,15 @@ import { useQuery } from '@tanstack/react-query'
 import { Loader2, LogOut } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
-import { getMe, ME_KEY } from '@/api'
+import { getMe, GOOGLE_LOGIN_ENABLED, ME_KEY } from '@/api'
 import { BottomNav } from '@/components/BottomNav'
 import { Navbar } from '@/components/Navbar'
 import { DeleteAccountSection } from '@/features/account/DeleteAccountSection'
+import { GoogleSection } from '@/features/account/GoogleSection'
 import { PasswordForm } from '@/features/account/PasswordForm'
 import { ProfileForm } from '@/features/account/ProfileForm'
 
-// Not drafted. Profile, password and delete in one centred column. RequireAuth has already
+// Not drafted. Profile, password, Google and delete in one centred column. RequireAuth has already
 // loaded /users/me, so the forms start from the cached user. On phones the Navbar has no
 // Logout, so it is at the end of this page.
 export function AccountPage() {
@@ -26,7 +27,9 @@ export function AccountPage() {
           <>
             {/* keyed by id so another user's data never fills this form */}
             <ProfileForm key={me.data.id} user={me.data} />
-            <PasswordForm />
+            {/* a user who signed up with Google has no current password to type */}
+            {me.data.has_password && <PasswordForm />}
+            {GOOGLE_LOGIN_ENABLED && <GoogleSection user={me.data} />}
             <DeleteAccountSection user={me.data} />
           </>
         ) : (

@@ -15,7 +15,37 @@ import (
 var (
 	ErrUserNotFound = errors.New("user not found")
 	ErrEmailTaken   = errors.New("email already taken")
+	// ErrGoogleSubTaken means another active user is already linked to that Google account.
+	ErrGoogleSubTaken = errors.New("google account already linked to another user")
 )
+
+// googleSubActiveKey is the unique index on users.google_sub (000011); a unique_violation on
+// it means the Google account, any other on users means the email.
+const googleSubActiveKey = "users_google_sub_active_key"
+
+// userColumns is what every query that returns a model.User selects, in scanUser's order.
+// has_password and google_linked are worked out in SQL, so the hash and the sub stay in the DB.
+const userColumns = `id, username, email, is_delete,
+	(password_hash IS NOT NULL AND password_hash <> ''), (google_sub IS NOT NULL)`
+
+// scanUser reads userColumns into u, then any extra destinations after them.
+func scanUser(row pgx.Row, u *model.User, extra ...any) error {
+	dest := []any{&u.ID, &u.Username, &u.Email, &u.IsDelete, &u.HasPassword, &u.GoogleLinked}
+	return row.Scan(append(dest, extra...)...)
+}
+
+// uniqueErr maps a unique_violation on users to ErrEmailTaken or ErrGoogleSubTaken; any other
+// error is returned as is.
+func uniqueErr(err error) error {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23505" { // unique_violation
+		return err
+	}
+	if pgErr.ConstraintName == googleSubActiveKey {
+		return ErrGoogleSubTaken
+	}
+	return ErrEmailTaken
+}
 
 type UserRepository struct {
 	db *pgxpool.Pool
@@ -28,9 +58,9 @@ func NewUserRepository(db *pgxpool.Pool) *UserRepository {
 
 func (r *UserRepository) GetByID(ctx context.Context, id uuid.UUID) (model.User, error) {
 	var u model.User
-	err := r.db.QueryRow(ctx,
-		`SELECT id, username, email, is_delete FROM users WHERE id = $1 AND is_delete = FALSE`, id,
-	).Scan(&u.ID, &u.Username, &u.Email, &u.IsDelete)
+	err := scanUser(r.db.QueryRow(ctx,
+		`SELECT `+userColumns+` FROM users WHERE id = $1 AND is_delete = FALSE`, id,
+	), &u)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.User{}, ErrUserNotFound
 	}
@@ -47,12 +77,25 @@ func (r *UserRepository) IsActive(ctx context.Context, id uuid.UUID) (bool, erro
 	return active, err
 }
 
-// GetByEmail also loads PasswordHash, for login.
+// GetByEmail also loads PasswordHash, for login. A user with no password (signed up with
+// Google) gets "", which no password matches.
 func (r *UserRepository) GetByEmail(ctx context.Context, email string) (model.User, error) {
 	var u model.User
-	err := r.db.QueryRow(ctx,
-		`SELECT id, username, email, is_delete, password_hash FROM users WHERE email = $1 AND is_delete = FALSE`, email,
-	).Scan(&u.ID, &u.Username, &u.Email, &u.IsDelete, &u.PasswordHash)
+	err := scanUser(r.db.QueryRow(ctx,
+		`SELECT `+userColumns+`, COALESCE(password_hash, '') FROM users WHERE email = $1 AND is_delete = FALSE`, email,
+	), &u, &u.PasswordHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.User{}, ErrUserNotFound
+	}
+	return u, err
+}
+
+// GetByGoogleSub finds the active user linked to a Google account.
+func (r *UserRepository) GetByGoogleSub(ctx context.Context, sub string) (model.User, error) {
+	var u model.User
+	err := scanUser(r.db.QueryRow(ctx,
+		`SELECT `+userColumns+` FROM users WHERE google_sub = $1 AND is_delete = FALSE`, sub,
+	), &u)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.User{}, ErrUserNotFound
 	}
@@ -87,38 +130,69 @@ func (r *UserRepository) SetPassword(ctx context.Context, id uuid.UUID, password
 	return nil
 }
 
+// SetGoogleSub links an active user to a Google account, replacing any account linked
+// before. ErrGoogleSubTaken if another active user is linked to sub.
+func (r *UserRepository) SetGoogleSub(ctx context.Context, id uuid.UUID, sub string) error {
+	tag, err := r.db.Exec(ctx,
+		`UPDATE users SET google_sub = $1 WHERE id = $2 AND is_delete = FALSE`, sub, id,
+	)
+	if err != nil {
+		return uniqueErr(err)
+	}
+	if tag.RowsAffected() == 0 { // no such user, or deleted meanwhile
+		return ErrUserNotFound
+	}
+	return nil
+}
+
 func (r *UserRepository) Create(ctx context.Context, username, email, passwordHash string) (model.User, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return model.User{}, err
 	}
 	var u model.User
-	err = r.db.QueryRow(ctx,
-		`INSERT INTO users (id, username, email, password_hash) VALUES ($1, $2, $3, $4) RETURNING id, username, email, is_delete`,
+	err = scanUser(r.db.QueryRow(ctx,
+		`INSERT INTO users (id, username, email, password_hash) VALUES ($1, $2, $3, $4) RETURNING `+userColumns,
 		id, username, email, passwordHash,
-	).Scan(&u.ID, &u.Username, &u.Email, &u.IsDelete)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
-		return model.User{}, ErrEmailTaken
+	), &u)
+	if err != nil {
+		return model.User{}, uniqueErr(err)
 	}
-	return u, err
+	return u, nil
+}
+
+// CreateGoogle adds a user who signed up with Google: linked to sub, with no password.
+// ErrEmailTaken if an active user has the email, ErrGoogleSubTaken if one is linked to sub.
+func (r *UserRepository) CreateGoogle(ctx context.Context, username, email, sub string) (model.User, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return model.User{}, err
+	}
+	var u model.User
+	err = scanUser(r.db.QueryRow(ctx,
+		`INSERT INTO users (id, username, email, google_sub) VALUES ($1, $2, $3, $4) RETURNING `+userColumns,
+		id, username, email, sub,
+	), &u)
+	if err != nil {
+		return model.User{}, uniqueErr(err)
+	}
+	return u, nil
 }
 
 func (r *UserRepository) Update(ctx context.Context, id uuid.UUID, username, email *string) (model.User, error) {
 	var u model.User
 	// a nil pointer is sent as NULL, so COALESCE keeps the current value
-	err := r.db.QueryRow(ctx,
-		`UPDATE users SET username = COALESCE($1::text, username), email = COALESCE($2::text, email) WHERE id = $3 AND is_delete = FALSE RETURNING id, username, email, is_delete`,
+	err := scanUser(r.db.QueryRow(ctx,
+		`UPDATE users SET username = COALESCE($1::text, username), email = COALESCE($2::text, email) WHERE id = $3 AND is_delete = FALSE RETURNING `+userColumns,
 		username, email, id,
-	).Scan(&u.ID, &u.Username, &u.Email, &u.IsDelete)
+	), &u)
 	if errors.Is(err, pgx.ErrNoRows) { // no row matched the id
 		return model.User{}, ErrUserNotFound
 	}
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
-		return model.User{}, ErrEmailTaken
+	if err != nil {
+		return model.User{}, uniqueErr(err)
 	}
-	return u, err
+	return u, nil
 }
 
 // Delete soft-deletes a user by setting is_delete = TRUE.

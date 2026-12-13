@@ -1,0 +1,203 @@
+<!--config {"lang": "th", "title": "handler/auth_google.go", "documented": ["GoogleProvider", "GoogleAccounts", "GoogleStateCookie", "googleStateTTL", "googleStateAudience", "googleModeLogin", "googleModeLink", "googleLoginDone", "googleLinkDone", "googleLoginFail", "googleLinkFail", "googleState", "GoogleAuthHandler", "NewGoogleAuthHandler", "start", "stateCookie", "readState", "Callback", "finishLink"], "pkgs": ["context", "rand", "subtle", "errors", "slog", "http", "time", "jwt", "uuid", "echo", "middleware", "model", "service", "handler", "router"]} -->
+  <h1><code>handler/auth_google.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/handler/auth_google.go</code> · <a href="auth_google.en.html">English</a></p>
+  <p>HTTP handler ของ "Sign in with Google" แบบ authorization code flow + PKCE, state และ nonce
+    ส่ง browser ไปหน้า Google แล้วรับกลับมาที่ callback จากนั้น login (หรือสมัครให้) ด้วย cookie <code>token</code> ตัวเดียวกับ login ด้วยรหัสผ่าน
+    หรือผูกบัญชี Google เข้ากับ user ที่ login อยู่ ทุก route เป็น GET เพราะ browser เปิดเป็นหน้าเว็บ ไม่ได้เรียกด้วย fetch
+    route ถูกลงทะเบียนเฉพาะตอนตั้ง <code>GOOGLE_CLIENT_ID</code></p>
+
+  <div class="table-wrap"><table>
+    <tr><th>Method / path</th><th>Handler</th><th>สำเร็จ</th><th>ไม่สำเร็จ</th></tr>
+    <tr><td><code>GET /auth/google/login</code></td><td><a href="#Login"><code>Login</code></a></td><td>302 ไป Google</td><td>429 (rate limit)</td></tr>
+    <tr><td><code>GET /auth/google/link</code> (ต้อง login)</td><td><a href="#Link"><code>Link</code></a></td><td>302 ไป Google</td><td>401</td></tr>
+    <tr><td><code>GET /auth/google/callback</code></td><td><a href="#Callback"><code>Callback</code></a></td><td>302 <code>/management</code> หรือ <code>/account?google=linked</code></td><td>302 <code>/login?error=…</code> หรือ <code>/account?error=…</code></td></tr>
+  </table></div>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#GoogleProvider"><code>type GoogleProvider interface</code></a>
+        <span class="desc">ฝั่ง Google: สร้าง URL และแลก code เป็นตัวตนที่ตรวจแล้ว</span></li>
+      <li><a href="#GoogleAccounts"><code>type GoogleAccounts interface</code></a>
+        <span class="desc">ทำอะไรกับบัญชี Google ที่ตรวจแล้ว: login หรือ link</span></li>
+      <li><a href="#GoogleStateCookie"><code>const GoogleStateCookie = "oauth_google"</code></a>
+        <span class="desc">ชื่อ cookie อายุสั้น และค่าคงที่ของมัน</span></li>
+      <li><a href="#googleLoginDone"><code>const googleLoginDone, googleLinkDone, googleLoginFail, googleLinkFail</code></a>
+        <span class="desc">หน้า frontend ที่ส่ง browser ไปหลัง callback</span></li>
+      <li><a href="#googleState"><code>type googleState struct</code></a>
+        <span class="desc">สิ่งที่อยู่ใน cookie: JWT ที่เซ็นแล้ว แก้ไม่ได้</span></li>
+      <li><a href="#GoogleAuthHandler"><code>NewGoogleAuthHandler(google GoogleProvider, accounts GoogleAccounts, auth *AuthHandler, jwtSecret string) *GoogleAuthHandler</code></a>
+        <span class="desc">struct ของ handler และตัวสร้าง</span></li>
+      <li><a href="#Login"><code>(h *GoogleAuthHandler) Login(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /auth/google/login</code></span></li>
+      <li><a href="#Link"><code>(h *GoogleAuthHandler) Link(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /auth/google/link</code> ต้อง login อยู่</span></li>
+      <li><a href="#start"><code>(h *GoogleAuthHandler) start(c *echo.Context, mode, uid string) error</code></a>
+        <span class="desc">สุ่ม state, nonce, verifier → ใส่ cookie → redirect ไป Google</span></li>
+      <li><a href="#stateCookie"><code>(h *GoogleAuthHandler) stateCookie(value string, maxAge int) *http.Cookie</code></a>
+        <span class="desc">cookie <code>oauth_google</code> แบบ SameSite=Lax</span></li>
+      <li><a href="#readState"><code>(h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool)</code></a>
+        <span class="desc">อ่านและตรวจลายเซ็นของ cookie</span></li>
+      <li><a href="#Callback"><code>(h *GoogleAuthHandler) Callback(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /auth/google/callback</code> ที่ Google ส่ง browser กลับมา</span></li>
+      <li><a href="#finishLink"><code>(h *GoogleAuthHandler) finishLink(c *echo.Context, uid string, claims service.GoogleClaims) error</code></a>
+        <span class="desc">จบการ link ใน callback</span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">ผูก route ใน <code>router.go</code>, สร้างใน <code>main.go</code> และลองด้วย curl</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="GoogleProvider"><code>type GoogleProvider interface</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  {{legend}}
+  <p>ส่วนที่คุยกับ Google ตัวจริงคือ <code>service.GoogleOIDC</code> ส่วนในเทสใช้ตัวปลอม handler จึงเทสได้โดยไม่ต้องต่อ Google</p>
+  {{pre:backend/internal/handler/auth_google.go:21-25}}
+  <div class="table-wrap"><table>
+    <tr><th>Method</th><th>ทำอะไร</th></tr>
+    <tr><td><code>AuthCodeURL</code></td><td>สร้าง URL หน้า login ของ Google ใส่ <code>state</code>, <code>nonce</code> และ hash ของ <code>verifier</code> (PKCE S256)</td></tr>
+    <tr><td><code>Exchange</code></td><td>เอา <code>code</code> กับ <code>verifier</code> ไปแลก token กับ Google หลังบ้าน แล้วตรวจ ID token (ลายเซ็น, <code>aud</code>, อายุ, <code>nonce</code>) คืน <code>service.GoogleClaims</code></td></tr>
+  </table></div>
+
+  <h2 id="GoogleAccounts"><code>type GoogleAccounts interface</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>สิ่งที่ทำกับบัญชี Google ที่ตรวจแล้ว ตัวจริงคือ <code>service.GoogleAuthService</code> (หา user ด้วย <code>sub</code>, สมัครให้, ผูกบัญชี)</p>
+  {{pre:backend/internal/handler/auth_google.go:27-32}}
+  <div class="table-wrap"><table>
+    <tr><th>Method</th><th>ทำอะไร</th></tr>
+    <tr><td><code>Login</code></td><td>คืน JWT ของ user ที่ผูกกับบัญชี Google นี้ (ถ้ายังไม่มีก็สมัครให้) อีเมลชนบัญชีที่มีอยู่ → <code>service.ErrGoogleEmailTaken</code></td></tr>
+    <tr><td><code>Link</code></td><td>ผูกบัญชี Google กับ <code>userID</code> ผูกกับคนอื่นอยู่แล้ว → <code>service.ErrGoogleAlreadyLinked</code></td></tr>
+    <tr><td><code>DeviceToken</code></td><td>ค่าของ cookie <code>device</code> ของอีเมลนั้น เหมือน login ด้วยรหัสผ่าน</td></tr>
+  </table></div>
+
+  <h2 id="GoogleStateCookie"><a id="googleStateTTL"></a><a id="googleStateAudience"></a><a id="googleModeLogin"></a><a id="googleModeLink"></a><code>const GoogleStateCookie = "oauth_google"</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>cookie <code>oauth_google</code> พาของที่ browser นี้เท่านั้นควรรู้จากตอนเริ่มไปถึง callback คือ state, nonce, PKCE verifier และ user (ถ้าเป็นการ link)</p>
+  {{pre:backend/internal/handler/auth_google.go:34-43}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>googleStateTTL</code></td><td>10 นาที เวลาที่ให้ทำบนหน้า Google ให้เสร็จ ใช้เป็นทั้งอายุของ JWT และ Max-Age ของ cookie</td></tr>
+    <tr><td><code>googleStateAudience</code></td><td><code>aud</code> ของ JWT ใน cookie <code>readState</code> บังคับค่านี้ JWT login ปกติไม่มี <code>aud</code> จึงใช้แทนกันไม่ได้ ส่วน JWT ใน cookie ไม่มี <code>sub</code> จึงผ่าน middleware JWT ไม่ได้เหมือนกัน</td></tr>
+    <tr><td><code>googleModeLogin</code> / <code>googleModeLink</code></td><td>บอก callback ว่าเริ่มมาจาก <code>Login</code> หรือ <code>Link</code></td></tr>
+  </table></div>
+
+  <h2 id="googleLoginDone"><a id="googleLinkDone"></a><a id="googleLoginFail"></a><a id="googleLinkFail"></a><code>const googleLoginDone, googleLinkDone, googleLoginFail, googleLinkFail</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>path ของหน้า frontend ที่ callback redirect ไป เป็น path เปล่า (ไม่มี host) browser จึงไปที่ origin เดียวกับ callback คือ frontend ที่ proxy <code>/api</code> มา
+    ค่า <code>?error=</code> ที่ต่อท้ายคือ <code>google</code>, <code>google_cancelled</code>, <code>google_email_taken</code>, <code>google_email_unverified</code> หรือ <code>google_already_linked</code>
+    หน้า frontend แปลงเป็นข้อความใน <code>features/auth/googleErrors.ts</code></p>
+  {{pre:backend/internal/handler/auth_google.go:45-51}}
+
+  <h2 id="googleState"><code>type googleState struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>claims ของ JWT ที่อยู่ใน cookie <code>oauth_google</code> เซ็นด้วย <code>JWT_SECRET</code> แบบ HS256 browser ถือไว้ได้แต่แก้ไม่ได้
+    สำคัญตรง <code>UID</code>: ถ้าแก้ได้ คนอื่นจะผูก Google ของตัวเองเข้ากับบัญชีของเหยื่อได้</p>
+  {{pre:backend/internal/handler/auth_google.go:53-62}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>คืออะไร</th></tr>
+    <tr><td><code>RegisteredClaims</code></td><td><code>aud</code> = <code>googleStateAudience</code>, <code>iat</code>, <code>exp</code> (10 นาที)</td></tr>
+    <tr><td><code>State</code></td><td>ค่าสุ่มที่ Google ส่งกลับมาใน query ต้องตรงกัน กัน CSRF</td></tr>
+    <tr><td><code>Nonce</code></td><td>ค่าสุ่มที่ต้องอยู่ใน ID token ผูก token กับการ login ครั้งนี้</td></tr>
+    <tr><td><code>Verifier</code></td><td>PKCE code verifier ส่งไปตอนแลก code เท่านั้น Google เห็นแค่ hash ของมันตอนเริ่ม</td></tr>
+    <tr><td><code>Mode</code></td><td><code>googleModeLogin</code> หรือ <code>googleModeLink</code></td></tr>
+    <tr><td><code>UID</code></td><td>id ของ user ที่ login อยู่ตอนเริ่ม link (ว่างตอน login)</td></tr>
+  </table></div>
+
+  <h2 id="GoogleAuthHandler"><a id="NewGoogleAuthHandler"></a><code>NewGoogleAuthHandler(google GoogleProvider, accounts GoogleAccounts, auth *AuthHandler, jwtSecret string) *GoogleAuthHandler</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>struct ของ handler method ของมันผูกกับ route ใน <code>router.go</code> ถือ <code>AuthHandler</code> ไว้เพื่อใช้ <code>tokenCookie</code> กับ <code>deviceCookie</code> ตัวเดียวกับ login ด้วยรหัสผ่าน cookie จึงมี attribute ตรงกัน</p>
+  {{pre:backend/internal/handler/auth_google.go:64-73}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>google</code></td><td>ฝั่ง Google (<code>service.GoogleOIDC</code>)</td></tr>
+    <tr><td><code>accounts</code></td><td>login / link (<code>service.GoogleAuthService</code>)</td></tr>
+    <tr><td><code>auth</code></td><td>handler ของ login ด้วยรหัสผ่าน ใช้สร้าง cookie และอ่าน <code>cookieSecure</code></td></tr>
+    <tr><td><code>secret</code></td><td><code>JWT_SECRET</code> ใช้เซ็นและตรวจ cookie <code>oauth_google</code></td></tr>
+  </table></div>
+
+  <h2 id="Login"><code>(h *GoogleAuthHandler) Login(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>GET /auth/google/login</code> ส่ง browser ไป login กับ Google ใช้ทั้งปุ่ม "Sign in with Google" และ "Sign up with Google" บัญชีใหม่จะถูกสมัครให้ บัญชีที่มีแล้วก็ login</p>
+  {{pre:backend/internal/handler/auth_google.go:75-78}}
+
+  <h2 id="Link"><code>(h *GoogleAuthHandler) Link(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>GET /auth/google/link</code> อยู่หลัง middleware JWT เหมือน <code>Login</code> แต่จำ user ที่ login อยู่ไว้ใน cookie เพื่อให้ callback ผูกบัญชี Google เข้ากับ user คนนี้
+    ปุ่ม Connect Google ในหน้า Account เปิด route นี้</p>
+  {{pre:backend/internal/handler/auth_google.go:80-84}}
+  <div class="note">ต้องเก็บ user ไว้ใน cookie <code>oauth_google</code> เพราะตอน callback cookie <code>token</code> (SameSite=Strict) จะไม่ถูกส่งมา callback เป็นการ navigate มาจากเว็บของ Google</div>
+
+  <h2 id="start"><code>(h *GoogleAuthHandler) start(c *echo.Context, mode, uid string) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ส่วนที่ <code>Login</code> กับ <code>Link</code> ใช้ร่วมกัน: สร้างค่าสุ่ม เก็บใน cookie แล้ว redirect ไป Google</p>
+  {{code:backend/internal/handler/auth_google.go:86-106:s1=87-99,s2=100-103,s3=104-104,s4=105-105}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>สร้าง <code>googleState</code>: หมดอายุใน 10 นาที state กับ nonce อย่างละ 26 ตัวอักษรสุ่ม (<code>rand.Text</code>, 128 bit) และ verifier 52 ตัว (PKCE ต้องการ 43-128)</span></li>
+    <li class="s2"><span class="badge">2</span><span>เซ็นเป็น JWT HS256 ด้วย <code>JWT_SECRET</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>ตั้ง cookie <code>oauth_google</code> อายุ 600 วินาที</span></li>
+    <li class="s4"><span class="badge">4</span><span>ตอบ <code>302</code> ไป URL ของ Google จาก <code>AuthCodeURL</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>mode</code></td><td><code>googleModeLogin</code> หรือ <code>googleModeLink</code></td></tr>
+    <tr><td><code>uid</code></td><td>id ของ user ที่ login อยู่ (เฉพาะ link) หรือ <code>""</code></td></tr>
+    <tr><td><code>st</code></td><td>claims ที่จะเซ็นใส่ cookie</td></tr>
+    <tr><td><code>signed</code></td><td>JWT ที่เซ็นแล้ว คือค่าของ cookie</td></tr>
+  </table></div>
+
+  <h2 id="stateCookie"><code>(h *GoogleAuthHandler) stateCookie(value string, maxAge int) *http.Cookie</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>สร้าง cookie <code>oauth_google</code> ตอนตั้งและตอนลบใช้ฟังก์ชันเดียวกัน attribute จึงตรงกัน (browser ลบเฉพาะ cookie ที่ชื่อและ path ตรงกัน)</p>
+  {{pre:backend/internal/handler/auth_google.go:108-120}}
+  <div class="table-wrap"><table>
+    <tr><th>Attribute</th><th>ทำไม</th></tr>
+    <tr><td><code>SameSite: Lax</code></td><td>callback เป็นการ navigate มาจากเว็บของ Google ถ้าเป็น Strict browser จะไม่ส่ง cookie มา Lax ส่งเฉพาะการ navigate ระดับหน้า (GET) ไม่ส่งกับ request ย่อยจากเว็บอื่น</td></tr>
+    <tr><td><code>HttpOnly</code></td><td>JavaScript อ่านไม่ได้</td></tr>
+    <tr><td><code>Secure</code></td><td>ตาม <code>COOKIE_SECURE</code> เหมือน cookie <code>token</code></td></tr>
+    <tr><td><code>MaxAge</code></td><td>600 ตอนตั้ง, <code>-1</code> ตอนลบ</td></tr>
+  </table></div>
+
+  <h2 id="readState"><code>(h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>คืน claims ใน cookie กับ <code>true</code> ถ้ามี cookie, เราเป็นคนเซ็น, ยังไม่หมดอายุ และ <code>aud</code> ถูก อย่างอื่นคืน <code>false</code></p>
+  {{pre:backend/internal/handler/auth_google.go:122-140}}
+  <div class="table-wrap"><table>
+    <tr><th>Option</th><th>ทำอะไร</th></tr>
+    <tr><td><code>jwt.WithValidMethods</code></td><td>รับแค่ HS256 กัน <code>alg: none</code> และการสลับ algorithm</td></tr>
+    <tr><td><code>jwt.WithAudience</code></td><td>ต้องมี <code>aud</code> = <code>oauth_google</code> JWT login จึงเอามาใช้แทนไม่ได้</td></tr>
+    <tr><td><code>jwt.WithExpirationRequired</code></td><td>ต้องมี <code>exp</code> และยังไม่เลย</td></tr>
+  </table></div>
+
+  <h2 id="Callback"><code>(h *GoogleAuthHandler) Callback(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p><code>GET /auth/google/callback</code> ที่ Google ส่ง browser กลับมาพร้อม <code>?code=…&amp;state=…</code> (หรือ <code>?error=…</code> ถ้ากดยกเลิก)
+    ตอบเป็น redirect ไปหน้า frontend เสมอ ไม่ตอบ JSON เพราะคนเห็นผลในแถบ address</p>
+  {{code:backend/internal/handler/auth_google.go:144-187:s1=145-153,s2=155-163,s3=164-173,s4=174-186}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>อ่าน cookie ด้วย <code>readState</code> แล้วลบ cookie ทันที (ใช้ครั้งเดียว) ไม่มีหรือไม่ผ่าน → <span class="err">302</span> <code>/login?error=google</code> ถ้าเป็น link หน้าที่กลับเมื่อพลาดคือ <code>/account</code></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>state</code> ใน query ไม่ตรงกับ cookie (เทียบแบบ constant time) → <span class="err">302</span> <code>?error=google</code> มี <code>error</code> จาก Google → <span class="err">302</span> <code>?error=google_cancelled</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>แลก code และตรวจ ID token ด้วย <code>Exchange</code> → พลาด <span class="err">302</span> <code>?error=google</code> (log เป็น warn) ถ้าเป็น link ไปต่อที่ <code>finishLink</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>เรียก <code>accounts.Login</code> → อีเมลชนบัญชีที่มีอยู่ <span class="err">302</span> <code>?error=google_email_taken</code>, อีเมลยังไม่ยืนยัน <span class="err">302</span> <code>?error=google_email_unverified</code>; สำเร็จ: ตั้ง cookie <code>token</code> กับ <code>device</code> แล้ว <code>302</code> <code>/management</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>st</code>, <code>ok</code></td><td>claims ใน cookie และผลการตรวจ</td></tr>
+    <tr><td><code>fail</code></td><td>หน้าที่กลับเมื่อพลาด: <code>googleLoginFail</code> หรือ <code>googleLinkFail</code> ตาม <code>Mode</code></td></tr>
+    <tr><td><code>q</code></td><td>query ที่ Google ส่งมา: <code>code</code>, <code>state</code>, <code>error</code></td></tr>
+    <tr><td><code>claims</code></td><td>ตัวตนจาก ID token ที่ตรวจแล้ว: <code>Sub</code>, <code>Email</code>, <code>EmailVerified</code>, <code>Name</code></td></tr>
+    <tr><td><code>token</code>, <code>u</code></td><td>JWT login และ user ที่ได้</td></tr>
+  </table></div>
+  <div class="note">ระบบไม่ผูกบัญชีให้เองเมื่ออีเมลจาก Google ตรงกับบัญชีที่มีรหัสผ่านอยู่แล้ว เพราะตอนสมัครแอปไม่ได้ยืนยันอีเมล
+    ถ้าผูกเอง คนร้ายจะสมัครด้วยอีเมลของเหยื่อรอไว้ได้ (pre-account takeover) เจ้าของบัญชีจึงต้อง login ด้วยรหัสผ่านก่อน แล้วค่อยกด Connect Google ในหน้า Account</div>
+
+  <h2 id="finishLink"><code>(h *GoogleAuthHandler) finishLink(c *echo.Context, uid string, claims service.GoogleClaims) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ช่วงท้ายของ <code>Callback</code> ตอนเป็นการ link: ผูกบัญชี Google เข้ากับ user ที่อยู่ใน cookie ไม่ตั้ง cookie <code>token</code> เพราะ user login อยู่แล้ว</p>
+  {{pre:backend/internal/handler/auth_google.go:189-203}}
+  <div class="table-wrap"><table>
+    <tr><th>ผล</th><th>redirect ไป</th></tr>
+    <tr><td>ผูกสำเร็จ หรือผูกกับ user นี้อยู่แล้ว</td><td><code>/account?google=linked</code></td></tr>
+    <tr><td>บัญชี Google ผูกกับ user อื่นอยู่</td><td><code>/account?error=google_already_linked</code></td></tr>
+    <tr><td><code>uid</code> ไม่ใช่ UUID หรือ user ถูกลบระหว่างทาง หรือ DB error</td><td><code>/account?error=google</code></td></tr>
+  </table></div>
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>ผูก route (<code>router/router.go</code>)</h3>
+  {{pre:backend/internal/router/router.go:81-88}}
+  <h3>สร้างใน <code>cmd/api/main.go</code> (เฉพาะตอนตั้ง <code>GOOGLE_CLIENT_ID</code>)</h3>
+  {{pre:backend/cmd/api/main.go:56-63}}
+  <h3>ลองด้วย curl (ไม่ต้องต่อ Google)</h3>
+<pre><code># 302 ไป accounts.google.com และได้ cookie oauth_google
+curl -i localhost:1323/auth/google/login
+# ไม่มี cookie: 302 กลับ /login?error=google
+curl -i "localhost:1323/auth/google/callback?code=x&amp;state=y"
+# link ต้อง login อยู่: ไม่มี token ได้ 401
+curl -i localhost:1323/auth/google/link</code></pre>

@@ -23,7 +23,7 @@ const allowedOrigin = "http://localhost:5173"
 func TestCORS(t *testing.T) {
 	// nil handlers and users: every case ends in the CORS or JWT middleware, before any
 	// handler runs or a token is checked against the DB
-	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "")
+	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "", nil)
 
 	testCases := []struct {
 		name           string
@@ -92,7 +92,7 @@ func postAuth(server http.Handler, path, remoteAddr string) int {
 
 func TestAuthRateLimit(t *testing.T) {
 	// a nil service is fine: an empty body fails validation (400) before the service is used
-	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "")
+	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "", nil)
 	const attacker = "203.0.113.1:5000"
 
 	for i := range authRateLimit {
@@ -138,7 +138,7 @@ func TestAuthRateLimitIgnoresIPHeaders(t *testing.T) {
 	// or without (local, CI): the IP is always the connection's
 	for _, originSecret := range []string{testOriginSecret, ""} {
 		t.Run(fmt.Sprintf("origin secret set: %v", originSecret != ""), func(t *testing.T) {
-			server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, originSecret)
+			server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, originSecret, nil)
 
 			for i := range authRateLimit {
 				fakeIP := fmt.Sprintf("203.0.113.%d", i+1)
@@ -155,7 +155,7 @@ func TestAuthRateLimitIgnoresIPHeaders(t *testing.T) {
 
 func TestOriginSecretRequiredBehindProxy(t *testing.T) {
 	// straight to the Function URL: no secret or a wrong one gets 403
-	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, testOriginSecret)
+	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, testOriginSecret, nil)
 
 	if got := postAuthVia(server, "/auth/login", "192.0.2.50", ""); got != http.StatusForbidden {
 		t.Fatalf("without the origin secret: status = %d, want %d", got, http.StatusForbidden)
@@ -170,7 +170,7 @@ func TestOriginSecretRequiredBehindProxy(t *testing.T) {
 
 func TestHealthzWithoutOriginSecretHeader(t *testing.T) {
 	// the Lambda Web Adapter's readiness check has no X-Origin-Secret and must still get 200
-	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, testOriginSecret)
+	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, testOriginSecret, nil)
 
 	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	recorder := httptest.NewRecorder()
@@ -183,7 +183,7 @@ func TestHealthzWithoutOriginSecretHeader(t *testing.T) {
 
 func TestHealthz(t *testing.T) {
 	// nil handlers and users: /healthz uses no handler, service or DB
-	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "")
+	server := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "", nil)
 
 	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	recorder := httptest.NewRecorder()
@@ -195,7 +195,7 @@ func TestHealthz(t *testing.T) {
 }
 
 func TestBodyLimit(t *testing.T) {
-	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "")
+	server := NewServer(nil, handler.NewAuthHandler(nil, false), nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "", nil)
 
 	body := `{"username":"` + strings.Repeat("a", 65*1024) + `"}`
 	request := httptest.NewRequest(http.MethodPost, "/auth/register", strings.NewReader(body))
@@ -208,6 +208,33 @@ func TestBodyLimit(t *testing.T) {
 	}
 }
 
+func TestGoogleRoutes(t *testing.T) {
+	get := func(server *echo.Echo, path string) int {
+		recorder := httptest.NewRecorder()
+		server.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		return recorder.Code
+	}
+
+	// GOOGLE_CLIENT_ID not set: no Google routes
+	off := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "", nil)
+	for _, path := range []string{"/auth/google/login", "/auth/google/callback", "/auth/google/link"} {
+		if code := get(off, path); code != http.StatusNotFound {
+			t.Errorf("off: GET %s = %d, want 404", path, code)
+		}
+	}
+
+	// set: linking needs a logged-in user (nil provider and accounts: the JWT check stops it first)
+	google := handler.NewGoogleAuthHandler(nil, nil, handler.NewAuthHandler(nil, false), "test-secret")
+	on := NewServer(nil, nil, nil, nil, nil, nil, "test-secret", []string{allowedOrigin}, "", google)
+	if code := get(on, "/auth/google/link"); code != http.StatusUnauthorized {
+		t.Errorf("on: GET /auth/google/link without a token = %d, want 401", code)
+	}
+	// a callback without the oauth_google cookie goes back to the login page
+	if code := get(on, "/auth/google/callback?code=x&state=y"); code != http.StatusFound {
+		t.Errorf("on: GET /auth/google/callback without the cookie = %d, want 302", code)
+	}
+}
+
 // activeUsers says every user still exists, so a validly signed token passes the JWT check.
 type activeUsers struct{}
 
@@ -217,7 +244,7 @@ func TestBatchBodyLimit(t *testing.T) {
 	const secret = "test-secret"
 	// a nil service is fine: the one item below is invalid, so the handler answers 400
 	// before calling it
-	server := NewServer(nil, nil, nil, nil, handler.NewTransactionHandler(nil), activeUsers{}, secret, []string{allowedOrigin}, "")
+	server := NewServer(nil, nil, nil, nil, handler.NewTransactionHandler(nil), activeUsers{}, secret, []string{allowedOrigin}, "", nil)
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
 		Subject:   "0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7d",
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
@@ -257,7 +284,7 @@ func TestBatchBodyLimit(t *testing.T) {
 func TestImportBodyLimit(t *testing.T) {
 	const secret = "test-secret"
 	// a nil service is fine: a .txt file gets 400 before the handler would call it
-	server := NewServer(nil, nil, nil, nil, handler.NewTransactionHandler(nil), activeUsers{}, secret, []string{allowedOrigin}, "")
+	server := NewServer(nil, nil, nil, nil, handler.NewTransactionHandler(nil), activeUsers{}, secret, []string{allowedOrigin}, "", nil)
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
 		Subject:   "0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7d",
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),

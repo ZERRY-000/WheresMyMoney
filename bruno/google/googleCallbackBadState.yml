@@ -1,0 +1,36 @@
+info:
+  name: googleCallbackBadState
+  type: http
+  seq: 7
+
+# A real oauth_google cookie (googleLink's, through the cookie jar) but a state from somewhere
+# else: what a CSRF attempt looks like. The cookie says link, so the way back is the Account page.
+http:
+  method: GET
+  url: "{{URL}}/auth/google/callback?code=x&state=not-the-state"
+  auth:
+    type: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        const setCookie = [].concat(res.headers["set-cookie"] || []).join("; ");
+
+        test("refused: back to the Account page", function () {
+          expect(res.status).to.equal(302);
+          expect(res.headers["location"]).to.equal("/account?error=google");
+        });
+
+        test("deletes the oauth_google cookie and doesn't log in or link", function () {
+          expect(setCookie).to.match(/oauth_google=;/);
+          expect(setCookie).to.include("Max-Age=0");
+          expect(setCookie).to.not.match(/(^|; )token=/);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

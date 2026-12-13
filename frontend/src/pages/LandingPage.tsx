@@ -2,9 +2,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { login, register } from '@/api'
+import { GOOGLE_LOGIN_ENABLED, GOOGLE_LOGIN_URL, login, register } from '@/api'
 import { AuthButton, FormError, PasswordInput, SwitchLink, UnderlineInput } from '@/features/auth/AuthInputs'
 import { AuthLayout } from '@/features/auth/AuthLayout'
+import { GoogleButton, OrDivider } from '@/features/auth/GoogleButton'
 
 // Figma: Desktop - 2 (1:81), with the Register form on the right.
 export function LandingPage() {
@@ -53,6 +54,13 @@ export function LandingPage() {
         <AuthButton type="submit" disabled={pending}>
           Sign up
         </AuthButton>
+        {/* the same route as Sign in: a new Google account signs up, a known one logs in */}
+        {GOOGLE_LOGIN_ENABLED && (
+          <>
+            <OrDivider />
+            <GoogleButton href={GOOGLE_LOGIN_URL} label="Sign up with Google" />
+          </>
+        )}
         <SwitchLink text="Already have an account?" to="/login" label="Login" />
       </form>
     </AuthLayout>

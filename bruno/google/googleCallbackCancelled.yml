@@ -1,0 +1,28 @@
+info:
+  name: googleCallbackCancelled
+  type: http
+  seq: 3
+
+# What Google sends back when the person presses Cancel: the state, and error instead of a code.
+# The oauth_google cookie comes from googleLogin, through the cookie jar.
+http:
+  method: GET
+  url: "{{URL}}/auth/google/callback?error=access_denied&state={{googleState}}"
+  auth:
+    type: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("back to the login page, saying it was cancelled", function () {
+          expect(res.status).to.equal(302);
+          expect(res.headers["location"]).to.equal("/login?error=google_cancelled");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: false
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

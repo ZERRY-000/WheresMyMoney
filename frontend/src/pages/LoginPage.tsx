@@ -1,17 +1,21 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 
-import { login } from '@/api'
+import { GOOGLE_LOGIN_ENABLED, GOOGLE_LOGIN_URL, login } from '@/api'
 import { AuthButton, FormError, PasswordInput, SwitchLink, UnderlineInput } from '@/features/auth/AuthInputs'
 import { AuthLayout } from '@/features/auth/AuthLayout'
+import { GoogleButton, OrDivider } from '@/features/auth/GoogleButton'
+import { googleErrorMessage } from '@/features/auth/googleErrors'
 
 // Not drafted on its own: the Register layout (1:81) with a Login form.
 export function LoginPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // a failed Google sign-in comes back here as /login?error=<code>
+  const [searchParams] = useSearchParams()
+  const [error, setError] = useState<string | null>(() => googleErrorMessage(searchParams.get('error')))
 
   // Not a useMutation on purpose: App.tsx treats a mutation's 401 as "session expired",
   // but here a 401 only means a wrong password.
@@ -40,6 +44,12 @@ export function LoginPage() {
         <AuthButton type="submit" disabled={pending}>
           Sign in
         </AuthButton>
+        {GOOGLE_LOGIN_ENABLED && (
+          <>
+            <OrDivider />
+            <GoogleButton href={GOOGLE_LOGIN_URL} label="Sign in with Google" />
+          </>
+        )}
         <SwitchLink text="No account yet?" to="/" label="Register" />
       </form>
     </AuthLayout>

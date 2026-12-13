@@ -45,6 +45,9 @@ services:
       # the page's origin: SameOriginWrites rejects writes from any other.
       # Overridable from the shell (CI's Bruno job sets http://localhost:5173, the origin bruno/cors expects)
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      # Sign in with Google comes back through nginx on 8080, not Vite on 5173 (the client
+      # ID and secret come from backend/.env; this URL must be in the client's redirect URIs)
+      GOOGLE_REDIRECT_URL: http://localhost:8080/api/auth/google/callback
     ports:
       - "1323:1323" # for Bruno and curl; the web app goes through nginx instead
     depends_on:
@@ -53,7 +56,11 @@ services:
 
   web:
     profiles: ["app"]
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        # VITE_GOOGLE_LOGIN=true docker compose --profile app up -d --build shows the Google buttons
+        VITE_GOOGLE_LOGIN: ${VITE_GOOGLE_LOGIN:-false}
     container_name: wheresmymoney-web
     restart: unless-stopped
     ports:
