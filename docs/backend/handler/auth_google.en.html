@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>handler/auth_google.go</title>
+<style>
+  :root {
+    --bg: #fafaf9; --fg: #1c1917; --muted: #57534e; --border: #e7e5e4;
+    --card: #ffffff; --code-bg: #f5f5f4; --accent: #0f766e; --err: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --muted: #a8a29e; --border: #44403c;
+      --card: #292524; --code-bg: #0c0a09; --accent: #2dd4bf; --err: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+  }
+  main { max-width: 820px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.2rem; margin: 40px 0 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+  h3 { font-size: 1rem; margin: 24px 0 8px; color: var(--muted); }
+  p { margin: 8px 0; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  code { font: 0.9em ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  h1 code, h2 code { background: none; padding: 0; color: var(--accent); }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td:first-child { white-space: nowrap; }
+  ol { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .err { color: var(--err); font-weight: 600; }
+  /* snippets are always dark, whatever the page theme */
+  pre, .code { --snip-bg: #0d1117; --snip-fg: #e6edf3; --snip-muted: #8b949e; --snip-border: #30363d; }
+  pre { background: var(--snip-bg); color: var(--snip-fg); border: 1px solid var(--snip-border); border-radius: 8px; padding: 12px 14px; overflow-x: auto; margin: 12px 0; }
+  pre code { background: none; color: inherit; padding: 0; font-size: 0.85rem; line-height: 1.55; }
+  pre .c { color: var(--snip-muted); font-style: italic; }
+  /* Go syntax colors, filled in by the script at the bottom */
+  .t-kw  { color: #ff7b72; }                     /* func, return, if, var, const, nil */
+  .t-ty  { color: #7ee787; }                     /* string, error, any, pkg.Type */
+  .t-fn  { color: #d2a8ff; }                     /* function and method names */
+  .t-pkg { color: #79c0ff; }                     /* package names: echo, jwt, strings */
+  .t-par { color: #ffa657; font-style: italic; } /* parameters: secret, next, c */
+  .t-str { color: #a5d6ff; }                     /* "strings" */
+  .t-num { color: #79c0ff; }
+  .t-op  { color: #56d4dd; }                     /* := == ! || & * . , */
+  .t-pun { color: #e3b341; }                     /* ( ) [ ] { } */
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; background: #0d1117; border: 1px solid #30363d; border-radius: 8px;
+    padding: 8px 14px; margin: 12px 0; font: 0.8rem ui-monospace, "Cascadia Code", Consolas, monospace; color: #e6edf3; }
+  /* code block where each line is its own div, so a step can be colored across full lines */
+  .code { background: var(--snip-bg); color: var(--snip-fg); border: 1px solid var(--snip-border); border-radius: 8px; padding: 12px 0; overflow-x: auto; margin: 12px 0;
+    font: 0.85rem/1.55 ui-monospace, "Cascadia Code", Consolas, monospace; tab-size: 4; }
+  .code > div { white-space: pre; padding: 0 14px; min-height: 1.55em; border-left: 3px solid transparent; }
+  .code .c { color: var(--snip-muted); font-style: italic; }
+  .s1 { --step: #2563eb; } .s2 { --step: #9333ea; } .s3 { --step: #d97706; } .s4 { --step: #16a34a; }
+  /* lighter shades of the same step colors, readable on the dark snippet background */
+  .code .s1 { --step: #60a5fa; } .code .s2 { --step: #c084fc; } .code .s3 { --step: #fbbf24; } .code .s4 { --step: #4ade80; }
+  .code > div.s1, .code > div.s2, .code > div.s3, .code > div.s4 {
+    border-left-color: var(--step); background: color-mix(in srgb, var(--step) 16%, transparent); }
+  .steps { list-style: none; padding: 0; }
+  .steps li { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-left: 3px solid var(--step); border-radius: 4px;
+    background: color-mix(in srgb, var(--step) 10%, transparent); }
+  .badge { flex: none; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%;
+    background: var(--step); color: #fff; font-size: 0.8rem; font-weight: 700; }
+  html { scroll-behavior: smooth; }
+  h2 { scroll-margin-top: 16px; }
+  h2:target { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 25%, transparent); } to { background: transparent; } }
+  .toc { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; margin: 16px 0; }
+  .toc strong { font-size: 0.85rem; color: var(--muted); }
+  .toc ul { margin: 4px 0 0; padding-left: 20px; }
+  .toc a, h2 .top { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc li { margin: 8px 0; }
+  .toc .desc { display: block; color: var(--muted); font-size: 0.9rem; }
+  h2 .top { float: right; font-size: 0.8rem; font-weight: 400; }
+  /* names in snippets that jump to their section */
+  .code a, pre a { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .code a:hover, pre a:hover { text-decoration-style: solid; }
+  .note { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1><code>handler/auth_google.go</code></h1>
+  <p class="sub">File: <code>backend/internal/handler/auth_google.go</code> · <a href="auth_google.html">ภาษาไทย</a></p>
+  <p>HTTP handlers for "Sign in with Google", using the authorization code flow with PKCE, state and nonce.
+    They send the browser to Google and take it back at the callback. Then they log the person in (signing them up if needed) with the same <code>token</code> cookie as password login,
+    or link the Google account to the logged-in user. Every route is a GET, because the browser opens it as a page rather than calling it with fetch.
+    The routes are registered only when <code>GOOGLE_CLIENT_ID</code> is set.</p>
+
+  <div class="table-wrap"><table>
+    <tr><th>Method / path</th><th>Handler</th><th>Success</th><th>Failure</th></tr>
+    <tr><td><code>GET /auth/google/login</code></td><td><a href="#Login"><code>Login</code></a></td><td>302 to Google</td><td>429 (rate limit)</td></tr>
+    <tr><td><code>GET /auth/google/link</code> (logged in)</td><td><a href="#Link"><code>Link</code></a></td><td>302 to Google</td><td>401</td></tr>
+    <tr><td><code>GET /auth/google/callback</code></td><td><a href="#Callback"><code>Callback</code></a></td><td>302 <code>/management</code> or <code>/account?google=linked</code></td><td>302 <code>/login?error=…</code> or <code>/account?error=…</code></td></tr>
+  </table></div>
+
+  <nav class="toc" id="top">
+    <strong>Contents</strong>
+    <ul>
+      <li><a href="#GoogleProvider"><code>type GoogleProvider interface</code></a>
+        <span class="desc">The Google side: build the URL and trade a code for a verified identity</span></li>
+      <li><a href="#GoogleAccounts"><code>type GoogleAccounts interface</code></a>
+        <span class="desc">What to do with a verified Google account: log in or link</span></li>
+      <li><a href="#GoogleStateCookie"><code>const GoogleStateCookie = "oauth_google"</code></a>
+        <span class="desc">The short-lived cookie's name and its constants</span></li>
+      <li><a href="#googleLoginDone"><code>const googleLoginDone, googleLinkDone, googleLoginFail, googleLinkFail</code></a>
+        <span class="desc">Frontend pages the callback sends the browser to</span></li>
+      <li><a href="#googleState"><code>type googleState struct</code></a>
+        <span class="desc">What the cookie holds: a signed JWT that can't be changed</span></li>
+      <li><a href="#GoogleAuthHandler"><code>NewGoogleAuthHandler(google GoogleProvider, accounts GoogleAccounts, auth *AuthHandler, jwtSecret string) *GoogleAuthHandler</code></a>
+        <span class="desc">The handler struct and its constructor</span></li>
+      <li><a href="#Login"><code>(h *GoogleAuthHandler) Login(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /auth/google/login</code></span></li>
+      <li><a href="#Link"><code>(h *GoogleAuthHandler) Link(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /auth/google/link</code>, logged in</span></li>
+      <li><a href="#start"><code>(h *GoogleAuthHandler) start(c *echo.Context, mode, uid string) error</code></a>
+        <span class="desc">Random state, nonce and verifier → cookie → redirect to Google</span></li>
+      <li><a href="#stateCookie"><code>(h *GoogleAuthHandler) stateCookie(value string, maxAge int) *http.Cookie</code></a>
+        <span class="desc">The <code>oauth_google</code> cookie, SameSite=Lax</span></li>
+      <li><a href="#readState"><code>(h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool)</code></a>
+        <span class="desc">Reads the cookie and checks its signature</span></li>
+      <li><a href="#Callback"><code>(h *GoogleAuthHandler) Callback(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /auth/google/callback</code>, where Google sends the browser back</span></li>
+      <li><a href="#finishLink"><code>(h *GoogleAuthHandler) finishLink(c *echo.Context, uid string, claims service.GoogleClaims) error</code></a>
+        <span class="desc">Finishes a link in the callback</span></li>
+      <li><a href="#examples">Usage examples</a>
+        <span class="desc">Routes in <code>router.go</code>, construction in <code>main.go</code>, and trying it with curl</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="GoogleProvider"><code>type GoogleProvider interface</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <div class="legend">
+    <span class="t-kw">keyword</span><span class="t-ty">type</span><span class="t-fn">function</span><span class="t-pkg">package</span>
+    <span class="t-par">parameter</span><span class="t-str">"string"</span><span class="t-op">operator := ! &amp; *</span><span class="t-pun">( ) { } [ ]</span>
+  </div>
+  <p>The part that talks to Google. The real one is <code>service.GoogleOIDC</code>; tests use a fake, so the handler is tested without reaching Google.</p>
+  <pre><code class="go"><span class="c">// GoogleProvider is the Google side of the login (service.GoogleOIDC; a fake in tests).</span>
+type GoogleProvider interface {
+	AuthCodeURL(state, nonce, verifier string) string
+	Exchange(ctx context.Context, code, verifier, nonce string) (service.GoogleClaims, error)
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Method</th><th>What it does</th></tr>
+    <tr><td><code>AuthCodeURL</code></td><td>Builds the URL of Google's sign-in page, with <code>state</code>, <code>nonce</code> and the hash of <code>verifier</code> (PKCE S256)</td></tr>
+    <tr><td><code>Exchange</code></td><td>Trades <code>code</code> and <code>verifier</code> for tokens with Google, server to server, then verifies the ID token (signature, <code>aud</code>, expiry, <code>nonce</code>) and returns <code>service.GoogleClaims</code></td></tr>
+  </table></div>
+
+  <h2 id="GoogleAccounts"><code>type GoogleAccounts interface</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>What to do with a verified Google account. The real one is <code>service.GoogleAuthService</code> (finds the user by <code>sub</code>, signs up, links).</p>
+  <pre><code class="go"><span class="c">// GoogleAccounts is what to do with a verified Google account (service.GoogleAuthService).</span>
+type GoogleAccounts interface {
+	Login(ctx context.Context, g service.GoogleClaims) (string, model.User, error)
+	Link(ctx context.Context, userID uuid.UUID, g service.GoogleClaims) error
+	DeviceToken(email string) string
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Method</th><th>What it does</th></tr>
+    <tr><td><code>Login</code></td><td>Returns a JWT for the user linked to this Google account, signing one up if there is none. An email that already has an account → <code>service.ErrGoogleEmailTaken</code></td></tr>
+    <tr><td><code>Link</code></td><td>Links the Google account to <code>userID</code>. Already linked to someone else → <code>service.ErrGoogleAlreadyLinked</code></td></tr>
+    <tr><td><code>DeviceToken</code></td><td>The <code>device</code> cookie value for that email, as in password login</td></tr>
+  </table></div>
+
+  <h2 id="GoogleStateCookie"><a id="googleStateTTL"></a><a id="googleStateAudience"></a><a id="googleModeLogin"></a><a id="googleModeLink"></a><code>const GoogleStateCookie = "oauth_google"</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The <code>oauth_google</code> cookie carries what only this browser should know from the start to the callback: the state, the nonce, the PKCE verifier and, for a link, the user.</p>
+  <pre><code class="go"><span class="c">// GoogleStateCookie carries, from the start of a Google login to its callback, what only this</span>
+<span class="c">// browser should know: the state, the nonce, the PKCE verifier, and for a link the user.</span>
+const GoogleStateCookie = "oauth_google"
+
+const (
+	googleStateTTL      = 10 * time.Minute <span class="c">// time to finish on Google's pages</span>
+	googleStateAudience = "oauth_google"   <span class="c">// so the cookie's JWT can't pass as a login token, or one as it</span>
+	googleModeLogin     = "login"
+	googleModeLink      = "link"
+)</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>googleStateTTL</code></td><td>10 minutes to finish on Google's pages; both the JWT's lifetime and the cookie's Max-Age</td></tr>
+    <tr><td><code>googleStateAudience</code></td><td>The <code>aud</code> of the cookie's JWT, required by <code>readState</code>. A login JWT has no <code>aud</code>, so it can't be used here; the cookie's JWT has no <code>sub</code>, so it can't pass the JWT middleware either</td></tr>
+    <tr><td><code>googleModeLogin</code> / <code>googleModeLink</code></td><td>Tells the callback whether <code>Login</code> or <code>Link</code> started it</td></tr>
+  </table></div>
+
+  <h2 id="googleLoginDone"><a id="googleLinkDone"></a><a id="googleLoginFail"></a><a id="googleLinkFail"></a><code>const googleLoginDone, googleLinkDone, googleLoginFail, googleLinkFail</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Paths of the frontend pages the callback redirects to. They have no host, so the browser stays on the callback's origin: the frontend that proxies <code>/api</code>.
+    The <code>?error=</code> values are <code>google</code>, <code>google_cancelled</code>, <code>google_email_taken</code>, <code>google_email_unverified</code> and <code>google_already_linked</code>;
+    the frontend turns them into messages in <code>features/auth/googleErrors.ts</code>.</p>
+  <pre><code class="go"><span class="c">// where the browser goes after the callback (paths of the frontend, on the same origin)</span>
+const (
+	googleLoginDone = "/management"
+	googleLinkDone  = "/account?google=linked"
+	googleLoginFail = "/login?error="
+	googleLinkFail  = "/account?error="
+)</code></pre>
+
+  <h2 id="googleState"><code>type googleState struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The claims of the JWT in the <code>oauth_google</code> cookie, signed with <code>JWT_SECRET</code> (HS256). The browser can hold it but not change it.
+    This matters most for <code>UID</code>: if it could be changed, someone could link their own Google account to a victim's user.</p>
+  <pre><code class="go"><span class="c">// googleState is the GoogleStateCookie value: a JWT signed with the JWT secret, so the browser</span>
+<span class="c">// can hold it but not change it (a changed uid would link Google to someone else's user).</span>
+type googleState struct {
+	jwt.RegisteredClaims
+	State    string `json:"state"`
+	Nonce    string `json:"nonce"`
+	Verifier string `json:"verifier"`
+	Mode     string `json:"mode"`          <span class="c">// googleModeLogin or googleModeLink</span>
+	UID      string `json:"uid,omitempty"` <span class="c">// the logged-in user, for a link</span>
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>What it is</th></tr>
+    <tr><td><code>RegisteredClaims</code></td><td><code>aud</code> = <code>googleStateAudience</code>, <code>iat</code>, <code>exp</code> (10 minutes)</td></tr>
+    <tr><td><code>State</code></td><td>Random value Google sends back in the query; it must match (CSRF guard)</td></tr>
+    <tr><td><code>Nonce</code></td><td>Random value that must be in the ID token; ties the token to this login</td></tr>
+    <tr><td><code>Verifier</code></td><td>PKCE code verifier, sent only with the code exchange; Google sees only its hash at the start</td></tr>
+    <tr><td><code>Mode</code></td><td><code>googleModeLogin</code> or <code>googleModeLink</code></td></tr>
+    <tr><td><code>UID</code></td><td>The logged-in user when a link started (empty for a login)</td></tr>
+  </table></div>
+
+  <h2 id="GoogleAuthHandler"><a id="NewGoogleAuthHandler"></a><code>NewGoogleAuthHandler(google GoogleProvider, accounts GoogleAccounts, auth *AuthHandler, jwtSecret string) *GoogleAuthHandler</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The handler struct; its methods are bound to routes in <code>router.go</code>. It keeps the <code>AuthHandler</code> to use the same <code>tokenCookie</code> and <code>deviceCookie</code> as password login, so the cookies have the same attributes.</p>
+  <pre><code class="go">type GoogleAuthHandler struct {
+	google   GoogleProvider
+	accounts GoogleAccounts
+	auth     *AuthHandler <span class="c">// for the token and device cookies, so they match password login's</span>
+	secret   []byte
+}
+
+func NewGoogleAuthHandler(google GoogleProvider, accounts GoogleAccounts, auth *AuthHandler, jwtSecret string) *GoogleAuthHandler {
+	return &amp;GoogleAuthHandler{google: google, accounts: accounts, auth: auth, secret: []byte(jwtSecret)}
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>google</code></td><td>The Google side (<code>service.GoogleOIDC</code>)</td></tr>
+    <tr><td><code>accounts</code></td><td>Login / link (<code>service.GoogleAuthService</code>)</td></tr>
+    <tr><td><code>auth</code></td><td>The password login handler, for its cookies and <code>cookieSecure</code></td></tr>
+    <tr><td><code>secret</code></td><td><code>JWT_SECRET</code>, signs and checks the <code>oauth_google</code> cookie</td></tr>
+  </table></div>
+
+  <h2 id="Login"><code>(h *GoogleAuthHandler) Login(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p><code>GET /auth/google/login</code> sends the browser to sign in with Google. Both "Sign in with Google" and "Sign up with Google" use it: a new account signs up, a known one logs in.</p>
+  <pre><code class="go"><span class="c">// Login (GET /auth/google/login) sends the browser to Google to sign in.</span>
+func (h *GoogleAuthHandler) Login(c *echo.Context) error {
+	return h.start(c, googleModeLogin, "")
+}</code></pre>
+
+  <h2 id="Link"><code>(h *GoogleAuthHandler) Link(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p><code>GET /auth/google/link</code>, behind the JWT middleware. Like <code>Login</code>, but it keeps the logged-in user in the cookie so the callback links the Google account to this user.
+    The Connect Google button on the Account page opens it.</p>
+  <pre><code class="go"><span class="c">// Link (GET /auth/google/link, logged in) sends the browser to Google to pick the account to</span>
+<span class="c">// link to the logged-in user.</span>
+func (h *GoogleAuthHandler) Link(c *echo.Context) error {
+	return h.start(c, googleModeLink, middleware.UserID(c).String())
+}</code></pre>
+  <div class="note">The user must travel in the <code>oauth_google</code> cookie, because the <code>token</code> cookie (SameSite=Strict) isn't sent with the callback: it is a navigation from Google's site.</div>
+
+  <h2 id="start"><code>(h *GoogleAuthHandler) start(c *echo.Context, mode, uid string) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>What <code>Login</code> and <code>Link</code> share: make the random values, keep them in the cookie, then redirect to Google.</p>
+  <div class="code">
+<div>func (h *GoogleAuthHandler) start(c *echo.Context, mode, uid string) error {</div>
+<div class="s1">	now := time.Now()</div>
+<div class="s1">	st := googleState{</div>
+<div class="s1">		RegisteredClaims: jwt.RegisteredClaims{</div>
+<div class="s1">			Audience:  jwt.ClaimStrings{googleStateAudience},</div>
+<div class="s1">			IssuedAt:  jwt.NewNumericDate(now),</div>
+<div class="s1">			ExpiresAt: jwt.NewNumericDate(now.Add(googleStateTTL)),</div>
+<div class="s1">		},</div>
+<div class="s1">		State:    rand.Text(),</div>
+<div class="s1">		Nonce:    rand.Text(),</div>
+<div class="s1">		Verifier: rand.Text() + rand.Text(), <span class="c">// PKCE wants 43-128 characters; this is 52</span></div>
+<div class="s1">		Mode:     mode,</div>
+<div class="s1">		UID:      uid,</div>
+<div class="s1">	}</div>
+<div class="s2">	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, st).SignedString(h.secret)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return err</div>
+<div class="s2">	}</div>
+<div class="s3">	c.SetCookie(h.stateCookie(signed, int(googleStateTTL.Seconds())))</div>
+<div class="s4">	return c.Redirect(http.StatusFound, h.google.AuthCodeURL(st.State, st.Nonce, st.Verifier))</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Build the <code>googleState</code>: expires in 10 minutes, a 26-character random state and nonce each (<code>rand.Text</code>, 128 bits), and a 52-character verifier (PKCE wants 43-128)</span></li>
+    <li class="s2"><span class="badge">2</span><span>Sign it as an HS256 JWT with <code>JWT_SECRET</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Set the <code>oauth_google</code> cookie for 600 seconds</span></li>
+    <li class="s4"><span class="badge">4</span><span>Answer <code>302</code> to Google's URL from <code>AuthCodeURL</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>mode</code></td><td><code>googleModeLogin</code> or <code>googleModeLink</code></td></tr>
+    <tr><td><code>uid</code></td><td>The logged-in user's id (link only), or <code>""</code></td></tr>
+    <tr><td><code>st</code></td><td>The claims to sign into the cookie</td></tr>
+    <tr><td><code>signed</code></td><td>The signed JWT: the cookie's value</td></tr>
+  </table></div>
+
+  <h2 id="stateCookie"><code>(h *GoogleAuthHandler) stateCookie(value string, maxAge int) *http.Cookie</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Builds the <code>oauth_google</code> cookie. Setting and deleting use the same function, so the attributes match (a browser only deletes a cookie with the same name and path).</p>
+  <pre><code class="go"><span class="c">// stateCookie is SameSite=Lax, not Strict like the token cookie: the callback is a navigation</span>
+<span class="c">// from Google's site, and a browser sends a Strict cookie only on navigations from this site.</span>
+func (h *GoogleAuthHandler) stateCookie(value string, maxAge int) *http.Cookie {
+	return &amp;http.Cookie{
+		Name:     GoogleStateCookie,
+		Value:    value,
+		Path:     "/",
+		MaxAge:   maxAge, <span class="c">// seconds; negative deletes the cookie</span>
+		HttpOnly: true,
+		Secure:   h.auth.cookieSecure,
+		SameSite: http.SameSiteLaxMode,
+	}
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Attribute</th><th>Why</th></tr>
+    <tr><td><code>SameSite: Lax</code></td><td>The callback is a navigation from Google's site; a Strict cookie wouldn't be sent. Lax is sent on top-level navigations (GET) only, not on sub-requests from other sites</td></tr>
+    <tr><td><code>HttpOnly</code></td><td>JavaScript can't read it</td></tr>
+    <tr><td><code>Secure</code></td><td>Follows <code>COOKIE_SECURE</code>, like the <code>token</code> cookie</td></tr>
+    <tr><td><code>MaxAge</code></td><td>600 when set, <code>-1</code> to delete</td></tr>
+  </table></div>
+
+  <h2 id="readState"><code>(h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Returns the cookie's claims and <code>true</code> if the cookie is there, signed by us, not expired, and has the right <code>aud</code>; otherwise <code>false</code>.</p>
+  <pre><code class="go"><span class="c">// readState returns the GoogleStateCookie's claims if the cookie is there, signed by us,</span>
+<span class="c">// not expired, and meant for this.</span>
+func (h *GoogleAuthHandler) readState(c *echo.Context) (googleState, bool) {
+	cookie, err := c.Cookie(GoogleStateCookie)
+	if err != nil {
+		return googleState{}, false
+	}
+	var st googleState
+	_, err = jwt.ParseWithClaims(cookie.Value, &amp;st,
+		func(*jwt.Token) (any, error) { return h.secret, nil },
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Name}),
+		jwt.WithAudience(googleStateAudience),
+		jwt.WithExpirationRequired(),
+	)
+	if err != nil {
+		return googleState{}, false
+	}
+	return st, true
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Option</th><th>What it does</th></tr>
+    <tr><td><code>jwt.WithValidMethods</code></td><td>Only HS256: refuses <code>alg: none</code> and algorithm swaps</td></tr>
+    <tr><td><code>jwt.WithAudience</code></td><td>Requires <code>aud</code> = <code>oauth_google</code>, so a login JWT can't stand in</td></tr>
+    <tr><td><code>jwt.WithExpirationRequired</code></td><td>Requires an <code>exp</code> that hasn't passed</td></tr>
+  </table></div>
+
+  <h2 id="Callback"><code>(h *GoogleAuthHandler) Callback(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p><code>GET /auth/google/callback</code>, where Google sends the browser back with <code>?code=…&amp;state=…</code> (or <code>?error=…</code> after Cancel).
+    It always answers with a redirect to a frontend page, never JSON, because the person sees the result in the address bar.</p>
+  <div class="code">
+<div>func (h *GoogleAuthHandler) Callback(c *echo.Context) error {</div>
+<div class="s1">	st, ok := h.readState(c)</div>
+<div class="s1">	c.SetCookie(h.stateCookie("", -1)) <span class="c">// used once, whatever happens next</span></div>
+<div class="s1">	if !ok {</div>
+<div class="s1">		return c.Redirect(http.StatusFound, googleLoginFail+"google")</div>
+<div class="s1">	}</div>
+<div class="s1">	fail := googleLoginFail</div>
+<div class="s1">	if st.Mode == googleModeLink {</div>
+<div class="s1">		fail = googleLinkFail</div>
+<div class="s1">	}</div>
+<div></div>
+<div class="s2">	<span class="c">// the state proves this browser started this login (CSRF): without it, someone could send</span></div>
+<div class="s2">	<span class="c">// a link that finishes a login to their own account in the victim's browser</span></div>
+<div class="s2">	q := c.QueryParams()</div>
+<div class="s2">	if subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(st.State)) != 1 {</div>
+<div class="s2">		return c.Redirect(http.StatusFound, fail+"google")</div>
+<div class="s2">	}</div>
+<div class="s2">	if q.Get("error") != "" { <span class="c">// e.g. access_denied when the person pressed Cancel</span></div>
+<div class="s2">		return c.Redirect(http.StatusFound, fail+"google_cancelled")</div>
+<div class="s2">	}</div>
+<div class="s3">	ctx := c.Request().Context()</div>
+<div class="s3">	claims, err := h.google.Exchange(ctx, q.Get("code"), st.Verifier, st.Nonce)</div>
+<div class="s3">	if err != nil {</div>
+<div class="s3">		slog.Warn("google callback: exchange or verify failed", "error", err)</div>
+<div class="s3">		return c.Redirect(http.StatusFound, fail+"google")</div>
+<div class="s3">	}</div>
+<div class="s3"></div>
+<div class="s3">	if st.Mode == googleModeLink {</div>
+<div class="s3">		return h.finishLink(c, st.UID, claims)</div>
+<div class="s3">	}</div>
+<div class="s4">	token, u, err := h.accounts.Login(ctx, claims)</div>
+<div class="s4">	switch {</div>
+<div class="s4">	case errors.Is(err, service.ErrGoogleEmailTaken):</div>
+<div class="s4">		return c.Redirect(http.StatusFound, fail+"google_email_taken")</div>
+<div class="s4">	case errors.Is(err, service.ErrGoogleEmailNotVerified):</div>
+<div class="s4">		return c.Redirect(http.StatusFound, fail+"google_email_unverified")</div>
+<div class="s4">	case err != nil:</div>
+<div class="s4">		slog.Error("google login failed", "error", err)</div>
+<div class="s4">		return c.Redirect(http.StatusFound, fail+"google")</div>
+<div class="s4">	}</div>
+<div class="s4">	c.SetCookie(h.auth.tokenCookie(token, int(service.TokenTTL.Seconds())))</div>
+<div class="s4">	c.SetCookie(h.auth.deviceCookie(h.accounts.DeviceToken(u.Email)))</div>
+<div class="s4">	return c.Redirect(http.StatusFound, googleLoginDone)</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Read the cookie with <code>readState</code> and delete it at once (used once). Missing or invalid → <span class="err">302</span> <code>/login?error=google</code>. For a link, the failure page is <code>/account</code></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>state</code> in the query doesn't match the cookie (constant-time compare) → <span class="err">302</span> <code>?error=google</code>. An <code>error</code> from Google → <span class="err">302</span> <code>?error=google_cancelled</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Trade the code and verify the ID token with <code>Exchange</code> → failure <span class="err">302</span> <code>?error=google</code> (logged as a warning). For a link, go on in <code>finishLink</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>Call <code>accounts.Login</code> → email of an existing account <span class="err">302</span> <code>?error=google_email_taken</code>, unverified email <span class="err">302</span> <code>?error=google_email_unverified</code>; success: set the <code>token</code> and <code>device</code> cookies, then <code>302</code> <code>/management</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>st</code>, <code>ok</code></td><td>The cookie's claims and whether they checked out</td></tr>
+    <tr><td><code>fail</code></td><td>Page to go back to on failure: <code>googleLoginFail</code> or <code>googleLinkFail</code>, by <code>Mode</code></td></tr>
+    <tr><td><code>q</code></td><td>The query Google sent: <code>code</code>, <code>state</code>, <code>error</code></td></tr>
+    <tr><td><code>claims</code></td><td>Who the verified ID token names: <code>Sub</code>, <code>Email</code>, <code>EmailVerified</code>, <code>Name</code></td></tr>
+    <tr><td><code>token</code>, <code>u</code></td><td>The login JWT and the user</td></tr>
+  </table></div>
+  <div class="note">A Google email that matches an account with a password is not linked by itself, because the app doesn't verify emails at register.
+    Linking it would let someone sign up with a victim's email in advance (pre-account takeover). The owner logs in with the password first, then presses Connect Google on the Account page.</div>
+
+  <h2 id="finishLink"><code>(h *GoogleAuthHandler) finishLink(c *echo.Context, uid string, claims service.GoogleClaims) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The end of <code>Callback</code> for a link: links the Google account to the user in the cookie. It sets no <code>token</code> cookie, since the user is already logged in.</p>
+  <pre><code class="go">func (h *GoogleAuthHandler) finishLink(c *echo.Context, uid string, claims service.GoogleClaims) error {
+	userID, err := uuid.Parse(uid)
+	if err != nil {
+		return c.Redirect(http.StatusFound, googleLinkFail+"google")
+	}
+	err = h.accounts.Link(c.Request().Context(), userID, claims)
+	switch {
+	case errors.Is(err, service.ErrGoogleAlreadyLinked):
+		return c.Redirect(http.StatusFound, googleLinkFail+"google_already_linked")
+	case err != nil: <span class="c">// includes the user deleted since the link started</span>
+		slog.Error("google link failed", "error", err)
+		return c.Redirect(http.StatusFound, googleLinkFail+"google")
+	}
+	return c.Redirect(http.StatusFound, googleLinkDone)
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Result</th><th>Redirects to</th></tr>
+    <tr><td>Linked, or already linked to this user</td><td><code>/account?google=linked</code></td></tr>
+    <tr><td>The Google account is linked to another user</td><td><code>/account?error=google_already_linked</code></td></tr>
+    <tr><td><code>uid</code> isn't a UUID, the user was deleted meanwhile, or a DB error</td><td><code>/account?error=google</code></td></tr>
+  </table></div>
+
+  <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
+  <h3>Routes (<code>router/router.go</code>)</h3>
+  <pre><code class="go">	<span class="c">// Sign in with Google. GETs, because the browser navigates to them (a link, then Google's</span>
+	<span class="c">// redirect), so SameOriginWrites doesn't apply; the state in the oauth_google cookie is</span>
+	<span class="c">// their CSRF guard. login and callback share the auth quota (callback calls Google).</span>
+	if google != nil {
+		e.GET("/auth/google/login", google.Login, authLimit)
+		e.GET("/auth/google/callback", google.Callback, authLimit)
+		e.GET("/auth/google/link", google.Link, requireAuth) <span class="c">// link to the logged-in user</span>
+	}</code></pre>
+  <h3>Construction in <code>cmd/api/main.go</code> (only when <code>GOOGLE_CLIENT_ID</code> is set)</h3>
+  <pre><code class="go">	<span class="c">// Sign in with Google only when a Google OAuth client is configured (not in CI or e2e)</span>
+	var googleH *handler.GoogleAuthHandler
+	if cfg.GoogleClientID != "" {
+		googleH = handler.NewGoogleAuthHandler(
+			service.NewGoogleOIDC(cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.GoogleRedirectURL),
+			service.NewGoogleAuthService(repo, authSvc), authH, cfg.JWTSecret)
+	}
+	e := router.NewServer(h, authH, nbH, catH, txH, svc, cfg.JWTSecret, cfg.CORSOrigins, cfg.OriginSecret, googleH)</code></pre>
+  <h3>Trying it with curl (no Google needed)</h3>
+<pre><code># 302 to accounts.google.com, with the oauth_google cookie
+curl -i localhost:1323/auth/google/login
+# no cookie: 302 back to /login?error=google
+curl -i "localhost:1323/auth/google/callback?code=x&amp;state=y"
+# linking needs a login: no token gives 401
+curl -i localhost:1323/auth/google/link</code></pre>
+</main>
+<script>
+// Tiny Go highlighter: wraps tokens of every Go snippet in t-* spans.
+// Comments are already wrapped in span.c by hand and are left alone.
+(() => {
+  // ---- fill these per page ----
+  // names documented on this page; their uses in snippets link to the section (h2 id)
+  const DOCUMENTED = new Set(['GoogleProvider','GoogleAccounts','GoogleStateCookie','googleStateTTL','googleStateAudience','googleModeLogin','googleModeLink','googleLoginDone','googleLinkDone','googleLoginFail','googleLinkFail','googleState','GoogleAuthHandler','NewGoogleAuthHandler','start','stateCookie','readState','Callback','finishLink']);
+  // package names used in the snippets
+  const PKGS = new Set(['context','rand','subtle','errors','slog','http','time','jwt','uuid','echo','middleware','model','service','handler','router']);
+  // tooltip on those links, in the page language (build.js sets it from cfg.lang)
+  const LINK_TITLE = 'Go to ';
+  // -----------------------------
+
+  const KEYWORDS = new Set(['func', 'return', 'if', 'else', 'var', 'const', 'for', 'range', 'package', 'import',
+    'type', 'struct', 'nil', 'true', 'false', 'switch', 'case', 'default', 'defer', 'go', 'map', 'chan']);
+  const TYPES = new Set(['string', 'error', 'any', 'bool', 'int', 'int64', 'byte', 'rune']);
+  // 1 comment | 2 string | 3 number | 4 identifier | 5 operator | 6 bracket
+  const TOKEN = /(\/\/.*)|("(?:[^"\\\n]|\\.)*"|`[^`]*`)|(\b\d+\b)|([A-Za-z_]\w*)|(:=|==|!=|\|\||&&|[!&*=<>+\-.,;:])|([()[\]{}])/g;
+
+  // parameter names come from `func` lines: an identifier right after ( or , and followed by a type
+  function paramsOf(text) {
+    const params = new Set();
+    for (const line of text.split('\n')) {
+      if (!/\bfunc\b/.test(line)) continue;
+      for (const m of line.matchAll(/[(,]\s*([a-z_]\w*)\s+[*\[\w]/g)) params.add(m[1]);
+    }
+    return params;
+  }
+
+  function classOf(m, text, params) {
+    if (m[1]) return 'c';
+    if (m[2]) return 't-str';
+    if (m[3]) return 't-num';
+    if (m[5]) return 't-op';
+    if (m[6]) return 't-pun';
+    const word = m[0];
+    const before = text.slice(0, m.index);
+    const after = text.slice(m.index + word.length);
+    const afterDot = before.endsWith('.');
+    if (KEYWORDS.has(word)) return 't-kw';
+    if (TYPES.has(word)) return 't-ty';
+    if (!afterDot && params.has(word)) return 't-par';
+    if (after.startsWith('(')) return 't-fn';
+    if (!afterDot && PKGS.has(word) && after.startsWith('.')) return 't-pkg';
+    const qualifier = before.match(/(\w+)\.$/);
+    if (qualifier && PKGS.has(qualifier[1]) && /^[A-Z]/.test(word)) return 't-ty'; // echo.Context, jwt.RegisteredClaims
+    return null;
+  }
+
+  function highlight(text, params) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of text.matchAll(TOKEN)) {
+      const cls = classOf(m, text, params);
+      // link uses, but not the declaration itself (`func JWT`, `const userIDKey`, `type Category`)
+      const isLink = m[4] && DOCUMENTED.has(m[0]) && !/\b(func|const|type|var)\s+$/.test(text.slice(0, m.index));
+      if (!cls && !isLink) continue;
+      if (m.index > last) frag.append(text.slice(last, m.index));
+      const span = document.createElement(isLink ? 'a' : 'span');
+      if (isLink) {
+        span.href = '#' + m[0];
+        span.title = LINK_TITLE + m[0];
+      }
+      if (cls) span.className = cls;
+      span.textContent = m[0];
+      frag.append(span);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    return frag;
+  }
+
+  for (const block of document.querySelectorAll('.code, pre code.go')) {
+    const params = paramsOf(block.textContent);
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      if (!walker.currentNode.parentElement.closest('.c')) nodes.push(walker.currentNode);
+    }
+    for (const node of nodes) node.replaceWith(highlight(node.textContent, params));
+  }
+})();
+</script>
+</body>
+</html>
