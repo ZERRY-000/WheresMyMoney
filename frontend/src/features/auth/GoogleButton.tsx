@@ -1,6 +1,7 @@
 // Sign in with Google: a link, not a fetch, because the browser itself goes to Google and
 // back (api GOOGLE_LOGIN_URL). Styled after Google's branding guidelines: white, the
-// four-colour "G", and the words "Sign in with Google" / "Sign up with Google".
+// four-colour "G", the words "Sign in with Google" / "Sign up with Google", and the
+// rectangular shape with square corners, like the app's other buttons.
 
 /** Google's "G" logo, as the branding guidelines give it. */
 function GoogleLogo() {
@@ -18,7 +19,7 @@ export function GoogleButton({ href, label }: { href: string; label: string }) {
   return (
     <a
       href={href}
-      className="flex h-11 w-full max-w-[320px] select-none items-center justify-center gap-3 rounded-full border border-[#747775] bg-white px-4 text-base font-medium text-[#1f1f1f] transition-colors hover:bg-neutral-50"
+      className="flex h-11 w-full max-w-[320px] select-none items-center justify-center gap-3 border border-[#747775] bg-white px-4 text-base font-medium text-[#1f1f1f] transition-colors hover:bg-neutral-50"
     >
       <GoogleLogo />
       {label}
