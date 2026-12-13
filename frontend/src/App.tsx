@@ -10,6 +10,7 @@ import { LandingPage } from '@/pages/LandingPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { LogoutPage } from '@/pages/LogoutPage'
 import { ManagementPage } from '@/pages/ManagementPage'
+import { PrivacyPage } from '@/pages/PrivacyPage'
 import { TransactionFormPage } from '@/pages/TransactionFormPage'
 
 // A 401 from any call means the session is gone (cookie expired, user deleted): refetch
@@ -38,6 +39,7 @@ const router = createBrowserRouter([
   { path: '/', element: <LandingPage /> },
   { path: '/login', element: <LoginPage /> },
   { path: '/logout', element: <LogoutPage /> },
+  { path: '/privacy', element: <PrivacyPage /> },
   { path: '/management', element: <RequireAuth><ManagementPage /></RequireAuth> },
   // phones: add / edit one transaction (pages/TransactionFormPage)
   { path: '/management/new', element: <RequireAuth><TransactionFormPage /></RequireAuth> },
