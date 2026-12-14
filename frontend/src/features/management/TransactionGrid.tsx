@@ -11,6 +11,7 @@ import type { Category, Transaction } from '@/types'
 
 import { CategoryTag } from './CategoryChip'
 import { fromTransaction, isBlank, rowIssues, type DraftAction, type DraftRow, type Field } from './draftRows'
+import { ExtractButton } from './ExtractButton'
 import { ImportButton } from './ImportButton'
 import type { SavedAction, SavedState } from './savedChanges'
 
@@ -133,6 +134,7 @@ export function TransactionGrid({
           <Plus /> Add row
         </Button>
         <ImportButton notebookId={notebookId} categories={categories} dispatch={dispatch} />
+        <ExtractButton notebookId={notebookId} dispatch={dispatch} />
         <span className="text-sm text-neutral-500">
           {readyCount} of {startedCount} new row{startedCount === 1 ? '' : 's'} ready
         </span>

@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { useMemo, useRef, useState, type Dispatch } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 
@@ -13,13 +13,33 @@ import { formatSatang } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import type { Category, Transaction } from '@/types'
 
+import type { DraftAction, DraftRow } from './draftRows'
+import { ExtractDialog } from './ExtractButton'
+import { MobileDraftZone } from './MobileDraftZone'
+
 const action =
   'inline-flex h-9 items-center gap-1.5 border-2 border-black bg-white px-3 text-sm text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black'
 
 // Management on phones: the notebook's transactions as cards, newest first. A card opens to
 // Edit (the form page) or Delete; the + button adds one on the same page. Every change is
-// saved right away (desktop's grid batches them behind its Save button instead).
-export function MobileTransactionList({ notebookId, categories }: { notebookId: string; categories: Category[] }) {
+// saved right away (desktop's grid batches them behind its Save button instead), except the
+// rows read by AI (the ✨ button): they wait in the new-rows zone on top until its Save.
+export function MobileTransactionList({
+  notebookId,
+  categories,
+  drafts,
+  dispatch,
+  saving,
+  onSaveDrafts,
+}: {
+  notebookId: string
+  categories: Category[]
+  drafts: DraftRow[] // this notebook's unsaved rows (ManagementPage's draft state)
+  dispatch: Dispatch<DraftAction>
+  saving: boolean
+  onSaveDrafts: (rows: DraftRow[]) => void
+}) {
+  const [reading, setReading] = useState(false) // the Read with AI popup is open
   const scrollRef = useRef<HTMLDivElement>(null)
   const sentinelRef = useRef<HTMLLIElement>(null)
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
@@ -38,7 +58,9 @@ export function MobileTransactionList({ notebookId, categories }: { notebookId: 
 
   return (
     <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto bg-white">
-      <ul aria-label="Transactions" className="pb-24">
+      <MobileDraftZone notebookId={notebookId} rows={drafts} categories={categories} dispatch={dispatch} saving={saving} onSave={onSaveDrafts} />
+      {/* pb-40 keeps the last card clear of the two floating buttons */}
+      <ul aria-label="Transactions" className="pb-40">
         {rows.map((tx) => (
           <TransactionCard
             key={tx.id}
@@ -67,6 +89,18 @@ export function MobileTransactionList({ notebookId, categories }: { notebookId: 
           </li>
         )}
       </ul>
+
+      {/* Read with AI, stacked above + */}
+      <button
+        type="button"
+        onClick={() => setReading(true)}
+        aria-label="Read with AI"
+        title="Read with AI: a note, a receipt or a slip"
+        className="fixed bottom-[calc(140px+env(safe-area-inset-bottom))] right-4 z-40 flex size-14 items-center justify-center border-2 border-black bg-white text-black shadow-[5px_5px_0_0_var(--color-lime)] active:translate-x-0.5 active:translate-y-0.5 active:shadow-[3px_3px_0_0_var(--color-lime)]"
+      >
+        <Sparkles className="size-6" strokeWidth={2.25} />
+      </button>
+      <ExtractDialog open={reading} onOpenChange={setReading} notebookId={notebookId} dispatch={dispatch} />
 
       {/* above BottomNav (56px + the safe area), like SaveBar */}
       <Link

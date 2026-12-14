@@ -18,7 +18,11 @@ const (
 	// a 1 MB file (handler maxImportBytes) plus the multipart headers around it
 	importBodyLimit = 1024*1024 + 16*1024
 	importPath      = "/notebooks/:id/transactions/import"
-	authRateLimit   = 60 // register + login per minute, shared (see the auth routes)
+	// a 4 MB picture or PDF (handler maxExtractBytes), a note and the multipart headers
+	extractBodyLimit = 4*1024*1024 + 64*1024
+	extractPath      = "/notebooks/:id/transactions/extract"
+	extractRateLimit = 10 // AI reads per minute per user, so one user can't spend the free quota
+	authRateLimit    = 60 // register + login per minute, shared (see the auth routes)
 )
 
 // originSecret is ORIGIN_SECRET: empty when the API is reached directly (local, CI), set when
@@ -41,7 +45,7 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	e.Use(middleware.BodyLimitWithConfig(middleware.BodyLimitConfig{
 		LimitBytes: bodyLimit,
 		Skipper: func(c *echo.Context) bool {
-			return c.Path() == batchPath || c.Path() == changesPath || c.Path() == importPath
+			return c.Path() == batchPath || c.Path() == changesPath || c.Path() == importPath || c.Path() == extractPath
 		},
 	}))
 	// before the JWT groups, so a preflight (OPTIONS, no token) gets 204 instead of 401,
@@ -104,6 +108,18 @@ func NewServer(h *handler.UserHandler, auth *handler.AuthHandler, nb *handler.No
 	notebooks.POST("/:id/transactions/batch", tx.CreateBatch, middleware.BodyLimit(batchBodyLimit))
 	// a CSV or XLSX file (multipart field "file") read into rows; saves nothing
 	notebooks.POST("/:id/transactions/import", tx.Import, middleware.BodyLimit(importBodyLimit))
+	// a note and/or a picture or PDF (fields "text", "file") read into rows by an AI model;
+	// saves nothing. Limited per user (429), after the JWT so the user id is known.
+	extractLimit := middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
+		Store: middleware.NewRateLimiterMemoryStoreWithConfig(
+			middleware.RateLimiterMemoryStoreConfig{Rate: extractRateLimit / 60.0, Burst: extractRateLimit},
+		),
+		IdentifierExtractor: func(c *echo.Context) (string, error) { return appmw.UserID(c).String(), nil },
+		DenyHandler: func(*echo.Context, string, error) error {
+			return echo.NewHTTPError(http.StatusTooManyRequests, "too many reads; try again in a minute")
+		},
+	})
+	notebooks.POST("/:id/transactions/extract", tx.Extract, middleware.BodyLimit(extractBodyLimit), extractLimit)
 
 	categories := e.Group("/categories", requireAuth)
 	categories.GET("", cat.List)

@@ -327,3 +327,70 @@ func TestImportBodyLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractLimits(t *testing.T) {
+	const secret = "test-secret"
+	// a nil service and no extractor: a file that isn't a picture gets 400, and a note 503,
+	// before the handler would call either
+	server := NewServer(nil, nil, nil, nil, handler.NewTransactionHandler(nil), activeUsers{}, secret, []string{allowedOrigin}, "", nil)
+	tokenFor := func(sub string) string {
+		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+			Subject:   sub,
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		}).SignedString([]byte(secret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	post := func(token string, fileSize int) *httptest.ResponseRecorder {
+		var body strings.Builder
+		w := multipart.NewWriter(&body)
+		if fileSize > 0 {
+			part, err := w.CreateFormFile("file", "a.txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			part.Write([]byte(strings.Repeat("a", fileSize)))
+		} else {
+			w.WriteField("text", "lunch 50")
+		}
+		w.Close()
+		request := httptest.NewRequest(http.MethodPost, "/notebooks/0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7d/transactions/extract", strings.NewReader(body.String()))
+		request.Header.Set(echo.HeaderContentType, w.FormDataContentType())
+		request.Header.Set(echo.HeaderAuthorization, "Bearer "+token)
+		recorder := httptest.NewRecorder()
+		server.ServeHTTP(recorder, request)
+		return recorder
+	}
+
+	alice := tokenFor("0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7d")
+	t.Run("over the 64 KB of other routes, under 4 MB", func(t *testing.T) {
+		recorder := post(alice, 3*1024*1024)
+		if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "must be a JPEG") {
+			t.Fatalf("got %d %.200s, want the handler's file type error", recorder.Code, recorder.Body)
+		}
+	})
+	t.Run("over the route's limit", func(t *testing.T) {
+		if recorder := post(alice, 4*1024*1024+100*1024); recorder.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("status = %d, want 413", recorder.Code)
+		}
+	})
+
+	t.Run("rate limited per user", func(t *testing.T) {
+		bob := tokenFor("0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7e")
+		for i := range extractRateLimit {
+			if recorder := post(bob, 0); recorder.Code != http.StatusServiceUnavailable {
+				t.Fatalf("request %d: status = %d, want 503 (no API key)", i+1, recorder.Code)
+			}
+		}
+		if recorder := post(bob, 0); recorder.Code != http.StatusTooManyRequests || !strings.Contains(recorder.Body.String(), "too many reads; try again in a minute") {
+			t.Fatalf("past the limit: got %d %s, want 429 with the app's message", recorder.Code, recorder.Body)
+		}
+		// another user has a quota of their own
+		carol := tokenFor("0192f0c4-7a3e-7b8a-9c1d-2e3f4a5b6c7f")
+		if recorder := post(carol, 0); recorder.Code != http.StatusServiceUnavailable {
+			t.Fatalf("another user: status = %d, want 503", recorder.Code)
+		}
+	})
+}

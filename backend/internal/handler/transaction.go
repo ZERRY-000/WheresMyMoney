@@ -27,7 +27,8 @@ const (
 )
 
 type TransactionHandler struct {
-	svc *service.TransactionService
+	svc       *service.TransactionService
+	extractor service.Extractor // nil (no GEMINI_API_KEY): POST .../transactions/extract answers 503
 }
 
 func NewTransactionHandler(svc *service.TransactionService) *TransactionHandler {

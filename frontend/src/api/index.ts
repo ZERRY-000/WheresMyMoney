@@ -305,6 +305,23 @@ export function importTransactions(notebookId: string, file: File): Promise<Impo
 }
 
 /**
+ * POST /notebooks/:id/transactions/extract: an AI model (Gemini) reads transactions out of a
+ * note, a picture (JPEG, PNG, WebP) or a PDF, up to 4 MB, and answers like import: the rows
+ * as transaction bodies (row = position in the model's list) plus the ones that failed the
+ * checks. Nothing is saved. 400 for nothing sent or a file of another type, 404 if the
+ * notebook isn't the user's, 413 over 4 MB, 429 past 10 a minute or the model's free quota,
+ * 502 when the model fails, 503 when the server has no Gemini key. eachItem: a receipt gives
+ * one row per item bought instead of one row for its total.
+ */
+export function extractTransactions(notebookId: string, input: { text: string; file: File | null; eachItem: boolean }): Promise<ImportResult> {
+  const form = new FormData()
+  if (input.text.trim()) form.append('text', input.text)
+  if (input.file) form.append('file', input.file)
+  if (input.eachItem) form.append('each_item', 'true') // a receipt: a row per item, not one for its total
+  return request('POST', `/notebooks/${notebookId}/transactions/extract`, form)
+}
+
+/**
  * POST /transactions/changes: saves new rows (each in its notebook), edited rows (every
  * field replaced, as PUT /transactions/:id) and deleted rows in one DB transaction, 1 to
  * 500 items in all. 200 with the saved rows, each list in the order sent. If anything is

@@ -53,6 +53,10 @@ func main() {
 	nbH := handler.NewNotebookHandler(service.NewNotebookService(nbRepo))
 	catH := handler.NewCategoryHandler(service.NewCategoryService(catRepo))
 	txH := handler.NewTransactionHandler(service.NewTransactionService(repository.NewTransactionRepository(pool), nbRepo, catRepo))
+	// Read with AI only when a Gemini API key is configured (not in CI or e2e)
+	if cfg.GeminiAPIKey != "" {
+		txH.WithExtractor(service.NewGemini(cfg.GeminiAPIKey, cfg.GeminiModel))
+	}
 	// Sign in with Google only when a Google OAuth client is configured (not in CI or e2e)
 	var googleH *handler.GoogleAuthHandler
 	if cfg.GoogleClientID != "" {

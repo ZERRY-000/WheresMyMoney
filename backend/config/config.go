@@ -20,6 +20,7 @@ const (
 	minOriginSecretLen = 32
 	// the Google callback through Vite's /api proxy
 	defaultGoogleRedirectURL = "http://localhost:5173/api/auth/google/callback"
+	defaultGeminiModel       = "gemini-flash-lite-latest"
 )
 
 type Config struct {
@@ -41,6 +42,12 @@ type Config struct {
 	GoogleClientID     string
 	GoogleClientSecret string
 	GoogleRedirectURL  string
+	// Read with AI (POST /notebooks/:id/transactions/extract): a Gemini API key from Google AI
+	// Studio. Empty (CI, e2e) turns it off: the route answers 503. GeminiModel is the model id;
+	// the default alias follows Google's newest Flash-Lite, which reads pictures and PDFs and
+	// has the largest free quota.
+	GeminiAPIKey string
+	GeminiModel  string
 }
 
 func Load() (*Config, error) {
@@ -70,6 +77,9 @@ func Load() (*Config, error) {
 		GoogleClientID:     strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
 		GoogleClientSecret: strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")),
 		GoogleRedirectURL:  getEnv("GOOGLE_REDIRECT_URL", defaultGoogleRedirectURL),
+
+		GeminiAPIKey: strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
+		GeminiModel:  strings.TrimSpace(getEnv("GEMINI_MODEL", defaultGeminiModel)),
 	}
 	if cfg.JWTSecret == "" {
 		return nil, errors.New("JWT_SECRET is required")

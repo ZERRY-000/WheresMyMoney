@@ -37,10 +37,11 @@ export function ManagementPage() {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const rows = selectedId ? (drafts[selectedId] ?? []) : []
 
-  // Like a spreadsheet, there is always at least one empty row to type into.
+  // Like a spreadsheet, the grid always has at least one empty row to type into. Phones have
+  // no grid: their drafts are only the rows read by AI.
   useEffect(() => {
-    if (selectedId && rows.length === 0) dispatch({ kind: 'add', notebookId: selectedId })
-  }, [selectedId, rows.length])
+    if (isDesktop && selectedId && rows.length === 0) dispatch({ kind: 'add', notebookId: selectedId })
+  }, [isDesktop, selectedId, rows.length])
 
   const pending = collectPending(drafts, saved, byId)
   const pendingByNotebook = countByNotebook(drafts, saved)
@@ -139,7 +140,18 @@ export function ManagementPage() {
           // Phones: cards, saved one at a time on their own page; no grid, chips or Save bar.
           <main className="flex min-h-0 min-w-0 flex-1 flex-col">
             {selectedId ? (
-              <MobileTransactionList key={selectedId} notebookId={selectedId} categories={categories.data ?? []} />
+              <MobileTransactionList
+                key={selectedId}
+                notebookId={selectedId}
+                categories={categories.data ?? []}
+                drafts={rows}
+                dispatch={dispatch}
+                saving={save.isPending}
+                // the zone's Save: only its rows, all or nothing (a bad row comes back red)
+                onSaveDrafts={(ready) =>
+                  save.mutate({ creates: ready.map((row) => ({ notebookId: selectedId, row })), updates: [], deletes: [], notReady: 0, total: ready.length })
+                }
+              />
             ) : (
               <p className="p-8 text-neutral-400">{notebooks.isPending ? 'Loading…' : 'No notebooks yet. Tap the bar above to add one.'}</p>
             )}
