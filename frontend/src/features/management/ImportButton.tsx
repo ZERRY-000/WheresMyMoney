@@ -5,13 +5,12 @@ import { toast } from 'sonner'
 
 import { importTransactions } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { AuthButton } from '@/features/auth/AuthInputs'
 import type { Category, ImportItem, ImportResult } from '@/types'
 
 import { fromImport, type DraftAction } from './draftRows'
 import { applyMatches, unmatchedGroups, type UnmatchedGroup } from './importMatch'
 import { MatchCategoriesDialog } from './MatchCategoriesDialog'
+import { SkippedRowsDialog } from './SkippedRowsDialog'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -90,45 +89,23 @@ export function ImportButton({
         />
       )}
 
-      <Dialog open={skipped !== null} onOpenChange={(open) => !open && setSkipped(null)}>
-        <DialogContent className="max-w-[min(640px,calc(100%-32px))] border-2 border-black">
-          {skipped && (
-            <div className="flex flex-col items-start gap-4 px-6 pb-8 pt-6 sm:px-10">
-              <DialogTitle className="select-none pr-10 text-[32px] leading-[42px] text-black [text-shadow:3px_3px_0_var(--color-lime)]">
-                Rows not imported
-              </DialogTitle>
-              <DialogDescription className="text-base text-black">
-                {skipped.added > 0
-                  ? `${plural(skipped.added, 'row')} of ${skipped.file} ${skipped.added === 1 ? 'was' : 'were'} added. `
-                  : `Nothing in ${skipped.file} could be added. `}
-                {plural(skipped.errors.length, 'row')} could not be read. Fix {skipped.errors.length === 1 ? 'it' : 'them'} in the file and import again, or type{' '}
-                {skipped.errors.length === 1 ? 'it' : 'them'} in.
-              </DialogDescription>
-              <div className="max-h-[40vh] w-full overflow-auto border border-neutral-300">
-                <table className="w-full border-collapse text-sm">
-                  <thead className="sticky top-0 bg-neutral-100 text-left text-neutral-600">
-                    <tr>
-                      <th className="w-20 border-b border-neutral-300 px-3 py-1.5 font-medium">Row</th>
-                      <th className="border-b border-neutral-300 px-3 py-1.5 font-medium">Problem</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {skipped.errors.map((e) => (
-                      <tr key={e.row} className="border-b border-neutral-200 last:border-0">
-                        <td className="px-3 py-1.5 tabular-nums">{e.row}</td>
-                        <td className="px-3 py-1.5 text-red-600">{e.message}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <AuthButton type="button" autoFocus onClick={() => setSkipped(null)}>
-                OK
-              </AuthButton>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <SkippedRowsDialog
+        open={skipped !== null}
+        title="Rows not imported"
+        description={
+          skipped && (
+            <>
+              {skipped.added > 0
+                ? `${plural(skipped.added, 'row')} of ${skipped.file} ${skipped.added === 1 ? 'was' : 'were'} added. `
+                : `Nothing in ${skipped.file} could be added. `}
+              {plural(skipped.errors.length, 'row')} could not be read. Fix {skipped.errors.length === 1 ? 'it' : 'them'} in the file and import again, or type{' '}
+              {skipped.errors.length === 1 ? 'it' : 'them'} in.
+            </>
+          )
+        }
+        errors={skipped?.errors ?? []}
+        onClose={() => setSkipped(null)}
+      />
     </>
   )
 }

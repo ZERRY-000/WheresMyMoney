@@ -43,6 +43,16 @@ export function PrivacyPage() {
           </p>
         </Section>
 
+        <Section title="Read with AI">
+          <p>
+            If you use Read with AI, the note, picture or PDF you give it, with the names of your categories, is sent
+            to Google’s Gemini API to find the transactions in it. We use Gemini’s free tier, where Google may keep
+            what is sent and use it to improve its products, and people at Google may read it. Leave out what you
+            don’t want to share, such as account numbers. We don’t keep the file; only the rows you choose to save are
+            stored. Nothing is sent to Google unless you use this feature.
+          </p>
+        </Section>
+
         <Section title="Cookies">
           <p>
             One cookie keeps you logged in. Signing in with Google also sets a few short-lived cookies that protect
