@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>handler/transaction_extract.go</title>
+<style>
+  :root {
+    --bg: #fafaf9; --fg: #1c1917; --muted: #57534e; --border: #e7e5e4;
+    --card: #ffffff; --code-bg: #f5f5f4; --accent: #0f766e; --err: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --muted: #a8a29e; --border: #44403c;
+      --card: #292524; --code-bg: #0c0a09; --accent: #2dd4bf; --err: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+  }
+  main { max-width: 820px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.2rem; margin: 40px 0 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+  h3 { font-size: 1rem; margin: 24px 0 8px; color: var(--muted); }
+  p { margin: 8px 0; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  code { font: 0.9em ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  h1 code, h2 code { background: none; padding: 0; color: var(--accent); }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td:first-child { white-space: nowrap; }
+  ol { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .err { color: var(--err); font-weight: 600; }
+  /* snippets are always dark, whatever the page theme */
+  pre, .code { --snip-bg: #0d1117; --snip-fg: #e6edf3; --snip-muted: #8b949e; --snip-border: #30363d; }
+  pre { background: var(--snip-bg); color: var(--snip-fg); border: 1px solid var(--snip-border); border-radius: 8px; padding: 12px 14px; overflow-x: auto; margin: 12px 0; }
+  pre code { background: none; color: inherit; padding: 0; font-size: 0.85rem; line-height: 1.55; }
+  pre .c { color: var(--snip-muted); font-style: italic; }
+  /* Go syntax colors, filled in by the script at the bottom */
+  .t-kw  { color: #ff7b72; }                     /* func, return, if, var, const, nil */
+  .t-ty  { color: #7ee787; }                     /* string, error, any, pkg.Type */
+  .t-fn  { color: #d2a8ff; }                     /* function and method names */
+  .t-pkg { color: #79c0ff; }                     /* package names: echo, jwt, strings */
+  .t-par { color: #ffa657; font-style: italic; } /* parameters: secret, next, c */
+  .t-str { color: #a5d6ff; }                     /* "strings" */
+  .t-num { color: #79c0ff; }
+  .t-op  { color: #56d4dd; }                     /* := == ! || & * . , */
+  .t-pun { color: #e3b341; }                     /* ( ) [ ] { } */
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; background: #0d1117; border: 1px solid #30363d; border-radius: 8px;
+    padding: 8px 14px; margin: 12px 0; font: 0.8rem ui-monospace, "Cascadia Code", Consolas, monospace; color: #e6edf3; }
+  /* code block where each line is its own div, so a step can be colored across full lines */
+  .code { background: var(--snip-bg); color: var(--snip-fg); border: 1px solid var(--snip-border); border-radius: 8px; padding: 12px 0; overflow-x: auto; margin: 12px 0;
+    font: 0.85rem/1.55 ui-monospace, "Cascadia Code", Consolas, monospace; tab-size: 4; }
+  .code > div { white-space: pre; padding: 0 14px; min-height: 1.55em; border-left: 3px solid transparent; }
+  .code .c { color: var(--snip-muted); font-style: italic; }
+  .s1 { --step: #2563eb; } .s2 { --step: #9333ea; } .s3 { --step: #d97706; } .s4 { --step: #16a34a; }
+  /* lighter shades of the same step colors, readable on the dark snippet background */
+  .code .s1 { --step: #60a5fa; } .code .s2 { --step: #c084fc; } .code .s3 { --step: #fbbf24; } .code .s4 { --step: #4ade80; }
+  .code > div.s1, .code > div.s2, .code > div.s3, .code > div.s4 {
+    border-left-color: var(--step); background: color-mix(in srgb, var(--step) 16%, transparent); }
+  .steps { list-style: none; padding: 0; }
+  .steps li { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-left: 3px solid var(--step); border-radius: 4px;
+    background: color-mix(in srgb, var(--step) 10%, transparent); }
+  .badge { flex: none; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%;
+    background: var(--step); color: #fff; font-size: 0.8rem; font-weight: 700; }
+  html { scroll-behavior: smooth; }
+  h2 { scroll-margin-top: 16px; }
+  h2:target { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 25%, transparent); } to { background: transparent; } }
+  .toc { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; margin: 16px 0; }
+  .toc strong { font-size: 0.85rem; color: var(--muted); }
+  .toc ul { margin: 4px 0 0; padding-left: 20px; }
+  .toc a, h2 .top { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc li { margin: 8px 0; }
+  .toc .desc { display: block; color: var(--muted); font-size: 0.9rem; }
+  h2 .top { float: right; font-size: 0.8rem; font-weight: 400; }
+  /* names in snippets that jump to their section */
+  .code a, pre a { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .code a:hover, pre a:hover { text-decoration-style: solid; }
+  .note { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1><code>handler/transaction_extract.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/handler/transaction_extract.go</code> · <a href="transaction_extract.en.html">English</a></p>
+  <p>handler <code>POST /notebooks/:id/transactions/extract</code> ("Read with AI"): ให้ AI model อ่านรายการเงินจากโน้ต รูป หรือ PDF ที่ user ส่งมา แล้วตอบเป็นรายการทีละแถว <b>ไม่บันทึกอะไรลง DB</b>
+    คำตอบมีรูปเดียวกับ <a href="transaction_import.html">import</a> คือ <code>{ items, errors }</code> และทุกแถวผ่านการตรวจแบบเดียวกับแถวของไฟล์ที่ import หน้า Management จึงแสดงเป็นแถว draft ให้ user ตรวจแล้วบันทึกตามปกติ
+    ส่วนที่เรียก model อยู่ใน <a href="../service/extract.html">service/extract.go</a> (Gemini) เป็น method ของ <code>TransactionHandler</code> (อยู่ใน <a href="transaction.html">handler/transaction.go</a>)</p>
+
+  <div class="table-wrap"><table>
+    <tr><th>Method / path</th><th>Handler</th><th>สำเร็จ</th><th>error</th></tr>
+    <tr><td><code>POST /notebooks/:id/transactions/extract</code> (multipart field <code>text</code>, <code>file</code>, <code>each_item</code>)</td><td><a href="#Extract"><code>Extract</code></a></td><td>200 <code>{ items, errors }</code></td><td>400, 401, 404, 413, 429, 502, 503</td></tr>
+  </table></div>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#maxExtractBytes"><code>const maxExtractBytes, maxExtractTextLen, extractTimeout</code></a>
+        <span class="desc">ขนาดไฟล์ ความยาวโน้ต และเวลาที่ให้ model สูงสุด</span></li>
+      <li><a href="#extractTypes"><code>var extractTypes</code></a>
+        <span class="desc">ชนิดไฟล์ที่ส่งให้ model: JPEG, PNG, WebP, PDF</span></li>
+      <li><a href="#WithExtractor"><code>(h *TransactionHandler) WithExtractor(ex service.Extractor) *TransactionHandler</code></a>
+        <span class="desc">เปิด route นี้ ถ้าไม่เรียก route ตอบ 503</span></li>
+      <li><a href="#Extract"><code>(h *TransactionHandler) Extract(c *echo.Context) error</code></a>
+        <span class="desc">ตรวจโน้ตและไฟล์ ถาม model แล้วตอบ 200 พร้อมแถวที่ตรวจแล้ว</span></li>
+      <li><a href="#extractedRows"><code>extractedRows(rows []service.ExtractedRow, categories []model.Category, now time.Time) importResponse</code></a>
+        <span class="desc">แถวจาก model → <code>{ items, errors }</code> ด้วยการตรวจแถวแบบ import</span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">ผูก route, ต่อใน main.go, เรียกจาก curl, เรียกจาก frontend</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="maxExtractBytes"><a id="maxExtractTextLen"></a><a id="extractTimeout"></a><code>const maxExtractBytes, maxExtractTextLen, extractTimeout</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <div class="legend">
+    <span class="t-kw">keyword</span><span class="t-ty">type</span><span class="t-fn">function</span><span class="t-pkg">package</span>
+    <span class="t-par">parameter</span><span class="t-str">"string"</span><span class="t-op">operator := ! &amp; *</span><span class="t-pun">( ) { } [ ]</span>
+  </div>
+  <p>ขีดจำกัดของสิ่งที่ user ส่งมา และเวลาที่ให้ model ทำงาน</p>
+  <pre><code class="go">const (
+	maxExtractBytes   = 4 * 1024 * 1024 <span class="c">// the picture or PDF; Vercel takes at most 4.5 MB a request</span>
+	maxExtractTextLen = 5000            <span class="c">// characters of the note</span>
+	<span class="c">// under the server's 30 s WriteTimeout, so a slow model still gets a JSON error back</span>
+	extractTimeout = 28 * time.Second
+)</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>ค่า</th><th>ใช้ที่</th></tr>
+    <tr><td><code>maxExtractBytes</code></td><td>4 MB</td><td>ไฟล์ใหญ่กว่านี้ <span class="err">413</span> Vercel รับได้ไม่เกิน 4.5 MB ต่อ request route นี้มี body limit ของตัวเอง 4 MB + 64 KB เผื่อโน้ตและ header ของ multipart (<code>extractBodyLimit</code> ใน <code>router.go</code>)</td></tr>
+    <tr><td><code>maxExtractTextLen</code></td><td>5000</td><td>จำนวนตัวอักษร (นับ rune ไม่ใช่ byte ภาษาไทยจึงนับเท่าภาษาอังกฤษ) ของโน้ตหลัง trim เกินนี้ <span class="err">400</span></td></tr>
+    <tr><td><code>extractTimeout</code></td><td>28 วินาที</td><td>deadline ของการเรียก model ตั้งให้น้อยกว่า <code>WriteTimeout</code> 30 วินาทีของ server ถ้า model ช้า client ยังได้ JSON error (<span class="err">502</span>) กลับไป ไม่ใช่ connection ถูกตัด</td></tr>
+  </table></div>
+
+  <h2 id="extractTypes"><code>var extractTypes</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>MIME type ที่ไฟล์เป็นได้ ดูจากเนื้อไฟล์ (<code>http.DetectContentType</code>) ไม่ใช่จากชื่อไฟล์หรือ <code>Content-Type</code> ที่ browser ส่งมา เป็นชนิดที่ส่งให้ model ได้ตรงๆ</p>
+  <pre><code class="go"><span class="c">// extractTypes are the files the model is sent, by the type their bytes sniff as.</span>
+var extractTypes = []string{"image/jpeg", "image/png", "image/webp", "application/pdf"}</code></pre>
+
+  <h2 id="WithExtractor"><code>(h *TransactionHandler) WithExtractor(ex service.Extractor) *TransactionHandler</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ตั้ง <a href="../service/extract.html#Extractor"><code>Extractor</code></a> ที่ handler ใช้ แล้วคืน handler ตัวเดิม <code>main.go</code> เรียกเฉพาะตอนตั้ง <code>GEMINI_API_KEY</code> ไว้ ถ้าไม่ได้ตั้ง <code>h.extractor</code> เป็น <code>nil</code> และ <code>Extract</code> ตอบ <span class="err">503</span></p>
+  <pre><code class="go"><span class="c">// WithExtractor turns on POST /notebooks/:id/transactions/extract. Without it (no</span>
+<span class="c">// GEMINI_API_KEY) the route answers 503.</span>
+func (h *TransactionHandler) WithExtractor(ex service.Extractor) *TransactionHandler {
+	h.extractor = ex
+	return h
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>ex</code></td><td>ตัวอ่านรายการ: <code>*service.Gemini</code> ในแอปจริง ตัวปลอมใน test</td></tr>
+  </table></div>
+
+  <h2 id="Extract"><code>(h *TransactionHandler) Extract(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>อ่าน multipart field <code>text</code> (โน้ต) <code>file</code> (รูปหรือ PDF เช่น ใบเสร็จ หรือสลิปโอนเงิน) และ <code>each_item</code> ถาม model แล้วตอบ <code>200</code> พร้อมแถว ต้องมี <code>text</code> หรือ <code>file</code> อย่างน้อยหนึ่งอย่าง ส่งทั้งคู่ก็ได้ <code>each_item=true</code> ทำให้ใบเสร็จออกมาหนึ่งแถวต่อสินค้าหนึ่งรายการ แทนที่จะเป็นแถวเดียวของยอดรวม</p>
+  <div class="code">
+<div><span class="c">// Extract is POST /notebooks/:id/transactions/extract: an AI model reads transactions out of</span></div>
+<div><span class="c">// a note (multipart field "text"), a picture or PDF (field "file", e.g. a receipt or a</span></div>
+<div><span class="c">// transfer slip), or both; each_item=true makes a receipt one row per item instead of one</span></div>
+<div><span class="c">// for its total. It answers like Import, { items, errors }, with row being the</span></div>
+<div><span class="c">// position in the model's list. Nothing is saved: the client shows the rows as drafts for</span></div>
+<div><span class="c">// the user to check, since a model can misread. Every row goes through the same checks as a</span></div>
+<div><span class="c">// row of an imported file.</span></div>
+<div>func (h *TransactionHandler) Extract(c *echo.Context) error {</div>
+<div class="s1">	nbID, err := notebookID(c)</div>
+<div class="s1">	if err != nil {</div>
+<div class="s1">		return err</div>
+<div class="s1">	}</div>
+<div class="s1">	<span class="c">// the file first: it parses the multipart body and so reports a body over the limit (413),</span></div>
+<div class="s1">	<span class="c">// which FormValue would swallow</span></div>
+<div class="s1">	var file []byte</div>
+<div class="s1">	var mimeType string</div>
+<div class="s1">	fh, err := c.FormFile("file")</div>
+<div class="s1">	switch {</div>
+<div class="s1">	case errors.Is(err, echo.ErrStatusRequestEntityTooLarge):</div>
+<div class="s1">		return err</div>
+<div class="s1">	case errors.Is(err, http.ErrMissingFile), errors.Is(err, http.ErrNotMultipart):</div>
+<div class="s1">		<span class="c">// a note alone is fine</span></div>
+<div class="s1">	case err != nil:</div>
+<div class="s1">		return echo.NewHTTPError(http.StatusBadRequest, "cannot read file")</div>
+<div class="s1">	default:</div>
+<div class="s1">		if fh.Size &gt; maxExtractBytes {</div>
+<div class="s1">			return echo.NewHTTPError(http.StatusRequestEntityTooLarge, "file must be at most 4 MB")</div>
+<div class="s1">		}</div>
+<div class="s1">		f, err := fh.Open()</div>
+<div class="s1">		if err != nil {</div>
+<div class="s1">			return err</div>
+<div class="s1">		}</div>
+<div class="s1">		defer f.Close()</div>
+<div class="s1">		if file, err = io.ReadAll(io.LimitReader(f, maxExtractBytes+1)); err != nil {</div>
+<div class="s1">			return err</div>
+<div class="s1">		}</div>
+<div class="s1">		<span class="c">// by the bytes, not the name or the browser's Content-Type</span></div>
+<div class="s1">		mimeType = strings.SplitN(http.DetectContentType(file), ";", 2)[0]</div>
+<div class="s1">		if !slices.Contains(extractTypes, mimeType) {</div>
+<div class="s1">			return echo.NewHTTPError(http.StatusBadRequest, "file must be a JPEG, PNG or WebP picture, or a PDF")</div>
+<div class="s1">		}</div>
+<div class="s1">	}</div>
+<div class="s2">	text := strings.TrimSpace(c.FormValue("text"))</div>
+<div class="s2">	if utf8.RuneCountInString(text) &gt; maxExtractTextLen {</div>
+<div class="s2">		return echo.NewHTTPError(http.StatusBadRequest, "text must be at most 5000 characters")</div>
+<div class="s2">	}</div>
+<div class="s2">	if text == "" &amp;&amp; file == nil {</div>
+<div class="s2">		return echo.NewHTTPError(http.StatusBadRequest, "text or file is required")</div>
+<div class="s2">	}</div>
+<div class="s2">	if h.extractor == nil {</div>
+<div class="s2">		return echo.NewHTTPError(http.StatusServiceUnavailable, "reading with AI is not set up on this server")</div>
+<div class="s2">	}</div>
+<div></div>
+<div class="s3">	categories, err := h.svc.ImportCategories(c.Request().Context(), middleware.UserID(c), nbID)</div>
+<div class="s3">	if err != nil {</div>
+<div class="s3">		return transactionErr(err)</div>
+<div class="s3">	}</div>
+<div class="s3">	ctx, cancel := context.WithTimeout(c.Request().Context(), extractTimeout)</div>
+<div class="s3">	defer cancel()</div>
+<div class="s3">	now := time.Now().In(exportZone)</div>
+<div class="s3">	rows, err := h.extractor.Extract(ctx, service.ExtractInput{Text: text, File: file, MIMEType: mimeType, Now: now, Categories: categories, EachItem: c.FormValue("each_item") == "true"})</div>
+<div class="s4">	switch {</div>
+<div class="s4">	case errors.Is(err, service.ErrExtractBusy):</div>
+<div class="s4">		return echo.NewHTTPError(http.StatusTooManyRequests, "the AI is busy (free quota used up); try again in a minute")</div>
+<div class="s4">	case errors.Is(err, service.ErrExtractFailed), errors.Is(err, context.DeadlineExceeded):</div>
+<div class="s4">		return echo.NewHTTPError(http.StatusBadGateway, "the AI could not read it; try again")</div>
+<div class="s4">	case err != nil:</div>
+<div class="s4">		return err</div>
+<div class="s4">	}</div>
+<div class="s4">	return c.JSON(http.StatusOK, extractedRows(rows, categories, now))</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>id สมุดไม่ใช่ UUID → <span class="err">400</span> <code>invalid notebook id</code> อ่านไฟล์ก่อน เพราะ <code>FormFile</code> เป็นตัว parse multipart body จึงรายงาน body ที่เกิน limit ของ route (<span class="err">413</span>) ได้ ส่วน <code>FormValue</code> จะกลืน error นี้ไป ไม่มี field <code>file</code> หรือ body ไม่ใช่ multipart ถือว่าโอเค (มีแต่โน้ต) อ่านไม่ได้ด้วยเหตุอื่น → <span class="err">400</span> <code>cannot read file</code> ไฟล์เกิน 4 MB → <span class="err">413</span> <code>file must be at most 4 MB</code> ดูชนิดจากเนื้อไฟล์ ไม่อยู่ใน <code>extractTypes</code> → <span class="err">400</span> <code>file must be a JPEG, PNG or WebP picture, or a PDF</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>trim โน้ต เกิน 5000 ตัวอักษร → <span class="err">400</span> <code>text must be at most 5000 characters</code> ไม่มีทั้งโน้ตและไฟล์ → <span class="err">400</span> <code>text or file is required</code> ไม่มี extractor (server ไม่มี Gemini key) → <span class="err">503</span> <code>reading with AI is not set up on this server</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>ถึงตอนนี้ค่อยแตะ DB: <code>svc.ImportCategories</code> ตรวจว่าสมุดเป็นของ user (ไม่ใช่ → <span class="err">404</span> <code>notebook not found</code>) และคืน category ทั้งหมด แล้วเรียก model ด้วย deadline 28 วินาที เวลาปัจจุบันเป็นเวลาไทย (<code>exportZone</code>) category ทั้งหมด และ <code>EachItem</code> (true เฉพาะเมื่อ field เป็น <code>"true"</code> พอดี)</span></li>
+    <li class="s4"><span class="badge">4</span><span>error จาก model: <code>ErrExtractBusy</code> (quota ของ model หมด) → <span class="err">429</span> <code>the AI is busy (free quota used up); try again in a minute</code> <code>ErrExtractFailed</code> หรือเลย deadline → <span class="err">502</span> <code>the AI could not read it; try again</code> error อื่น → <span class="err">500</span> ไม่มี error ตอบ <code>200</code> ด้วย <code>extractedRows</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>nbID</code></td><td>id สมุดจาก URL</td></tr>
+    <tr><td><code>file</code></td><td>เนื้อไฟล์ทั้งหมด หรือ <code>nil</code> ถ้าไม่ได้ส่งไฟล์</td></tr>
+    <tr><td><code>mimeType</code></td><td>ชนิดที่ตรวจได้ ตัด parameter ทิ้ง (<code>"text/plain; charset=utf-8"</code> → <code>"text/plain"</code>)</td></tr>
+    <tr><td><code>fh</code></td><td><code>*multipart.FileHeader</code> ของไฟล์: ชื่อ ขนาด และเปิดอ่านได้</td></tr>
+    <tr><td><code>text</code></td><td>โน้ตที่ trim แล้ว</td></tr>
+    <tr><td><code>categories</code></td><td>category ทุกตัวของ user ทั้งสอง type: ส่งให้ model และใช้จับคู่ชื่อ category ของแต่ละแถว</td></tr>
+    <tr><td><code>ctx</code>, <code>cancel</code></td><td>context ของ request ที่มี deadline 28 วินาที</td></tr>
+    <tr><td><code>now</code></td><td>เวลาปัจจุบันแบบเวลาไทย: บอก model ว่า "วันนี้" คือวันไหน และใช้เป็นวันที่ของแถวที่ไม่มีวันที่</td></tr>
+    <tr><td><code>rows</code></td><td>แถวจาก model ทุก field ยังเป็น string</td></tr>
+  </table></div>
+  <div class="note">ลำดับการตรวจมีผล โน้ตหรือไฟล์ที่ผิดได้ 400 / 413 ก่อนอย่างอื่น และ server ที่ไม่มี key ตอบ 503 ก่อนแตะ DB request ไปยังสมุดที่ไม่ใช่ของ user จึงได้ 503 ไม่ใช่ 404 บน server แบบนั้น ส่วน model ถูกเรียกหลังจากรู้แล้วว่าสมุดเป็นของ user เท่านั้น</div>
+  <div class="note">นอกจากนี้ route ยังจำกัดไว้ 10 request ต่อนาทีต่อ user (<span class="err">429</span> <code>too many reads; try again in a minute</code> ดู<a href="#examples">การผูก route</a>) ตัวจำกัดทำงานก่อน handler request ที่ handler ปฏิเสธจึงถูกนับด้วย</div>
+
+  <h2 id="extractedRows"><code>extractedRows(rows []service.ExtractedRow, categories []model.Category, now time.Time) importResponse</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แปลงแถวจาก model เป็น <a href="transaction_import.html#importResponse"><code>importResponse</code></a> ตัวเดียวกับที่ import ตอบ โดยส่งทีละแถวให้ <a href="transaction_import.html#parseImportRow"><code>parseImportRow</code></a> ของ import ผลจาก model จึงไม่ได้รับความเชื่อถือมากกว่าช่องใน CSV: แปลงวันที่และยอดแบบเดียวกัน <code>validate</code> ตัวเดียวกัน จับคู่ category และ warning แบบเดียวกัน</p>
+  <div class="code">
+<div><span class="c">// extractedRows checks the model's rows like the rows of an imported file. A row with no date</span></div>
+<div><span class="c">// is dated today (the prompt asks for that already; this covers a model that forgets).</span></div>
+<div>func extractedRows(rows []service.ExtractedRow, categories []model.Category, now time.Time) importResponse {</div>
+<div class="s1">	byName := map[string]model.Category{}</div>
+<div class="s1">	for _, c := range categories {</div>
+<div class="s1">		byName[c.Type+"|"+strings.ToLower(c.Name)] = c</div>
+<div class="s1">	}</div>
+<div class="s1">	res := importResponse{Items: []importItem{}, Errors: []importRowError{}}</div>
+<div class="s2">	for i, r := range rows {</div>
+<div class="s2">		if strings.TrimSpace(r.Date) == "" {</div>
+<div class="s2">			r.Date = now.Format("2006-01-02")</div>
+<div class="s2">		}</div>
+<div class="s2">		fields := map[string]string{"date": r.Date, "type": r.Type, "category": r.Category, "topic": r.Topic, "detail": r.Detail, "amount": r.Amount}</div>
+<div class="s2">		cell := func(name string) string { return strings.TrimSpace(fields[name]) }</div>
+<div class="s3">		item, err := parseImportRow(cell, byName)</div>
+<div class="s3">		if err != nil {</div>
+<div class="s3">			res.Errors = append(res.Errors, importRowError{Row: i + 1, Message: err.Error()})</div>
+<div class="s3">			continue</div>
+<div class="s3">		}</div>
+<div class="s3">		item.Row = i + 1</div>
+<div class="s3">		res.Items = append(res.Items, item)</div>
+<div class="s3">	}</div>
+<div>	return res</div>
+<div>}</div>
+</div>
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>ทำ map จาก <code>type|ชื่อตัวเล็ก</code> ไป category แบบเดียวกับ <code>parseImport</code> และเริ่มทั้งสองลิสต์เป็น slice ว่าง (JSON ได้ <code>[]</code> ไม่ใช่ <code>null</code>)</span></li>
+    <li class="s2"><span class="badge">2</span><span>แถวที่วันที่ว่างได้วันที่วันนี้ (<code>YYYY-MM-DD</code> จึงเป็นเที่ยงคืน) prompt ขอไว้แล้ว ตรงนี้กันไว้เผื่อ model ลืม แล้วใส่ field ของแถวลง map ให้ <code>cell</code> คืนค่าที่ trim แล้ว</span></li>
+    <li class="s3"><span class="badge">3</span><span><code>parseImportRow</code> อ่านแถว: ยอด (ข้อความบาท เช่น <code>"1,234.50"</code>) แปลงเป็นสตางค์ด้วย <a href="transaction_import.html#parseAmount"><code>parseAmount</code></a> โดยไม่ผ่าน float วันที่ผ่าน <a href="transaction_import.html#parseImportDate"><code>parseImportDate</code></a> สำเร็จเข้า <code>Items</code> ไม่สำเร็จเข้า <code>Errors</code> เลขแถวคือ <code>i + 1</code> คือลำดับในลิสต์ของ model</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>rows</code></td><td>สิ่งที่ model เขียนมา</td></tr>
+    <tr><td><code>now</code></td><td>วันนี้แบบเวลาไทย สำหรับแถวที่ไม่มีวันที่</td></tr>
+    <tr><td><code>byName</code></td><td><code>type|ชื่อตัวเล็ก</code> → category</td></tr>
+    <tr><td><code>fields</code></td><td>แถวในรูปชื่อคอลัมน์ → ข้อความ ใช้ชื่อเดียวกับที่ <code>cell</code> ของ import ใช้</td></tr>
+    <tr><td><code>cell</code></td><td>อ่าน field หนึ่งของแถว แบบ trim แล้ว</td></tr>
+    <tr><td><code>res</code></td><td>body ที่ตอบ</td></tr>
+  </table></div>
+  <div class="table-wrap"><table>
+    <tr><th>แถวจาก model</th><th>ผล (now = 2026-12-14 09:30)</th></tr>
+    <tr><td><code>2026-12-13 12:30</code>, expense, <code>food</code>, ยอด <code>1,234.50</code></td><td>item แถว 1 <code>123450</code> สตางค์ ได้ category Food (ชื่อจับคู่แบบไม่สนตัวพิมพ์เล็กใหญ่)</td></tr>
+    <tr><td>วันที่ <code>""</code>, income, ยอด <code>20</code></td><td>item วันที่ <code>2026-12-14T00:00:00+07:00</code></td></tr>
+    <tr><td>expense ที่ category เป็น <code>Salary</code> (category ของ income)</td><td>item ที่ไม่มี category พร้อม warning <code>category "Salary" is an income category, left empty</code></td></tr>
+    <tr><td>ยอด <code>-5</code></td><td>error <code>amount must be a positive number of baht with at most 2 decimals</code></td></tr>
+    <tr><td>วันที่ <code>yesterday</code></td><td>error <code>date must look like 2026-12-31 18:30 or 31/12/2026</code></td></tr>
+  </table></div>
+  <div class="note">มีแค่ prompt ที่ขอว่าวันที่ต้องไม่เลยวันนี้ <code>parseImportRow</code> ไม่ได้ตรวจ วันที่ในอนาคตที่ model เขียนมาจึงกลับไปเป็น item ได้ prompt ยังขอ detail ไม่เกิน 300 ตัวอักษร แต่ที่ตรวจจริงคือ 1000 ของ <code>validate</code></div>
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>ผูก route (<code>router/router.go</code>) พร้อม body limit ของตัวเองและ rate limit ต่อ user</h3>
+  <pre><code class="go">	<span class="c">// a note and/or a picture or PDF (fields "text", "file") read into rows by an AI model;</span>
+	<span class="c">// saves nothing. Limited per user (429), after the JWT so the user id is known.</span>
+	extractLimit := middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
+		Store: middleware.NewRateLimiterMemoryStoreWithConfig(
+			middleware.RateLimiterMemoryStoreConfig{Rate: extractRateLimit / 60.0, Burst: extractRateLimit},
+		),
+		IdentifierExtractor: func(c *echo.Context) (string, error) { return appmw.UserID(c).String(), nil },
+		DenyHandler: func(*echo.Context, string, error) error {
+			return echo.NewHTTPError(http.StatusTooManyRequests, "too many reads; try again in a minute")
+		},
+	})
+	notebooks.POST("/:id/transactions/extract", tx.Extract, middleware.BodyLimit(extractBodyLimit), extractLimit)</code></pre>
+  <h3>เปิดเฉพาะเมื่อมี key (<code>cmd/api/main.go</code>)</h3>
+  <pre><code class="go">	<span class="c">// Read with AI only when a Gemini API key is configured (not in CI or e2e)</span>
+	if cfg.GeminiAPIKey != "" {
+		txH.WithExtractor(service.NewGemini(cfg.GeminiAPIKey, cfg.GeminiModel))
+	}</code></pre>
+  <h3>เรียกจาก curl</h3>
+<pre><code>curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
+  -H "Authorization: Bearer $TOKEN" -F "text=ข้าวมันไก่ 60 เมื่อวาน" -F "file=@slip.jpg"
+# → 200 {"items":[{"row":1,"category_name":"Food","category_id":"0193…","type":"expense","topic":"ข้าวมันไก่",
+#        "detail":null,"amount":6000,"occurred_at":"2026-12-13T00:00:00+07:00","warnings":[]}],"errors":[]}
+
+curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
+  -H "Authorization: Bearer $TOKEN" -F "file=@notes.txt"
+# → 400 {"message":"file must be a JPEG, PNG or WebP picture, or a PDF"}
+
+# server ที่เปิดโดยไม่มี GEMINI_API_KEY
+curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
+  -H "Authorization: Bearer $TOKEN" -F "text=ข้าวมันไก่ 60"
+# → 503 {"message":"reading with AI is not set up on this server"}</code></pre>
+  <h3>เรียกจาก frontend (<code>frontend/src/api/index.ts</code>)</h3>
+<pre><code>export function extractTransactions(notebookId: string, input: { text: string; file: File | null; eachItem: boolean }): Promise&lt;ImportResult&gt; {
+  const form = new FormData()
+  if (input.text.trim()) form.append('text', input.text)
+  if (input.file) form.append('file', input.file)
+  if (input.eachItem) form.append('each_item', 'true') // a receipt: a row per item, not one for its total
+  return request('POST', `/notebooks/${notebookId}/transactions/extract`, form)
+}</code></pre>
+  <div class="note">หน้าต่าง Read with AI (<code>ExtractButton.tsx</code>) เพิ่ม item เป็นแถว draft ด้วย <code>fromImport</code> ตัวเดียวกับ import หลัง user ตรวจแล้วจึงบันทึกด้วย <code>POST /transactions/changes</code> พร้อม <code>source: "import"</code> แถวใน <code>errors</code> แสดงแยกในอีกกล่องข้อความ</div>
+</main>
+<script>
+// Tiny Go highlighter: wraps tokens of every Go snippet in t-* spans.
+// Comments are already wrapped in span.c by hand and are left alone.
+(() => {
+  // ---- fill these per page ----
+  // names documented on this page; their uses in snippets link to the section (h2 id)
+  const DOCUMENTED = new Set(['maxExtractBytes','maxExtractTextLen','extractTimeout','extractTypes','WithExtractor','extractedRows']);
+  // package names used in the snippets
+  const PKGS = new Set(['context','errors','io','http','slices','strings','time','utf8','echo','middleware','model','service']);
+  // tooltip on those links, in the page language (build.js sets it from cfg.lang)
+  const LINK_TITLE = 'ไปที่ ';
+  // -----------------------------
+
+  const KEYWORDS = new Set(['func', 'return', 'if', 'else', 'var', 'const', 'for', 'range', 'package', 'import',
+    'type', 'struct', 'nil', 'true', 'false', 'switch', 'case', 'default', 'defer', 'go', 'map', 'chan']);
+  const TYPES = new Set(['string', 'error', 'any', 'bool', 'int', 'int64', 'byte', 'rune']);
+  // 1 comment | 2 string | 3 number | 4 identifier | 5 operator | 6 bracket
+  const TOKEN = /(\/\/.*)|("(?:[^"\\\n]|\\.)*"|`[^`]*`)|(\b\d+\b)|([A-Za-z_]\w*)|(:=|==|!=|\|\||&&|[!&*=<>+\-.,;:])|([()[\]{}])/g;
+
+  // parameter names come from `func` lines: an identifier right after ( or , and followed by a type
+  function paramsOf(text) {
+    const params = new Set();
+    for (const line of text.split('\n')) {
+      if (!/\bfunc\b/.test(line)) continue;
+      for (const m of line.matchAll(/[(,]\s*([a-z_]\w*)\s+[*\[\w]/g)) params.add(m[1]);
+    }
+    return params;
+  }
+
+  function classOf(m, text, params) {
+    if (m[1]) return 'c';
+    if (m[2]) return 't-str';
+    if (m[3]) return 't-num';
+    if (m[5]) return 't-op';
+    if (m[6]) return 't-pun';
+    const word = m[0];
+    const before = text.slice(0, m.index);
+    const after = text.slice(m.index + word.length);
+    const afterDot = before.endsWith('.');
+    if (KEYWORDS.has(word)) return 't-kw';
+    if (TYPES.has(word)) return 't-ty';
+    if (!afterDot && params.has(word)) return 't-par';
+    if (after.startsWith('(')) return 't-fn';
+    if (!afterDot && PKGS.has(word) && after.startsWith('.')) return 't-pkg';
+    const qualifier = before.match(/(\w+)\.$/);
+    if (qualifier && PKGS.has(qualifier[1]) && /^[A-Z]/.test(word)) return 't-ty'; // echo.Context, jwt.RegisteredClaims
+    return null;
+  }
+
+  function highlight(text, params) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of text.matchAll(TOKEN)) {
+      const cls = classOf(m, text, params);
+      // link uses, but not the declaration itself (`func JWT`, `const userIDKey`, `type Category`)
+      const isLink = m[4] && DOCUMENTED.has(m[0]) && !/\b(func|const|type|var)\s+$/.test(text.slice(0, m.index));
+      if (!cls && !isLink) continue;
+      if (m.index > last) frag.append(text.slice(last, m.index));
+      const span = document.createElement(isLink ? 'a' : 'span');
+      if (isLink) {
+        span.href = '#' + m[0];
+        span.title = LINK_TITLE + m[0];
+      }
+      if (cls) span.className = cls;
+      span.textContent = m[0];
+      frag.append(span);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    return frag;
+  }
+
+  for (const block of document.querySelectorAll('.code, pre code.go')) {
+    const params = paramsOf(block.textContent);
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      if (!walker.currentNode.parentElement.closest('.c')) nodes.push(walker.currentNode);
+    }
+    for (const node of nodes) node.replaceWith(highlight(node.textContent, params));
+  }
+})();
+</script>
+</body>
+</html>
