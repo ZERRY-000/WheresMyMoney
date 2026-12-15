@@ -59,6 +59,13 @@ if (!legend) throw new Error('legend not found in template');
 
 body = body.replace(/\{\{legend\}\}/g, legend.trim());
 
+// Check for unknown placeholders before snippets are pasted in: Go source can contain `{{`
+// (e.g. `[]geminiPart{{Text: ...}}`), which must not look like a placeholder.
+const PRE = /\{\{pre:([^:}]+):(\d+-\d+)\}\}/g;
+const CODE = /\{\{code:([^:}]+):(\d+-\d+)(?::([^}]*))?\}\}/g;
+const left = body.replace(PRE, '').replace(CODE, '').match(/\{\{[^}]*\}\}/);
+if (left) throw new Error('unknown placeholder ' + left[0]);
+
 body = body.replace(/\{\{pre:([^:}]+):(\d+-\d+)\}\}/g, (_, file, range) => {
   const { lines } = sourceLines(file, range);
   return '<pre><code class="go">' + renderLines(lines).join('\n') + '</code></pre>';
@@ -78,9 +85,6 @@ body = body.replace(/\{\{code:([^:}]+):(\d+-\d+)(?::([^}]*))?\}\}/g, (_, file, r
   });
   return '<div class="code">\n' + divs.join('\n') + '\n</div>';
 });
-
-const left = body.match(/\{\{[^}]*\}\}/);
-if (left) throw new Error('unknown placeholder ' + left[0]);
 
 const head = template.slice(0, template.indexOf('<main>') + '<main>'.length);
 const tail = template.slice(template.indexOf('</main>'));

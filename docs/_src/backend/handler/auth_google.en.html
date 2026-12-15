@@ -193,9 +193,9 @@
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>Routes (<code>router/router.go</code>)</h3>
-  {{pre:backend/internal/router/router.go:81-88}}
+  {{pre:backend/internal/router/router.go:85-92}}
   <h3>Construction in <code>cmd/api/main.go</code> (only when <code>GOOGLE_CLIENT_ID</code> is set)</h3>
-  {{pre:backend/cmd/api/main.go:56-63}}
+  {{pre:backend/cmd/api/main.go:60-67}}
   <h3>Trying it with curl (no Google needed)</h3>
 <pre><code># 302 to accounts.google.com, with the oauth_google cookie
 curl -i localhost:1323/auth/google/login

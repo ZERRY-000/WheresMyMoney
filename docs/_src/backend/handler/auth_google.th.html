@@ -193,9 +193,9 @@
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>ผูก route (<code>router/router.go</code>)</h3>
-  {{pre:backend/internal/router/router.go:81-88}}
+  {{pre:backend/internal/router/router.go:85-92}}
   <h3>สร้างใน <code>cmd/api/main.go</code> (เฉพาะตอนตั้ง <code>GOOGLE_CLIENT_ID</code>)</h3>
-  {{pre:backend/cmd/api/main.go:56-63}}
+  {{pre:backend/cmd/api/main.go:60-67}}
   <h3>ลองด้วย curl (ไม่ต้องต่อ Google)</h3>
 <pre><code># 302 ไป accounts.google.com และได้ cookie oauth_google
 curl -i localhost:1323/auth/google/login
