@@ -1,0 +1,134 @@
+<!--config {"lang": "th", "title": "handler/transaction_extract.go", "documented": ["maxExtractBytes", "maxExtractTextLen", "extractTimeout", "extractTypes", "WithExtractor", "extractedRows"], "pkgs": ["context", "errors", "io", "http", "slices", "strings", "time", "utf8", "echo", "middleware", "model", "service"]} -->
+  <h1><code>handler/transaction_extract.go</code></h1>
+  <p class="sub">ไฟล์: <code>backend/internal/handler/transaction_extract.go</code> · <a href="transaction_extract.en.html">English</a></p>
+  <p>handler <code>POST /notebooks/:id/transactions/extract</code> ("Read with AI"): ให้ AI model อ่านรายการเงินจากโน้ต รูป หรือ PDF ที่ user ส่งมา แล้วตอบเป็นรายการทีละแถว <b>ไม่บันทึกอะไรลง DB</b>
+    คำตอบมีรูปเดียวกับ <a href="transaction_import.html">import</a> คือ <code>{ items, errors }</code> และทุกแถวผ่านการตรวจแบบเดียวกับแถวของไฟล์ที่ import หน้า Management จึงแสดงเป็นแถว draft ให้ user ตรวจแล้วบันทึกตามปกติ
+    ส่วนที่เรียก model อยู่ใน <a href="../service/extract.html">service/extract.go</a> (Gemini) เป็น method ของ <code>TransactionHandler</code> (อยู่ใน <a href="transaction.html">handler/transaction.go</a>)</p>
+
+  <div class="table-wrap"><table>
+    <tr><th>Method / path</th><th>Handler</th><th>สำเร็จ</th><th>error</th></tr>
+    <tr><td><code>POST /notebooks/:id/transactions/extract</code> (multipart field <code>text</code>, <code>file</code>, <code>each_item</code>)</td><td><a href="#Extract"><code>Extract</code></a></td><td>200 <code>{ items, errors }</code></td><td>400, 401, 404, 413, 429, 502, 503</td></tr>
+  </table></div>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ul>
+      <li><a href="#maxExtractBytes"><code>const maxExtractBytes, maxExtractTextLen, extractTimeout</code></a>
+        <span class="desc">ขนาดไฟล์ ความยาวโน้ต และเวลาที่ให้ model สูงสุด</span></li>
+      <li><a href="#extractTypes"><code>var extractTypes</code></a>
+        <span class="desc">ชนิดไฟล์ที่ส่งให้ model: JPEG, PNG, WebP, PDF</span></li>
+      <li><a href="#WithExtractor"><code>(h *TransactionHandler) WithExtractor(ex service.Extractor) *TransactionHandler</code></a>
+        <span class="desc">เปิด route นี้ ถ้าไม่เรียก route ตอบ 503</span></li>
+      <li><a href="#Extract"><code>(h *TransactionHandler) Extract(c *echo.Context) error</code></a>
+        <span class="desc">ตรวจโน้ตและไฟล์ ถาม model แล้วตอบ 200 พร้อมแถวที่ตรวจแล้ว</span></li>
+      <li><a href="#extractedRows"><code>extractedRows(rows []service.ExtractedRow, categories []model.Category, now time.Time) importResponse</code></a>
+        <span class="desc">แถวจาก model → <code>{ items, errors }</code> ด้วยการตรวจแถวแบบ import</span></li>
+      <li><a href="#examples">ตัวอย่างการใช้งาน</a>
+        <span class="desc">ผูก route, ต่อใน main.go, เรียกจาก curl, เรียกจาก frontend</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="maxExtractBytes"><a id="maxExtractTextLen"></a><a id="extractTimeout"></a><code>const maxExtractBytes, maxExtractTextLen, extractTimeout</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  {{legend}}
+  <p>ขีดจำกัดของสิ่งที่ user ส่งมา และเวลาที่ให้ model ทำงาน</p>
+  {{pre:backend/internal/handler/transaction_extract.go:20-25}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>ค่า</th><th>ใช้ที่</th></tr>
+    <tr><td><code>maxExtractBytes</code></td><td>4 MB</td><td>ไฟล์ใหญ่กว่านี้ <span class="err">413</span> Vercel รับได้ไม่เกิน 4.5 MB ต่อ request route นี้มี body limit ของตัวเอง 4 MB + 64 KB เผื่อโน้ตและ header ของ multipart (<code>extractBodyLimit</code> ใน <code>router.go</code>)</td></tr>
+    <tr><td><code>maxExtractTextLen</code></td><td>5000</td><td>จำนวนตัวอักษร (นับ rune ไม่ใช่ byte ภาษาไทยจึงนับเท่าภาษาอังกฤษ) ของโน้ตหลัง trim เกินนี้ <span class="err">400</span></td></tr>
+    <tr><td><code>extractTimeout</code></td><td>28 วินาที</td><td>deadline ของการเรียก model ตั้งให้น้อยกว่า <code>WriteTimeout</code> 30 วินาทีของ server ถ้า model ช้า client ยังได้ JSON error (<span class="err">502</span>) กลับไป ไม่ใช่ connection ถูกตัด</td></tr>
+  </table></div>
+
+  <h2 id="extractTypes"><code>var extractTypes</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>MIME type ที่ไฟล์เป็นได้ ดูจากเนื้อไฟล์ (<code>http.DetectContentType</code>) ไม่ใช่จากชื่อไฟล์หรือ <code>Content-Type</code> ที่ browser ส่งมา เป็นชนิดที่ส่งให้ model ได้ตรงๆ</p>
+  {{pre:backend/internal/handler/transaction_extract.go:27-28}}
+
+  <h2 id="WithExtractor"><code>(h *TransactionHandler) WithExtractor(ex service.Extractor) *TransactionHandler</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ตั้ง <a href="../service/extract.html#Extractor"><code>Extractor</code></a> ที่ handler ใช้ แล้วคืน handler ตัวเดิม <code>main.go</code> เรียกเฉพาะตอนตั้ง <code>GEMINI_API_KEY</code> ไว้ ถ้าไม่ได้ตั้ง <code>h.extractor</code> เป็น <code>nil</code> และ <code>Extract</code> ตอบ <span class="err">503</span></p>
+  {{pre:backend/internal/handler/transaction_extract.go:30-35}}
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>ex</code></td><td>ตัวอ่านรายการ: <code>*service.Gemini</code> ในแอปจริง ตัวปลอมใน test</td></tr>
+  </table></div>
+
+  <h2 id="Extract"><code>(h *TransactionHandler) Extract(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>อ่าน multipart field <code>text</code> (โน้ต) <code>file</code> (รูปหรือ PDF เช่น ใบเสร็จ หรือสลิปโอนเงิน) และ <code>each_item</code> ถาม model แล้วตอบ <code>200</code> พร้อมแถว ต้องมี <code>text</code> หรือ <code>file</code> อย่างน้อยหนึ่งอย่าง ส่งทั้งคู่ก็ได้ <code>each_item=true</code> ทำให้ใบเสร็จออกมาหนึ่งแถวต่อสินค้าหนึ่งรายการ แทนที่จะเป็นแถวเดียวของยอดรวม</p>
+  {{code:backend/internal/handler/transaction_extract.go:37-107:s1=45-78,s2=79-88,s3=90-97,s4=98-106}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>id สมุดไม่ใช่ UUID → <span class="err">400</span> <code>invalid notebook id</code> อ่านไฟล์ก่อน เพราะ <code>FormFile</code> เป็นตัว parse multipart body จึงรายงาน body ที่เกิน limit ของ route (<span class="err">413</span>) ได้ ส่วน <code>FormValue</code> จะกลืน error นี้ไป ไม่มี field <code>file</code> หรือ body ไม่ใช่ multipart ถือว่าโอเค (มีแต่โน้ต) อ่านไม่ได้ด้วยเหตุอื่น → <span class="err">400</span> <code>cannot read file</code> ไฟล์เกิน 4 MB → <span class="err">413</span> <code>file must be at most 4 MB</code> ดูชนิดจากเนื้อไฟล์ ไม่อยู่ใน <code>extractTypes</code> → <span class="err">400</span> <code>file must be a JPEG, PNG or WebP picture, or a PDF</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>trim โน้ต เกิน 5000 ตัวอักษร → <span class="err">400</span> <code>text must be at most 5000 characters</code> ไม่มีทั้งโน้ตและไฟล์ → <span class="err">400</span> <code>text or file is required</code> ไม่มี extractor (server ไม่มี Gemini key) → <span class="err">503</span> <code>reading with AI is not set up on this server</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>ถึงตอนนี้ค่อยแตะ DB: <code>svc.ImportCategories</code> ตรวจว่าสมุดเป็นของ user (ไม่ใช่ → <span class="err">404</span> <code>notebook not found</code>) และคืน category ทั้งหมด แล้วเรียก model ด้วย deadline 28 วินาที เวลาปัจจุบันเป็นเวลาไทย (<code>exportZone</code>) category ทั้งหมด และ <code>EachItem</code> (true เฉพาะเมื่อ field เป็น <code>"true"</code> พอดี)</span></li>
+    <li class="s4"><span class="badge">4</span><span>error จาก model: <code>ErrExtractBusy</code> (quota ของ model หมด) → <span class="err">429</span> <code>the AI is busy (free quota used up); try again in a minute</code> <code>ErrExtractFailed</code> หรือเลย deadline → <span class="err">502</span> <code>the AI could not read it; try again</code> error อื่น → <span class="err">500</span> ไม่มี error ตอบ <code>200</code> ด้วย <code>extractedRows</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>nbID</code></td><td>id สมุดจาก URL</td></tr>
+    <tr><td><code>file</code></td><td>เนื้อไฟล์ทั้งหมด หรือ <code>nil</code> ถ้าไม่ได้ส่งไฟล์</td></tr>
+    <tr><td><code>mimeType</code></td><td>ชนิดที่ตรวจได้ ตัด parameter ทิ้ง (<code>"text/plain; charset=utf-8"</code> → <code>"text/plain"</code>)</td></tr>
+    <tr><td><code>fh</code></td><td><code>*multipart.FileHeader</code> ของไฟล์: ชื่อ ขนาด และเปิดอ่านได้</td></tr>
+    <tr><td><code>text</code></td><td>โน้ตที่ trim แล้ว</td></tr>
+    <tr><td><code>categories</code></td><td>category ทุกตัวของ user ทั้งสอง type: ส่งให้ model และใช้จับคู่ชื่อ category ของแต่ละแถว</td></tr>
+    <tr><td><code>ctx</code>, <code>cancel</code></td><td>context ของ request ที่มี deadline 28 วินาที</td></tr>
+    <tr><td><code>now</code></td><td>เวลาปัจจุบันแบบเวลาไทย: บอก model ว่า "วันนี้" คือวันไหน และใช้เป็นวันที่ของแถวที่ไม่มีวันที่</td></tr>
+    <tr><td><code>rows</code></td><td>แถวจาก model ทุก field ยังเป็น string</td></tr>
+  </table></div>
+  <div class="note">ลำดับการตรวจมีผล โน้ตหรือไฟล์ที่ผิดได้ 400 / 413 ก่อนอย่างอื่น และ server ที่ไม่มี key ตอบ 503 ก่อนแตะ DB request ไปยังสมุดที่ไม่ใช่ของ user จึงได้ 503 ไม่ใช่ 404 บน server แบบนั้น ส่วน model ถูกเรียกหลังจากรู้แล้วว่าสมุดเป็นของ user เท่านั้น</div>
+  <div class="note">นอกจากนี้ route ยังจำกัดไว้ 10 request ต่อนาทีต่อ user (<span class="err">429</span> <code>too many reads; try again in a minute</code> ดู<a href="#examples">การผูก route</a>) ตัวจำกัดทำงานก่อน handler request ที่ handler ปฏิเสธจึงถูกนับด้วย</div>
+
+  <h2 id="extractedRows"><code>extractedRows(rows []service.ExtractedRow, categories []model.Category, now time.Time) importResponse</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>แปลงแถวจาก model เป็น <a href="transaction_import.html#importResponse"><code>importResponse</code></a> ตัวเดียวกับที่ import ตอบ โดยส่งทีละแถวให้ <a href="transaction_import.html#parseImportRow"><code>parseImportRow</code></a> ของ import ผลจาก model จึงไม่ได้รับความเชื่อถือมากกว่าช่องใน CSV: แปลงวันที่และยอดแบบเดียวกัน <code>validate</code> ตัวเดียวกัน จับคู่ category และ warning แบบเดียวกัน</p>
+  {{code:backend/internal/handler/transaction_extract.go:109-132:s1=112-116,s2=117-122,s3=123-130}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>ทำ map จาก <code>type|ชื่อตัวเล็ก</code> ไป category แบบเดียวกับ <code>parseImport</code> และเริ่มทั้งสองลิสต์เป็น slice ว่าง (JSON ได้ <code>[]</code> ไม่ใช่ <code>null</code>)</span></li>
+    <li class="s2"><span class="badge">2</span><span>แถวที่วันที่ว่างได้วันที่วันนี้ (<code>YYYY-MM-DD</code> จึงเป็นเที่ยงคืน) prompt ขอไว้แล้ว ตรงนี้กันไว้เผื่อ model ลืม แล้วใส่ field ของแถวลง map ให้ <code>cell</code> คืนค่าที่ trim แล้ว</span></li>
+    <li class="s3"><span class="badge">3</span><span><code>parseImportRow</code> อ่านแถว: ยอด (ข้อความบาท เช่น <code>"1,234.50"</code>) แปลงเป็นสตางค์ด้วย <a href="transaction_import.html#parseAmount"><code>parseAmount</code></a> โดยไม่ผ่าน float วันที่ผ่าน <a href="transaction_import.html#parseImportDate"><code>parseImportDate</code></a> สำเร็จเข้า <code>Items</code> ไม่สำเร็จเข้า <code>Errors</code> เลขแถวคือ <code>i + 1</code> คือลำดับในลิสต์ของ model</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>rows</code></td><td>สิ่งที่ model เขียนมา</td></tr>
+    <tr><td><code>now</code></td><td>วันนี้แบบเวลาไทย สำหรับแถวที่ไม่มีวันที่</td></tr>
+    <tr><td><code>byName</code></td><td><code>type|ชื่อตัวเล็ก</code> → category</td></tr>
+    <tr><td><code>fields</code></td><td>แถวในรูปชื่อคอลัมน์ → ข้อความ ใช้ชื่อเดียวกับที่ <code>cell</code> ของ import ใช้</td></tr>
+    <tr><td><code>cell</code></td><td>อ่าน field หนึ่งของแถว แบบ trim แล้ว</td></tr>
+    <tr><td><code>res</code></td><td>body ที่ตอบ</td></tr>
+  </table></div>
+  <div class="table-wrap"><table>
+    <tr><th>แถวจาก model</th><th>ผล (now = 2026-12-14 09:30)</th></tr>
+    <tr><td><code>2026-12-13 12:30</code>, expense, <code>food</code>, ยอด <code>1,234.50</code></td><td>item แถว 1 <code>123450</code> สตางค์ ได้ category Food (ชื่อจับคู่แบบไม่สนตัวพิมพ์เล็กใหญ่)</td></tr>
+    <tr><td>วันที่ <code>""</code>, income, ยอด <code>20</code></td><td>item วันที่ <code>2026-12-14T00:00:00+07:00</code></td></tr>
+    <tr><td>expense ที่ category เป็น <code>Salary</code> (category ของ income)</td><td>item ที่ไม่มี category พร้อม warning <code>category "Salary" is an income category, left empty</code></td></tr>
+    <tr><td>ยอด <code>-5</code></td><td>error <code>amount must be a positive number of baht with at most 2 decimals</code></td></tr>
+    <tr><td>วันที่ <code>yesterday</code></td><td>error <code>date must look like 2026-12-31 18:30 or 31/12/2026</code></td></tr>
+  </table></div>
+  <div class="note">มีแค่ prompt ที่ขอว่าวันที่ต้องไม่เลยวันนี้ <code>parseImportRow</code> ไม่ได้ตรวจ วันที่ในอนาคตที่ model เขียนมาจึงกลับไปเป็น item ได้ prompt ยังขอ detail ไม่เกิน 300 ตัวอักษร แต่ที่ตรวจจริงคือ 1000 ของ <code>validate</code></div>
+
+  <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h3>ผูก route (<code>router/router.go</code>) พร้อม body limit ของตัวเองและ rate limit ต่อ user</h3>
+  {{pre:backend/internal/router/router.go:111-122}}
+  <h3>เปิดเฉพาะเมื่อมี key (<code>cmd/api/main.go</code>)</h3>
+  {{pre:backend/cmd/api/main.go:56-59}}
+  <h3>เรียกจาก curl</h3>
+<pre><code>curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
+  -H "Authorization: Bearer $TOKEN" -F "text=ข้าวมันไก่ 60 เมื่อวาน" -F "file=@slip.jpg"
+# → 200 {"items":[{"row":1,"category_name":"Food","category_id":"0193…","type":"expense","topic":"ข้าวมันไก่",
+#        "detail":null,"amount":6000,"occurred_at":"2026-12-13T00:00:00+07:00","warnings":[]}],"errors":[]}
+
+curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
+  -H "Authorization: Bearer $TOKEN" -F "file=@notes.txt"
+# → 400 {"message":"file must be a JPEG, PNG or WebP picture, or a PDF"}
+
+# server ที่เปิดโดยไม่มี GEMINI_API_KEY
+curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
+  -H "Authorization: Bearer $TOKEN" -F "text=ข้าวมันไก่ 60"
+# → 503 {"message":"reading with AI is not set up on this server"}</code></pre>
+  <h3>เรียกจาก frontend (<code>frontend/src/api/index.ts</code>)</h3>
+<pre><code>export function extractTransactions(notebookId: string, input: { text: string; file: File | null; eachItem: boolean }): Promise&lt;ImportResult&gt; {
+  const form = new FormData()
+  if (input.text.trim()) form.append('text', input.text)
+  if (input.file) form.append('file', input.file)
+  if (input.eachItem) form.append('each_item', 'true') // a receipt: a row per item, not one for its total
+  return request('POST', `/notebooks/${notebookId}/transactions/extract`, form)
+}</code></pre>
+  <div class="note">หน้าต่าง Read with AI (<code>ExtractButton.tsx</code>) เพิ่ม item เป็นแถว draft ด้วย <code>fromImport</code> ตัวเดียวกับ import หลัง user ตรวจแล้วจึงบันทึกด้วย <code>POST /transactions/changes</code> พร้อม <code>source: "import"</code> แถวใน <code>errors</code> แสดงแยกในอีกกล่องข้อความ</div>
