@@ -15,7 +15,7 @@
     <tr><td><code>POST /notebooks/:id/transactions</code></td><td><a href="#Create"><code>Create</code></a></td><td>201 transaction</td><td>400, 404</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions/batch</code></td><td><a href="#CreateBatch"><code>CreateBatch</code></a></td><td>201 array ของ transaction</td><td>400, 404, 413</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions/import</code></td><td><a href="transaction_import.html#Import"><code>Import</code></a> (<code>transaction_import.go</code>)</td><td>200 <code>{items, errors}</code> ไม่บันทึกอะไร</td><td>400, 404, 413</td></tr>
-    <tr><td><code>POST /notebooks/:id/transactions/extract</code></td><td><code>Extract</code> (<code>transaction_extract.go</code>)</td><td>200 แถวที่ AI อ่านได้ ไม่บันทึกอะไร</td><td>400, 404, 413, 429, 503</td></tr>
+    <tr><td><code>POST /notebooks/:id/transactions/extract</code></td><td><a href="transaction_extract.html#Extract"><code>Extract</code></a> (<code>transaction_extract.go</code>)</td><td>200 แถวที่ AI อ่านได้ ไม่บันทึกอะไร</td><td>400, 404, 413, 429, 503</td></tr>
     <tr><td><code>POST /transactions/changes</code></td><td><a href="#ApplyChanges"><code>ApplyChanges</code></a></td><td>200 <code>{created, updated, deleted}</code></td><td>400 (มี <code>errors[]</code>), 404, 413</td></tr>
     <tr><td><code>GET /transactions/:id</code></td><td><a href="#Get"><code>Get</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>PUT /transactions/:id</code></td><td><a href="#Update"><code>Update</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
