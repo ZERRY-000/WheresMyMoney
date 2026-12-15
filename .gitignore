@@ -2,3 +2,9 @@ _script
 *.exe
 .env
 .claude/settings.local.json
+
+# terraform: providers download + state (state can hold secrets)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
