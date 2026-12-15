@@ -1,9 +1,9 @@
-<!--config {"lang": "en", "title": "repository/transaction.go", "documented": ["ErrTransactionNotFound", "transactionColumns", "TransactionRepository", "NewTransactionRepository", "scanTransaction", "transactionWhere", "Search", "Export", "Summary", "insertTransaction", "Create", "CreateBatch", "Update", "Delete", "updateTransaction", "deleteTransaction", "ActiveIDs", "ApplyChanges"], "pkgs": ["context", "errors", "fmt", "strconv", "strings", "uuid", "pgx", "pgxpool", "model", "repository", "service"]} -->
+<!--config {"lang": "en", "title": "repository/transaction.go", "documented": ["ErrTransactionNotFound", "transactionColumns", "TransactionRepository", "NewTransactionRepository", "scanTransaction", "transactionWhere", "Search", "Export", "Summary", "ByCategory", "periodZone", "ByPeriod", "insertTransaction", "Create", "CreateBatch", "Update", "Delete", "updateTransaction", "deleteTransaction", "ActiveIDs", "ApplyChanges"], "pkgs": ["context", "errors", "fmt", "strconv", "strings", "uuid", "pgx", "pgxpool", "model", "repository", "service"]} -->
   <h1><code>repository/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/repository/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
-  <p>The layer that talks to Postgres for the <code>transactions</code> table: filtered paged list, export of every row, totals, get, create (one at a time and in a batch), update and soft delete.
+  <p>The layer that talks to Postgres for the <code>transactions</code> table: filtered paged list, export of every row, totals (overall, per category, per day or month), get, create (one at a time and in a batch), update and soft delete.
     Called by <code>TransactionService</code> (and <code>cmd/seed</code>).</p>
-  <div class="note">The <code>transactions</code> table has no <code>user_id</code>, so every query does <code>JOIN notebooks</code> and filters on <code>n.user_id</code> and <code>n.is_delete = FALSE</code>. A transaction in someone else's or a deleted notebook looks the same as a missing one (<code>ErrTransactionNotFound</code>). The exceptions are <code>Create</code> and <code>CreateBatch</code>, where the service has to check the notebook first.</div>
+  <div class="note">The <code>transactions</code> table has no <code>user_id</code>, so every query does <code>JOIN notebooks</code> and filters on <code>n.user_id</code> and <code>n.is_delete = FALSE</code>. A transaction in someone else's or a deleted notebook looks the same as a missing one (<code>ErrTransactionNotFound</code>). The exceptions are the inserts (<code>Create</code>, <code>CreateBatch</code> and the new rows of <code>ApplyChanges</code>), where the service has to check the notebook first.</div>
 
   <nav class="toc" id="top">
     <strong>Contents</strong>
@@ -17,13 +17,19 @@
       <li><a href="#scanTransaction"><code>scanTransaction(row pgx.Row) (model.Transaction, error)</code></a>
         <span class="desc">Reads one row into a <code>model.Transaction</code></span></li>
       <li><a href="#transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code></a>
-        <span class="desc">Builds the <code>WHERE</code> and its parameters from the filter; shared by <code>Search</code>, <code>Export</code> and <code>Summary</code></span></li>
+        <span class="desc">Builds the <code>WHERE</code> and its parameters from the filter; shared by <code>Search</code>, <code>Export</code>, <code>Summary</code>, <code>ByCategory</code> and <code>ByPeriod</code></span></li>
       <li><a href="#Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code></a>
         <span class="desc">One page of matching transactions, newest first, keyset paging</span></li>
       <li><a href="#Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code></a>
         <span class="desc">Every matching transaction with notebook and category names, no paging, for export</span></li>
       <li><a href="#Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code></a>
         <span class="desc">Income, expense and count of the matching transactions in one query</span></li>
+      <li><a href="#ByCategory"><code>ByCategory(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.CategoryTotal, error)</code></a>
+        <span class="desc">Totals per category and type with a <code>GROUP BY</code>, largest first</span></li>
+      <li><a href="#periodZone"><code>const periodZone = "Asia/Bangkok"</code></a>
+        <span class="desc">The time zone days and months are cut in</span></li>
+      <li><a href="#ByPeriod"><code>ByPeriod(ctx, userID uuid.UUID, f model.TransactionFilter, unit string) ([]model.PeriodTotal, error)</code></a>
+        <span class="desc">Totals per day or month (Thai time), oldest first</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
         <span class="desc">One transaction, if it is in one of the user's notebooks</span></li>
       <li><a href="#insertTransaction"><code>const insertTransaction</code></a>
@@ -43,7 +49,7 @@
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">Soft delete (<code>is_delete = TRUE</code>)</span></li>
       <li><a href="#examples">Usage examples</a>
-        <span class="desc">The service calling <code>Search</code> and <code>CreateBatch</code>, the seed calling <code>Create</code>, and how it is built in <code>main.go</code></span></li>
+        <span class="desc">The service calling <code>Search</code>, <code>ByPeriod</code> and <code>CreateBatch</code>, the seed calling <code>Create</code>, and how it is built in <code>main.go</code></span></li>
     </ul>
   </nav>
 
@@ -66,7 +72,7 @@
 
   <h2 id="transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Builds the <code>WHERE</code> conditions (joined with <code>AND</code>) and the parameter values for the user's transactions matching <code>f</code>. Conditions not set in the filter don't appear in the SQL at all. Every value is sent as a parameter (<code>$1</code>, <code>$2</code>…), never pasted into the text, so there is no SQL injection.
-    <code>Search</code>, <code>Export</code> and <code>Summary</code> share it, so they always filter the same way.</p>
+    <code>Search</code>, <code>Export</code>, <code>Summary</code>, <code>ByCategory</code> and <code>ByPeriod</code> share it, so they always filter the same way.</p>
   {{code:backend/internal/repository/transaction.go:44-77:s1=47-48,s2=49-57,s3=58-75,s4=76-76}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
@@ -146,17 +152,57 @@
     <tr><td><code>::bigint</code></td><td><code>SUM</code> of a <code>BIGINT</code> is <code>NUMERIC</code> in Postgres, so it is cast back to scan into <code>int64</code></td></tr>
   </table></div>
 
+  <h2 id="ByCategory"><code>ByCategory(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.CategoryTotal, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Totals the user's transactions matching <code>f</code> per category and type, largest amount first; equal amounts are ordered by name, so the order is fixed. <code>f.After</code> and <code>f.Limit</code> are not used. With no matching transactions it returns an empty slice.</p>
+  {{code:backend/internal/repository/transaction.go:158-185:s1=161-161,s2=162-173,s3=174-184}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Take the conditions from <code>transactionWhere</code> (the same ones as <code>Summary</code>)</span></li>
+    <li class="s2"><span class="badge">2</span><span>Run a query that does <code>LEFT JOIN categories c</code> for the name and color, and <code>GROUP BY</code> category and type</span></li>
+    <li class="s3"><span class="badge">3</span><span>Scan each row into a <code>model.CategoryTotal</code>; the slice starts non-nil so the JSON is <code>[]</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>SQL</th><th>Why</th></tr>
+    <tr><td><code>LEFT JOIN categories</code></td><td>Transactions with no category are still counted, grouped where <code>t.category_id</code> is <code>NULL</code> (<code>Name</code>, <code>Color</code> are <code>nil</code>)</td></tr>
+    <tr><td>No <code>c.is_delete</code> filter</td><td>A deleted category still shows its old name and color, since its transactions still point to it</td></tr>
+    <tr><td><code>GROUP BY ..., t.type</code></td><td>A category has one type, so it isn't split; transactions with no category get separate income and expense rows</td></tr>
+    <tr><td><code>ORDER BY 5 DESC, c.name NULLS LAST, t.type</code></td><td><code>5</code> is the fifth <code>SELECT</code> column (the total); equal totals are ordered by name, with the no-category rows last</td></tr>
+    <tr><td><code>SUM(t.amount)::bigint</code></td><td><code>SUM</code> of a <code>BIGINT</code> is <code>NUMERIC</code>, cast back to scan into <code>int64</code> (every group has at least one row, so no <code>COALESCE</code> is needed)</td></tr>
+  </table></div>
+
+  <h2 id="periodZone"><code>const periodZone = "Asia/Bangkok"</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The time zone <code>ByPeriod</code> cuts days and months in: Thai time, like the export (<code>exportZone</code> in <code>handler/transaction_export.go</code>). It is sent as a parameter and Postgres does the conversion; Postgres has the time zone data, so Go needs no tzdata.</p>
+  {{pre:backend/internal/repository/transaction.go:187-189}}
+  <div class="note">Without Thai time, a transaction at 2 a.m. on the 1st would count for the last day of the previous month, because the DB keeps UTC (19:00 the day before).</div>
+
+  <h2 id="ByPeriod"><code>ByPeriod(ctx, userID uuid.UUID, f model.TransactionFilter, unit string) ([]model.PeriodTotal, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Totals the user's transactions matching <code>f</code> per day or month (<code>unit</code> is <code>model.PeriodDay</code> or <code>model.PeriodMonth</code>), oldest first. Days or months with no transaction are not in the result.</p>
+  {{code:backend/internal/repository/transaction.go:191-222:s1=194-196,s2=197-210,s3=211-221}}
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Take the conditions from <code>transactionWhere</code> and append <code>unit</code> and <code>periodZone</code> as the last two parameters; <code>u</code>, <code>z</code> are their parameter numbers</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>t.occurred_at AT TIME ZONE $z</code> turns the time into Thai time, <code>date_trunc($u, ...)</code> cuts it to the start of the day or month, <code>to_char(..., 'YYYY-MM-DD')</code> makes it text; income / expense are totalled with <code>FILTER</code> as in <code>Summary</code>; <code>GROUP BY period ORDER BY period</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Scan each row into a <code>model.PeriodTotal</code>; the slice starts non-nil</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>where</code>, <code>args</code></td><td>The result of <code>transactionWhere</code>, plus <code>unit</code> and <code>periodZone</code></td></tr>
+    <tr><td><code>u</code>, <code>z</code></td><td>The parameter numbers of <code>unit</code> and the time zone, as text to put after <code>$</code></td></tr>
+    <tr><td><code>out</code></td><td>The result, built row by row</td></tr>
+  </table></div>
+  <div class="note"><code>unit</code> is sent as a parameter, not pasted into the SQL, so there is no SQL injection even apart from the handler's check. <code>ORDER BY period</code> sorts <code>YYYY-MM-DD</code> text, which matches time order.</div>
+
   <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Returns one transaction by <code>id</code> if it is in one of <code>userID</code>'s notebooks and neither is deleted; otherwise <code>ErrTransactionNotFound</code>.</p>
-  {{pre:backend/internal/repository/transaction.go:158-164}}
+  {{pre:backend/internal/repository/transaction.go:224-230}}
 
   <h2 id="insertTransaction"><code>const insertTransaction</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The one-row insert shared by <code>Create</code> and <code>CreateBatch</code>. The <code>t</code> alias lets <code>RETURNING</code> use <code>transactionColumns</code>, which has the <code>t.</code> prefix. It takes 9 arguments, in the order listed in the comment.</p>
-  {{pre:backend/internal/repository/transaction.go:166-169}}
+  <p>The one-row insert shared by <code>Create</code>, <code>CreateBatch</code> and <code>ApplyChanges</code>. The <code>t</code> alias lets <code>RETURNING</code> use <code>transactionColumns</code>, which has the <code>t.</code> prefix. It takes 9 arguments, in the order listed in the comment.</p>
+  {{pre:backend/internal/repository/transaction.go:232-235}}
 
   <h2 id="Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Inserts and returns the saved row. It does <b>not check ownership</b> (there is no <code>userID</code>): the caller must check that the notebook and category belong to the user first, which <code>TransactionService.Create</code> does.</p>
-  {{code:backend/internal/repository/transaction.go:171-181:s1=174-177,s2=178-180}}
+  {{code:backend/internal/repository/transaction.go:237-247:s1=240-243,s2=244-246}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Make the id with <code>uuid.NewV7()</code></span></li>
@@ -164,14 +210,14 @@
   </ol>
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>
-    <tr><td><code>source</code></td><td><code>model.SourceManual</code> (from the API) or <code>model.SourceImport</code></td></tr>
+    <tr><td><code>source</code></td><td>The value of the <code>source</code> column; the service and the seed always pass <code>model.SourceManual</code> (<code>model.SourceImport</code> rows come through <code>ApplyChanges</code>)</td></tr>
     <tr><td><code>in</code></td><td>The fields, already checked by the handler</td></tr>
   </table></div>
 
   <h2 id="CreateBatch"><code>CreateBatch(ctx, notebookID uuid.UUID, source string, ins []model.TransactionInput) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Inserts every row in one DB transaction and returns them in the order given, <b>all or nothing</b>: if any insert fails (e.g. a foreign key), everything is rolled back and no row is saved.
     The inserts go to Postgres together in one <code>pgx.Batch</code>, with no round trip per row. Like <code>Create</code>, it doesn't check ownership; the caller checks the notebook and categories.</p>
-  {{code:backend/internal/repository/transaction.go:183-213:s1=188-195,s2=196-198,s3=199-207,s4=208-212}}
+  {{code:backend/internal/repository/transaction.go:249-279:s1=254-261,s2=262-264,s3=265-273,s4=274-278}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Make an id (UUID v7) per row and queue <code>insertTransaction</code> into a <code>pgx.Batch</code></span></li>
@@ -190,22 +236,22 @@
 
   <h2 id="updateTransaction"><a id="deleteTransaction"></a><code>const updateTransaction, deleteTransaction</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The SQL of an update and a soft delete, shared by <code>Update</code> / <code>Delete</code> and <code>ApplyChanges</code> so both paths check the same things: <code>FROM notebooks n</code> checks ownership, and both the notebook and the transaction must not be deleted. An update with no row comes back as <code>pgx.ErrNoRows</code>; a delete changes 0 rows.</p>
-  {{pre:backend/internal/repository/transaction.go:215-226}}
+  {{pre:backend/internal/repository/transaction.go:281-292}}
 
   <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Replaces every user-set field and sets <code>updated_at = now()</code>, with <code>updateTransaction</code>. Not found gives <code>ErrTransactionNotFound</code> (through <code>scanTransaction</code>). Checking the category is the caller's job, and a transaction can't move to another notebook.</p>
-  {{pre:backend/internal/repository/transaction.go:228-233}}
+  {{pre:backend/internal/repository/transaction.go:294-299}}
 
   <h2 id="ActiveIDs"><code>ActiveIDs(ctx, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Returns which of <code>ids</code> are the user's active transactions (in an active notebook), in one query with <code>= ANY($1)</code>. An id that is missing, someone else's or deleted is simply not in the map. No ids → empty map, no query.</p>
-  {{pre:backend/internal/repository/transaction.go:235-258}}
+  {{pre:backend/internal/repository/transaction.go:301-324}}
 
   <h2 id="ApplyChanges"><code>ApplyChanges(ctx, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Inserts, updates and soft-deletes in <b>one DB transaction</b>, sent to Postgres together in one <code>pgx.Batch</code> (one round trip): everything is saved or nothing is. Returns the saved rows, each list in the order it was sent. The caller must have checked the notebooks, categories and ids (<code>TransactionService.ApplyChanges</code>).</p>
-  {{code:backend/internal/repository/transaction.go:260-321:s1=266-281,s2=283-287,s3=288-316,s4=317-320}}
+  {{code:backend/internal/repository/transaction.go:326-387:s1=332-347,s2=349-353,s3=354-382,s4=383-386}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span>Queue every statement in order: <code>insertTransaction</code> per create (new <code>uuid.NewV7()</code>, source <code>model.SourceManual</code>), <code>updateTransaction</code> per update, <code>deleteTransaction</code> per delete</span></li>
+    <li class="s1"><span class="badge">1</span><span>Queue every statement in order: <code>insertTransaction</code> per create (new <code>uuid.NewV7()</code>, source from each row's <code>c.Source</code>: <code>manual</code> or <code>import</code>), <code>updateTransaction</code> per update, <code>deleteTransaction</code> per delete</span></li>
     <li class="s2"><span class="badge">2</span><span>Make the result lists, sized to fit</span></li>
     <li class="s3"><span class="badge">3</span><span>Inside <code>pgx.BeginFunc</code>, read the results in the same order. Any error returns and rolls back; an update with no row gives <code>ErrTransactionNotFound</code> (from <code>scanTransaction</code>), and a delete with 0 rows does too</span></li>
     <li class="s4"><span class="badge">4</span><span>Error → empty result and the error; otherwise the saved rows</span></li>
@@ -221,7 +267,7 @@
 
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Soft delete with <code>deleteTransaction</code>: sets <code>is_delete = TRUE</code> instead of removing the row.</p>
-  {{code:backend/internal/repository/transaction.go:323-333:s1=325-325,s2=326-331,s3=332-332}}
+  {{code:backend/internal/repository/transaction.go:389-399:s1=391-391,s2=392-397,s3=398-398}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Run <code>deleteTransaction</code>, only on the user's transaction that isn't deleted yet</span></li>
@@ -232,9 +278,11 @@
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>The service calls <code>Search</code>, fetching one extra row (<code>service/transaction.go</code>)</h3>
   {{pre:backend/internal/service/transaction.go:78-97}}
+  <h3>The service calls <code>ByPeriod</code> after checking the notebooks (<code>service/transaction.go</code>)</h3>
+  {{pre:backend/internal/service/transaction.go:115-121}}
   <h3>The seed calls <code>Create</code> directly (<code>cmd/seed/main.go</code>)</h3>
   {{pre:backend/cmd/seed/main.go:195-197}}
   <h3>The service calls <code>CreateBatch</code> once every category is checked (<code>service/transaction.go</code>)</h3>
-  {{pre:backend/internal/service/transaction.go:178-181}}
+  {{pre:backend/internal/service/transaction.go:204-207}}
   <h3>Built in <code>cmd/api/main.go</code></h3>
   {{pre:backend/cmd/api/main.go:55-55}}

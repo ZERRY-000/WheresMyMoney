@@ -91,7 +91,7 @@
 <main>
 <h1><code>model/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/model/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
-  <p>The transaction structs: one row of the <code>transactions</code> table (<code>Transaction</code>), what the user sends on create/update (<code>TransactionInput</code>), the conditions and position of a paged list (<code>TransactionFilter</code>, <code>TransactionCursor</code>), the totals (<code>TransactionSummary</code>), and a row of an export file (<code>TransactionExportRow</code>).
+  <p>The transaction structs: one row of the <code>transactions</code> table (<code>Transaction</code>), what the user sends on create/update (<code>TransactionInput</code>), the conditions and position of a paged list (<code>TransactionFilter</code>, <code>TransactionCursor</code>), the totals (<code>TransactionSummary</code>), the totals per category and per day or month (<code>CategoryTotal</code>, <code>PeriodTotal</code>), a row of an export file (<code>TransactionExportRow</code>), and the creates, updates and deletes saved together (<code>TransactionChanges</code>).
     Shared by the handler, service and repository.</p>
 
   <nav class="toc" id="top">
@@ -107,6 +107,12 @@
         <span class="desc">Position of a page's last row; the next page starts right after it</span></li>
       <li><a href="#TransactionSummary"><code>type TransactionSummary struct</code></a>
         <span class="desc">Income, expense, balance and count returned by <code>GET /transactions/summary</code></span></li>
+      <li><a href="#CategoryTotal"><code>type CategoryTotal struct</code></a>
+        <span class="desc">The total of one category and type, returned by <code>GET /transactions/summary/categories</code></span></li>
+      <li><a href="#PeriodDay"><code>const PeriodDay, PeriodMonth</code></a>
+        <span class="desc">Units of a <code>PeriodTotal</code>: day or month (<code>?unit=</code>)</span></li>
+      <li><a href="#PeriodTotal"><code>type PeriodTotal struct</code></a>
+        <span class="desc">Income, expense and count of one day or month, returned by <code>GET /transactions/summary/periods</code></span></li>
       <li><a href="#TransactionExportRow"><code>type TransactionExportRow struct</code></a>
         <span class="desc">A transaction plus its notebook and category names; one row of an export file</span></li>
       <li><a href="#TransactionInput"><code>type TransactionInput struct</code></a>
@@ -114,7 +120,7 @@
       <li><a href="#TransactionChanges"><code>type TransactionCreate, TransactionUpdate, TransactionChanges, TransactionChangesResult</code></a>
         <span class="desc">Creates, updates and deletes saved together, and the result</span></li>
       <li><a href="#examples">Usage examples</a>
-        <span class="desc">The handler building a filter, the repository using an input, and the JSON the API returns (list and summary)</span></li>
+        <span class="desc">The handler reading a filter and building a <code>TransactionCreate</code>, the repository using an input, and the JSON the API returns (list, summary, per category, per month)</span></li>
     </ul>
   </nav>
 
@@ -123,7 +129,7 @@
     <span class="t-kw">keyword</span><span class="t-ty">type</span><span class="t-fn">function</span><span class="t-pkg">package</span>
     <span class="t-par">parameter</span><span class="t-str">"string"</span><span class="t-op">operator := ! &amp; *</span><span class="t-pun">( ) { } [ ]</span>
   </div>
-  <p>The values the DB accepts in the <code>source</code> column (<code>CHECK (source IN ('manual', 'import'))</code>). The API only creates <code>SourceManual</code> for now; <code>SourceImport</code> is reserved for a future import-from-file feature.</p>
+  <p>The values the DB accepts in the <code>source</code> column (<code>CHECK (source IN ('manual', 'import'))</code>). <code>POST /notebooks/:id/transactions</code> and <code>/batch</code> always save <code>SourceManual</code>; <code>POST /transactions/changes</code> lets each new row give its own <code>source</code>, <code>SourceManual</code> when left out.</p>
   <pre><code class="go"><span class="c">// Values of the source column.</span>
 const (
 	SourceManual = "manual"
@@ -131,8 +137,8 @@ const (
 )</code></pre>
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>Value</th><th>What it is</th></tr>
-    <tr><td><code>SourceManual</code></td><td><code>"manual"</code></td><td>Entered through the API (<code>TransactionService.Create</code> always sets this)</td></tr>
-    <tr><td><code>SourceImport</code></td><td><code>"import"</code></td><td>Imported from a file (no code uses it yet)</td></tr>
+    <tr><td><code>SourceManual</code></td><td><code>"manual"</code></td><td>Entered by hand (<code>TransactionService.Create</code> and <code>CreateBatch</code> always set it, and it is the default of <code>/transactions/changes</code>)</td></tr>
+    <tr><td><code>SourceImport</code></td><td><code>"import"</code></td><td>A row read from a file by <code>POST /notebooks/:id/transactions/import</code>, then saved through <code>/transactions/changes</code> with <code>"source": "import"</code></td></tr>
   </table></div>
 
   <h2 id="Transaction"><code>type Transaction struct</code> <a class="top" href="#top">↑ Contents</a></h2>
@@ -168,7 +174,7 @@ const (
 
   <h2 id="TransactionFilter"><code>type TransactionFilter struct</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The conditions of a paged list. The handler builds it from the query string of <code>GET /transactions</code> and passes it to the service and repository. Empty fields (<code>nil</code>, <code>""</code>) mean "no filter".
-    <code>GET /transactions/summary</code> uses the same struct but only sets the first five fields (<code>After</code> and <code>Limit</code> stay empty).</p>
+    <code>GET /transactions/summary</code>, <code>/summary/categories</code>, <code>/summary/periods</code> and <code>/export</code> use the same struct but only set the first five fields (<code>After</code> and <code>Limit</code> stay empty).</p>
   <pre><code class="go"><span class="c">// TransactionFilter selects transactions for a list page. Zero values mean "no filter".</span>
 type TransactionFilter struct {
 	NotebookIDs []uuid.UUID <span class="c">// empty: all of the user's notebooks</span>
@@ -224,6 +230,57 @@ type TransactionSummary struct {
   </table></div>
   <div class="note">With no matching entries every field is <code>0</code>, not <code>null</code> (the repository uses <code>COALESCE(..., 0)</code>). With <code>type=income</code>, <code>expense</code> is <code>0</code> and <code>balance</code> equals <code>income</code>.</div>
 
+  <h2 id="CategoryTotal"><code>type CategoryTotal struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The total of one category's transactions of one type, in satang. <code>GET /transactions/summary/categories</code> answers with an array of these, largest amount first. A category has one type, so it gets one row; transactions with no category get a row per type (at most two rows).</p>
+  <pre><code class="go"><span class="c">// CategoryTotal is the total of one category's transactions of one type, in satang. A</span>
+<span class="c">// category has one type, so it gets one row; uncategorized transactions (CategoryID nil)</span>
+<span class="c">// get a row per type. Name and Color come from the category even when it is deleted, since</span>
+<span class="c">// its transactions still point to it.</span>
+type CategoryTotal struct {
+	CategoryID *uuid.UUID `json:"category_id"` <span class="c">// nil: no category</span>
+	Name       *string    `json:"name"`
+	Color      *string    `json:"color"`
+	Type       string     `json:"type"`
+	Amount     int64      `json:"amount"`
+	Count      int        `json:"count"`
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON</th><th>What it is</th></tr>
+    <tr><td><code>CategoryID</code></td><td><code>category_id</code></td><td>The category's id; <code>null</code> = transactions with no category</td></tr>
+    <tr><td><code>Name</code></td><td><code>name</code></td><td>The category's name; <code>null</code> with no category. A deleted category still gives its old name</td></tr>
+    <tr><td><code>Color</code></td><td><code>color</code></td><td>The category's color name (e.g. <code>"orange"</code>); <code>null</code> with no category</td></tr>
+    <tr><td><code>Type</code></td><td><code>type</code></td><td><code>"income"</code> / <code>"expense"</code> of the transactions in this row</td></tr>
+    <tr><td><code>Amount</code></td><td><code>amount</code></td><td>Sum of <code>amount</code> (satang)</td></tr>
+    <tr><td><code>Count</code></td><td><code>count</code></td><td>Number of transactions</td></tr>
+  </table></div>
+  <div class="note"><code>Name</code> and <code>Color</code> are pointers because the repository gets them from a <code>LEFT JOIN categories</code>, which is <code>NULL</code> when the transaction has no category.</div>
+
+  <h2 id="PeriodDay"><a id="PeriodMonth"></a><code>const PeriodDay, PeriodMonth</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The units a <code>PeriodTotal</code> can cover: the values <code>?unit=</code> of <code>GET /transactions/summary/periods</code> accepts. Any other value gets <span class="err">400</span> <code>unit must be day or month</code> from the handler. The repository passes the value straight to Postgres' <code>date_trunc</code>.</p>
+  <pre><code class="go"><span class="c">// Units a PeriodTotal can cover.</span>
+const (
+	PeriodDay   = "day"
+	PeriodMonth = "month"
+)</code></pre>
+
+  <h2 id="PeriodTotal"><code>type PeriodTotal struct</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The income and expense of one day or month (days cut in Thai time), in satang. <code>GET /transactions/summary/periods</code> answers with an array of these, oldest first. Periods with no transaction are not in the array.</p>
+  <pre><code class="go"><span class="c">// PeriodTotal is the income and expense of one day or month (in Thai time), in satang.</span>
+type PeriodTotal struct {
+	Period  string `json:"period"` <span class="c">// first day of the period, YYYY-MM-DD</span>
+	Income  int64  `json:"income"`
+	Expense int64  `json:"expense"`
+	Count   int    `json:"count"`
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON</th><th>What it is</th></tr>
+    <tr><td><code>Period</code></td><td><code>period</code></td><td>First day of the period as <code>YYYY-MM-DD</code> text, e.g. <code>"2026-12-01"</code> both for that day and for the whole of December</td></tr>
+    <tr><td><code>Income</code></td><td><code>income</code></td><td>Sum of <code>amount</code> over the period's <code>income</code> transactions</td></tr>
+    <tr><td><code>Expense</code></td><td><code>expense</code></td><td>Sum of <code>amount</code> over the period's <code>expense</code> transactions</td></tr>
+    <tr><td><code>Count</code></td><td><code>count</code></td><td>Number of transactions in the period</td></tr>
+  </table></div>
+  <div class="note">Unlike <code>TransactionSummary</code> there is no <code>Balance</code>; the client subtracts. <code>Period</code> is text, not a <code>time.Time</code>, so there is no time zone to trip over when drawing a chart.</div>
+
   <h2 id="TransactionExportRow"><code>type TransactionExportRow struct</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>One row of <code>GET /transactions/export</code>: the whole transaction, plus the notebook and category names the repository joins in, because the file shows names, not UUIDs. It has no JSON tags since it is never sent as JSON (the handler writes CSV / XLSX itself).</p>
   <pre><code class="go"><span class="c">// TransactionExportRow is a transaction with its notebook and category names, for export.</span>
@@ -258,6 +315,7 @@ type TransactionInput struct {
 type TransactionCreate struct {
 	NotebookID uuid.UUID
 	Input      TransactionInput
+	Source     string <span class="c">// SourceManual or SourceImport</span>
 }
 
 <span class="c">// TransactionUpdate replaces every user-set field of an existing transaction.</span>
@@ -283,29 +341,53 @@ type TransactionChangesResult struct {
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>JSON</th><th>What it is</th></tr>
     <tr><td><code>Create</code> / <code>Update</code> / <code>Delete</code></td><td>(not sent as is)</td><td>The new rows, edited rows and deleted ids, in the order the client sent them</td></tr>
+    <tr><td><code>TransactionCreate.Source</code></td><td><code>create[].source</code></td><td><code>SourceManual</code> or <code>SourceImport</code>; the handler puts <code>SourceManual</code> when it isn't sent, and answers 400 for any other value</td></tr>
     <tr><td><code>Created</code> / <code>Updated</code></td><td><code>created</code> / <code>updated</code></td><td>The saved rows, in the same order</td></tr>
     <tr><td><code>Deleted</code></td><td><code>deleted</code></td><td>The deleted ids, in the same order</td></tr>
   </table></div>
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
-  <h3>The handler builds a filter from the query string (<code>handler/transaction.go</code>)</h3>
-  <pre><code class="go">func bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error) {
-	q := c.QueryParams()
-	var f model.TransactionFilter
-
-	seen := map[uuid.UUID]bool{}
-	for _, s := range q["notebook_id"] {
-		id, err := uuid.Parse(s)
-		if err != nil {
-			return f, echo.NewHTTPError(http.StatusBadRequest, "invalid notebook id")
+  <h3>The handler reads the filter and <code>unit</code> and passes them to the service (<code>handler/transaction.go</code>)</h3>
+  <pre><code class="go"><span class="c">// ByPeriod is GET /transactions/summary/periods?unit=day|month: income and expense per day</span>
+<span class="c">// or month (Thai time) of the transactions matching the same filters as Summary, oldest</span>
+<span class="c">// first. Periods without transactions are left out.</span>
+func (h *TransactionHandler) ByPeriod(c *echo.Context) error {
+	unit := c.QueryParam("unit")
+	if unit != model.PeriodDay &amp;&amp; unit != model.PeriodMonth {
+		return echo.NewHTTPError(http.StatusBadRequest, "unit must be day or month")
+	}
+	f, err := bindTransactionFilter(c)
+	if err != nil {
+		return err
+	}
+	totals, err := h.svc.ByPeriod(c.Request().Context(), middleware.UserID(c), f, unit)
+	if err != nil {
+		return transactionErr(err)
+	}
+	return c.JSON(http.StatusOK, totals)
+}</code></pre>
+  <h3>The handler builds a <code>TransactionCreate</code> with its source from the body of <code>/transactions/changes</code> (<code>handler/transaction.go</code>)</h3>
+  <pre><code class="go">	for i, item := range req.Create {
+		in, err := item.validate(now)
+		source := item.Source
+		if source == "" {
+			source = model.SourceManual
 		}
-		if !seen[id] { <span class="c">// ?notebook_id=A&amp;notebook_id=A counts once</span>
-			seen[id] = true
-			f.NotebookIDs = append(f.NotebookIDs, id)
+		switch {
+		case item.NotebookID == nil:
+			bad("create", i, "notebook_id is required")
+		case source != model.SourceManual &amp;&amp; source != model.SourceImport:
+			bad("create", i, "source must be manual or import")
+		case err != nil:
+			bad("create", i, err.Error())
+		default:
+			ch.Create = append(ch.Create, model.TransactionCreate{NotebookID: *item.NotebookID, Input: in, Source: source})
 		}
 	}</code></pre>
   <h3>The repository uses an input on insert (<code>repository/transaction.go</code>)</h3>
-  <pre><code class="go">func (r *TransactionRepository) Create(ctx context.Context, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error) {
+  <pre><code class="go"><span class="c">// Create inserts a transaction. The caller must have checked that the notebook</span>
+<span class="c">// (and category, if any) belong to the user.</span>
+func (r *TransactionRepository) Create(ctx context.Context, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return model.Transaction{}, err
@@ -341,6 +423,17 @@ type TransactionChangesResult struct {
   "balance": 120000300,
   "count": 148
 }</code></pre>
+  <h3>JSON returned by <code>GET /transactions/summary/categories?type=expense</code></h3>
+<pre><code>[
+  {"category_id": "019a0c3e-1111-7000-8000-000000000001", "name": "Food", "color": "orange", "type": "expense", "amount": 845000, "count": 61},
+  {"category_id": "019a0c3e-1111-7000-8000-000000000002", "name": "Transport", "color": "blue", "type": "expense", "amount": 212500, "count": 18},
+  {"category_id": null, "name": null, "color": null, "type": "expense", "amount": 30000, "count": 2}
+]</code></pre>
+  <h3>JSON returned by <code>GET /transactions/summary/periods?unit=month</code></h3>
+<pre><code>[
+  {"period": "2026-10-01", "income": 4500000, "expense": 2873400, "count": 96},
+  {"period": "2026-12-01", "income": 4500000, "expense": 1210000, "count": 40}
+]</code></pre>
 </main>
 <script>
 // Tiny Go highlighter: wraps tokens of every Go snippet in t-* spans.
@@ -348,7 +441,7 @@ type TransactionChangesResult struct {
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['SourceManual','SourceImport','Transaction','TransactionFilter','TransactionCursor','TransactionSummary','TransactionExportRow','TransactionInput','TransactionCreate','TransactionUpdate','TransactionChanges','TransactionChangesResult']);
+  const DOCUMENTED = new Set(['SourceManual','SourceImport','Transaction','TransactionFilter','TransactionCursor','TransactionSummary','CategoryTotal','PeriodDay','PeriodMonth','PeriodTotal','TransactionExportRow','TransactionInput','TransactionCreate','TransactionUpdate','TransactionChanges','TransactionChangesResult']);
   // package names used in the snippets
   const PKGS = new Set(['uuid','time','model','repository','service','handler','base64']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)

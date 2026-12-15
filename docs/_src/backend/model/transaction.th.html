@@ -1,7 +1,7 @@
-<!--config {"lang": "th", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionSummary", "TransactionExportRow", "TransactionInput", "TransactionCreate", "TransactionUpdate", "TransactionChanges", "TransactionChangesResult"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
+<!--config {"lang": "th", "title": "model/transaction.go", "documented": ["SourceManual", "SourceImport", "Transaction", "TransactionFilter", "TransactionCursor", "TransactionSummary", "CategoryTotal", "PeriodDay", "PeriodMonth", "PeriodTotal", "TransactionExportRow", "TransactionInput", "TransactionCreate", "TransactionUpdate", "TransactionChanges", "TransactionChangesResult"], "pkgs": ["uuid", "time", "model", "repository", "service", "handler", "base64"]} -->
   <h1><code>model/transaction.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/model/transaction.go</code> · <a href="transaction.en.html">English</a></p>
-  <p>struct ของ transaction: หนึ่งแถวในตาราง <code>transactions</code> (<code>Transaction</code>), ข้อมูลที่ user ส่งมาตอนสร้าง/แก้ (<code>TransactionInput</code>) เงื่อนไขกับตำแหน่งของ list แบบแบ่งหน้า (<code>TransactionFilter</code>, <code>TransactionCursor</code>) ยอดรวม (<code>TransactionSummary</code>) และแถวของไฟล์ export (<code>TransactionExportRow</code>)
+  <p>struct ของ transaction: หนึ่งแถวในตาราง <code>transactions</code> (<code>Transaction</code>), ข้อมูลที่ user ส่งมาตอนสร้าง/แก้ (<code>TransactionInput</code>) เงื่อนไขกับตำแหน่งของ list แบบแบ่งหน้า (<code>TransactionFilter</code>, <code>TransactionCursor</code>) ยอดรวม (<code>TransactionSummary</code>) ยอดรวมต่อ category และต่อวัน/เดือน (<code>CategoryTotal</code>, <code>PeriodTotal</code>) แถวของไฟล์ export (<code>TransactionExportRow</code>) และการสร้าง แก้ ลบที่บันทึกพร้อมกัน (<code>TransactionChanges</code>)
     ใช้ร่วมกันทั้ง handler, service และ repository</p>
 
   <nav class="toc" id="top">
@@ -17,6 +17,12 @@
         <span class="desc">ตำแหน่งของแถวสุดท้ายในหน้า หน้าถัดไปเริ่มต่อจากตรงนี้</span></li>
       <li><a href="#TransactionSummary"><code>type TransactionSummary struct</code></a>
         <span class="desc">ยอดรายรับ รายจ่าย คงเหลือ และจำนวนรายการ ที่ <code>GET /transactions/summary</code> ตอบกลับ</span></li>
+      <li><a href="#CategoryTotal"><code>type CategoryTotal struct</code></a>
+        <span class="desc">ยอดของหนึ่ง category หนึ่ง type ที่ <code>GET /transactions/summary/categories</code> ตอบกลับ</span></li>
+      <li><a href="#PeriodDay"><code>const PeriodDay, PeriodMonth</code></a>
+        <span class="desc">หน่วยของ <code>PeriodTotal</code>: วัน หรือ เดือน (<code>?unit=</code>)</span></li>
+      <li><a href="#PeriodTotal"><code>type PeriodTotal struct</code></a>
+        <span class="desc">รายรับ รายจ่าย และจำนวนรายการของหนึ่งวันหรือหนึ่งเดือน ที่ <code>GET /transactions/summary/periods</code> ตอบกลับ</span></li>
       <li><a href="#TransactionExportRow"><code>type TransactionExportRow struct</code></a>
         <span class="desc">transaction + ชื่อสมุดและชื่อ category หนึ่งแถวของไฟล์ export</span></li>
       <li><a href="#TransactionInput"><code>type TransactionInput struct</code></a>
@@ -24,18 +30,18 @@
       <li><a href="#TransactionChanges"><code>type TransactionCreate, TransactionUpdate, TransactionChanges, TransactionChangesResult</code></a>
         <span class="desc">การสร้าง แก้ และลบที่บันทึกพร้อมกัน และผลลัพธ์</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
-        <span class="desc">handler สร้าง filter, repository ใช้ input และ JSON ที่ API ตอบกลับ (list และ summary)</span></li>
+        <span class="desc">handler อ่าน filter และสร้าง <code>TransactionCreate</code>, repository ใช้ input และ JSON ที่ API ตอบกลับ (list, summary, ต่อ category, ต่อเดือน)</span></li>
     </ul>
   </nav>
 
   <h2 id="SourceManual"><a id="SourceImport"></a><code>const SourceManual, SourceImport</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   {{legend}}
-  <p>ค่าที่ DB ยอมรับใน column <code>source</code> (<code>CHECK (source IN ('manual', 'import'))</code>) ตอนนี้ API สร้างแต่ <code>SourceManual</code> ส่วน <code>SourceImport</code> เตรียมไว้สำหรับฟีเจอร์ import จากไฟล์ในอนาคต</p>
+  <p>ค่าที่ DB ยอมรับใน column <code>source</code> (<code>CHECK (source IN ('manual', 'import'))</code>) <code>POST /notebooks/:id/transactions</code> และ <code>/batch</code> บันทึกเป็น <code>SourceManual</code> เสมอ ส่วน <code>POST /transactions/changes</code> ให้แต่ละแถวใหม่บอก <code>source</code> เองได้ ไม่ส่งได้ <code>SourceManual</code></p>
   {{pre:backend/internal/model/transaction.go:9-13}}
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>ค่า</th><th>คืออะไร</th></tr>
-    <tr><td><code>SourceManual</code></td><td><code>"manual"</code></td><td>กรอกเองผ่าน API (<code>TransactionService.Create</code> ใส่ค่านี้เสมอ)</td></tr>
-    <tr><td><code>SourceImport</code></td><td><code>"import"</code></td><td>มาจากการ import ไฟล์ (ยังไม่มีโค้ดที่ใช้)</td></tr>
+    <tr><td><code>SourceManual</code></td><td><code>"manual"</code></td><td>กรอกเอง (<code>TransactionService.Create</code> และ <code>CreateBatch</code> ใส่ค่านี้เสมอ และเป็นค่าเริ่มต้นของ <code>/transactions/changes</code>)</td></tr>
+    <tr><td><code>SourceImport</code></td><td><code>"import"</code></td><td>แถวที่อ่านจากไฟล์ด้วย <code>POST /notebooks/:id/transactions/import</code> แล้วบันทึกผ่าน <code>/transactions/changes</code> ด้วย <code>"source": "import"</code></td></tr>
   </table></div>
 
   <h2 id="Transaction"><code>type Transaction struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
@@ -58,7 +64,7 @@
 
   <h2 id="TransactionFilter"><code>type TransactionFilter struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>เงื่อนไขของ list แบบแบ่งหน้า handler สร้างจาก query string ของ <code>GET /transactions</code> แล้วส่งต่อให้ service และ repository field ที่เป็นค่าว่าง (<code>nil</code>, <code>""</code>) แปลว่าไม่กรอง
-    <code>GET /transactions/summary</code> ก็ใช้ struct เดียวกัน แต่ตั้งแค่ 5 field แรก (<code>After</code> กับ <code>Limit</code> เป็นค่าว่าง)</p>
+    <code>GET /transactions/summary</code>, <code>/summary/categories</code>, <code>/summary/periods</code> และ <code>/export</code> ก็ใช้ struct เดียวกัน แต่ตั้งแค่ 5 field แรก (<code>After</code> กับ <code>Limit</code> เป็นค่าว่าง)</p>
   {{pre:backend/internal/model/transaction.go:30-39}}
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>query param</th><th>คืออะไร</th></tr>
@@ -94,9 +100,39 @@
   </table></div>
   <div class="note">ถ้าไม่มีรายการเลย ทุก field เป็น <code>0</code> ไม่ใช่ <code>null</code> (repository ใช้ <code>COALESCE(..., 0)</code>) ถ้ากรอง <code>type=income</code> ค่า <code>expense</code> จะเป็น <code>0</code> และ <code>balance</code> เท่ากับ <code>income</code></div>
 
+  <h2 id="CategoryTotal"><code>type CategoryTotal struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ยอดรวมของรายการใน category เดียวและ type เดียว เป็นสตางค์ <code>GET /transactions/summary/categories</code> ตอบเป็น array ของ struct นี้ เรียงยอดมากไปน้อย category หนึ่งมี type เดียว จึงได้หนึ่งแถวต่อ category ส่วนรายการที่ไม่มี category ได้แถวละ type (สูงสุด 2 แถว)</p>
+  {{pre:backend/internal/model/transaction.go:56-67}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON</th><th>คืออะไร</th></tr>
+    <tr><td><code>CategoryID</code></td><td><code>category_id</code></td><td>id ของ category <code>null</code> = รายการที่ไม่มี category</td></tr>
+    <tr><td><code>Name</code></td><td><code>name</code></td><td>ชื่อ category <code>null</code> เมื่อไม่มี category ถ้า category ถูกลบไปแล้วยังได้ชื่อเดิม</td></tr>
+    <tr><td><code>Color</code></td><td><code>color</code></td><td>ชื่อสีของ category (เช่น <code>"orange"</code>) <code>null</code> เมื่อไม่มี category</td></tr>
+    <tr><td><code>Type</code></td><td><code>type</code></td><td><code>"income"</code> / <code>"expense"</code> ของรายการในแถวนี้</td></tr>
+    <tr><td><code>Amount</code></td><td><code>amount</code></td><td>ผลรวม <code>amount</code> (สตางค์)</td></tr>
+    <tr><td><code>Count</code></td><td><code>count</code></td><td>จำนวนรายการ</td></tr>
+  </table></div>
+  <div class="note"><code>Name</code> และ <code>Color</code> เป็น pointer เพราะ repository ได้มาจาก <code>LEFT JOIN categories</code> ซึ่งเป็น <code>NULL</code> เมื่อรายการไม่มี category</div>
+
+  <h2 id="PeriodDay"><a id="PeriodMonth"></a><code>const PeriodDay, PeriodMonth</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>หน่วยที่ <code>PeriodTotal</code> ครอบได้ คือค่าที่รับใน <code>?unit=</code> ของ <code>GET /transactions/summary/periods</code> ค่าอื่น handler ตอบ <span class="err">400</span> <code>unit must be day or month</code> repository ส่งค่านี้ให้ <code>date_trunc</code> ของ Postgres ตรงๆ</p>
+  {{pre:backend/internal/model/transaction.go:69-73}}
+
+  <h2 id="PeriodTotal"><code>type PeriodTotal struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>รายรับและรายจ่ายของหนึ่งวันหรือหนึ่งเดือน (ตัดวันตามเวลาไทย) เป็นสตางค์ <code>GET /transactions/summary/periods</code> ตอบเป็น array ของ struct นี้ เรียงจากเก่าไปใหม่ ช่วงที่ไม่มีรายการเลยไม่อยู่ใน array</p>
+  {{pre:backend/internal/model/transaction.go:75-81}}
+  <div class="table-wrap"><table>
+    <tr><th>Field</th><th>JSON</th><th>คืออะไร</th></tr>
+    <tr><td><code>Period</code></td><td><code>period</code></td><td>วันแรกของช่วงเป็นข้อความ <code>YYYY-MM-DD</code> เช่น <code>"2026-12-01"</code> ทั้งของวันที่ 1 และของทั้งเดือนธันวาคม</td></tr>
+    <tr><td><code>Income</code></td><td><code>income</code></td><td>ผลรวม <code>amount</code> ของรายการ <code>income</code> ในช่วงนี้</td></tr>
+    <tr><td><code>Expense</code></td><td><code>expense</code></td><td>ผลรวม <code>amount</code> ของรายการ <code>expense</code> ในช่วงนี้</td></tr>
+    <tr><td><code>Count</code></td><td><code>count</code></td><td>จำนวนรายการในช่วงนี้</td></tr>
+  </table></div>
+  <div class="note">ไม่มี <code>Balance</code> เหมือน <code>TransactionSummary</code> client ลบเอง และ <code>Period</code> เป็นข้อความ ไม่ใช่ <code>time.Time</code> จึงไม่มี timezone ให้สับสนตอนวาดกราฟ</div>
+
   <h2 id="TransactionExportRow"><code>type TransactionExportRow struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>หนึ่งแถวของ <code>GET /transactions/export</code>: transaction ทั้งตัว บวกชื่อสมุดกับชื่อ category ที่ repository join มา เพราะในไฟล์ต้องแสดงชื่อ ไม่ใช่ UUID ไม่มี JSON tag เพราะไม่ได้ส่งเป็น JSON (handler เขียนเป็น CSV / XLSX เอง)</p>
-  {{pre:backend/internal/model/transaction.go:56-61}}
+  {{pre:backend/internal/model/transaction.go:83-88}}
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>คืออะไร</th></tr>
     <tr><td><code>Transaction</code></td><td>embed ทั้ง struct เข้าไป เรียก <code>r.Topic</code>, <code>r.Amount</code> ได้ตรงๆ ไม่ต้องผ่าน <code>r.Transaction</code></td></tr>
@@ -106,24 +142,27 @@
 
   <h2 id="TransactionInput"><code>type TransactionInput struct</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>field ที่ user ตั้งได้ handler ตรวจแล้วสร้าง struct นี้ (<code>validate</code> ใน <code>handler/transaction.go</code>) ใช้ทั้งตอน create, update และทุกรายการของ batch ไม่มี <code>ID</code>, <code>NotebookID</code>, <code>Source</code> และเวลา เพราะ server เป็นคนกำหนดเอง</p>
-  {{pre:backend/internal/model/transaction.go:63-71}}
+  {{pre:backend/internal/model/transaction.go:90-98}}
   <div class="note">update ใช้ struct เดียวกันทั้งก้อน <code>PUT /transactions/:id</code> จึงแทนที่ทุก field ถ้าไม่ส่ง <code>detail</code> มา detail เดิมจะกลายเป็น <code>null</code></div>
 
   <h2 id="TransactionChanges"><a id="TransactionCreate"></a><a id="TransactionUpdate"></a><a id="TransactionChangesResult"></a><code>type TransactionCreate, TransactionUpdate, TransactionChanges, TransactionChangesResult</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>สิ่งที่ <code>POST /transactions/changes</code> บันทึกใน DB transaction เดียว และสิ่งที่ตอบกลับ handler สร้าง <code>TransactionChanges</code> จาก body ที่ตรวจแล้ว service และ repository รับไปใช้ตรงๆ แถวใหม่บอกสมุดของตัวเอง (บันทึกครั้งเดียวได้หลายสมุด) แถวที่แก้มี id และทุก field</p>
-  {{pre:backend/internal/model/transaction.go:73-98}}
+  {{pre:backend/internal/model/transaction.go:100-126}}
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>JSON</th><th>คืออะไร</th></tr>
     <tr><td><code>Create</code> / <code>Update</code> / <code>Delete</code></td><td>(ไม่ได้ส่งตรงๆ)</td><td>แถวใหม่ แถวที่แก้ และ id ที่ลบ เรียงตามที่ client ส่งมา</td></tr>
+    <tr><td><code>TransactionCreate.Source</code></td><td><code>create[].source</code></td><td><code>SourceManual</code> หรือ <code>SourceImport</code> handler ใส่ <code>SourceManual</code> ให้ถ้าไม่ส่งมา และตอบ 400 ถ้าเป็นค่าอื่น</td></tr>
     <tr><td><code>Created</code> / <code>Updated</code></td><td><code>created</code> / <code>updated</code></td><td>แถวที่บันทึก เรียงลำดับเดิม</td></tr>
     <tr><td><code>Deleted</code></td><td><code>deleted</code></td><td>id ที่ลบ เรียงลำดับเดิม</td></tr>
   </table></div>
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <h3>handler สร้าง filter จาก query string (<code>handler/transaction.go</code>)</h3>
-  {{pre:backend/internal/handler/transaction.go:156-170}}
+  <h3>handler อ่าน filter และ <code>unit</code> แล้วส่งต่อให้ service (<code>handler/transaction.go</code>)</h3>
+  {{pre:backend/internal/handler/transaction.go:277-294}}
+  <h3>handler สร้าง <code>TransactionCreate</code> พร้อม source จาก body ของ <code>/transactions/changes</code> (<code>handler/transaction.go</code>)</h3>
+  {{pre:backend/internal/handler/transaction.go:440-456}}
   <h3>repository ใช้ input ตอน insert (<code>repository/transaction.go</code>)</h3>
-  {{pre:backend/internal/repository/transaction.go:173-181}}
+  {{pre:backend/internal/repository/transaction.go:237-247}}
   <h3>JSON ที่ <code>GET /transactions?limit=1</code> ตอบกลับ</h3>
 <pre><code>{
   "items": [
@@ -151,3 +190,14 @@
   "balance": 120000300,
   "count": 148
 }</code></pre>
+  <h3>JSON ที่ <code>GET /transactions/summary/categories?type=expense</code> ตอบกลับ</h3>
+<pre><code>[
+  {"category_id": "019a0c3e-1111-7000-8000-000000000001", "name": "Food", "color": "orange", "type": "expense", "amount": 845000, "count": 61},
+  {"category_id": "019a0c3e-1111-7000-8000-000000000002", "name": "Transport", "color": "blue", "type": "expense", "amount": 212500, "count": 18},
+  {"category_id": null, "name": null, "color": null, "type": "expense", "amount": 30000, "count": 2}
+]</code></pre>
+  <h3>JSON ที่ <code>GET /transactions/summary/periods?unit=month</code> ตอบกลับ</h3>
+<pre><code>[
+  {"period": "2026-10-01", "income": 4500000, "expense": 2873400, "count": 96},
+  {"period": "2026-12-01", "income": 4500000, "expense": 1210000, "count": 40}
+]</code></pre>

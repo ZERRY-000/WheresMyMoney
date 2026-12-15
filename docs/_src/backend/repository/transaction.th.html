@@ -1,9 +1,9 @@
-<!--config {"lang": "th", "title": "repository/transaction.go", "documented": ["ErrTransactionNotFound", "transactionColumns", "TransactionRepository", "NewTransactionRepository", "scanTransaction", "transactionWhere", "Search", "Export", "Summary", "insertTransaction", "Create", "CreateBatch", "Update", "Delete", "updateTransaction", "deleteTransaction", "ActiveIDs", "ApplyChanges"], "pkgs": ["context", "errors", "fmt", "strconv", "strings", "uuid", "pgx", "pgxpool", "model", "repository", "service"]} -->
+<!--config {"lang": "th", "title": "repository/transaction.go", "documented": ["ErrTransactionNotFound", "transactionColumns", "TransactionRepository", "NewTransactionRepository", "scanTransaction", "transactionWhere", "Search", "Export", "Summary", "ByCategory", "periodZone", "ByPeriod", "insertTransaction", "Create", "CreateBatch", "Update", "Delete", "updateTransaction", "deleteTransaction", "ActiveIDs", "ApplyChanges"], "pkgs": ["context", "errors", "fmt", "strconv", "strings", "uuid", "pgx", "pgxpool", "model", "repository", "service"]} -->
   <h1><code>repository/transaction.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/repository/transaction.go</code> · <a href="transaction.en.html">English</a></p>
-  <p>ชั้นที่คุยกับ Postgres ของตาราง <code>transactions</code>: list แบบกรองและแบ่งหน้า, export ทุกแถว, ยอดรวม, get, create (ทีละรายการและแบบ batch), update และ soft delete
+  <p>ชั้นที่คุยกับ Postgres ของตาราง <code>transactions</code>: list แบบกรองและแบ่งหน้า, export ทุกแถว, ยอดรวม (ทั้งหมด ต่อ category ต่อวัน/เดือน), get, create (ทีละรายการและแบบ batch), update และ soft delete
     ถูกเรียกจาก <code>TransactionService</code> (และ <code>cmd/seed</code>)</p>
-  <div class="note">ตาราง <code>transactions</code> ไม่มี <code>user_id</code> ทุก query จึง <code>JOIN notebooks</code> แล้วกรองด้วย <code>n.user_id</code> กับ <code>n.is_delete = FALSE</code> transaction ในสมุดของคนอื่นหรือสมุดที่ถูกลบจึงดูเหมือนไม่มีอยู่ (ได้ <code>ErrTransactionNotFound</code>) ยกเว้น <code>Create</code> และ <code>CreateBatch</code> ที่ service ต้องเช็คสมุดก่อนเรียก</div>
+  <div class="note">ตาราง <code>transactions</code> ไม่มี <code>user_id</code> ทุก query จึง <code>JOIN notebooks</code> แล้วกรองด้วย <code>n.user_id</code> กับ <code>n.is_delete = FALSE</code> transaction ในสมุดของคนอื่นหรือสมุดที่ถูกลบจึงดูเหมือนไม่มีอยู่ (ได้ <code>ErrTransactionNotFound</code>) ยกเว้นการ insert (<code>Create</code>, <code>CreateBatch</code> และแถวใหม่ของ <code>ApplyChanges</code>) ที่ service ต้องเช็คสมุดก่อนเรียก</div>
 
   <nav class="toc" id="top">
     <strong>สารบัญ</strong>
@@ -17,13 +17,19 @@
       <li><a href="#scanTransaction"><code>scanTransaction(row pgx.Row) (model.Transaction, error)</code></a>
         <span class="desc">อ่านหนึ่งแถวเป็น <code>model.Transaction</code></span></li>
       <li><a href="#transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code></a>
-        <span class="desc">ประกอบ <code>WHERE</code> กับ parameter ตาม filter ใช้ร่วมกันระหว่าง <code>Search</code>, <code>Export</code> และ <code>Summary</code></span></li>
+        <span class="desc">ประกอบ <code>WHERE</code> กับ parameter ตาม filter ใช้ร่วมกันระหว่าง <code>Search</code>, <code>Export</code>, <code>Summary</code>, <code>ByCategory</code> และ <code>ByPeriod</code></span></li>
       <li><a href="#Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code></a>
         <span class="desc">หนึ่งหน้าของรายการที่ตรงกับ filter เรียงใหม่สุดก่อน แบ่งหน้าแบบ keyset</span></li>
       <li><a href="#Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code></a>
         <span class="desc">ทุกรายการที่ตรงกับ filter พร้อมชื่อสมุดและ category ไม่แบ่งหน้า สำหรับ export</span></li>
       <li><a href="#Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code></a>
         <span class="desc">ยอดรายรับ รายจ่าย และจำนวนรายการที่ตรงกับ filter ใน query เดียว</span></li>
+      <li><a href="#ByCategory"><code>ByCategory(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.CategoryTotal, error)</code></a>
+        <span class="desc">ยอดต่อ category และ type ด้วย <code>GROUP BY</code> มากไปน้อย</span></li>
+      <li><a href="#periodZone"><code>const periodZone = "Asia/Bangkok"</code></a>
+        <span class="desc">timezone ที่ใช้ตัดวันและเดือน</span></li>
+      <li><a href="#ByPeriod"><code>ByPeriod(ctx, userID uuid.UUID, f model.TransactionFilter, unit string) ([]model.PeriodTotal, error)</code></a>
+        <span class="desc">ยอดต่อวันหรือต่อเดือน (เวลาไทย) เก่าไปใหม่</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
         <span class="desc">transaction เดียว ถ้าอยู่ในสมุดของ user</span></li>
       <li><a href="#insertTransaction"><code>const insertTransaction</code></a>
@@ -43,7 +49,7 @@
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">soft delete (<code>is_delete = TRUE</code>)</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
-        <span class="desc">service ที่เรียก <code>Search</code>, seed ที่เรียก <code>Create</code> และการสร้างใน <code>main.go</code></span></li>
+        <span class="desc">service ที่เรียก <code>Search</code>, <code>ByPeriod</code> และ <code>CreateBatch</code>, seed ที่เรียก <code>Create</code> และการสร้างใน <code>main.go</code></span></li>
     </ul>
   </nav>
 
@@ -66,7 +72,7 @@
 
   <h2 id="transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>ประกอบเงื่อนไข <code>WHERE</code> (ต่อกันด้วย <code>AND</code>) กับค่าของ parameter สำหรับรายการของ user ที่ตรงกับ <code>f</code> เงื่อนไขที่ไม่ได้ตั้งไว้ใน filter จะไม่อยู่ใน SQL เลย ค่าทุกตัวส่งเป็น parameter (<code>$1</code>, <code>$2</code>…) ไม่ต่อเป็นข้อความ จึงไม่มี SQL injection
-    <code>Search</code>, <code>Export</code> และ <code>Summary</code> ใช้ฟังก์ชันนี้ร่วมกัน ทั้งสามตัวจึงกรองเหมือนกันเสมอ</p>
+    <code>Search</code>, <code>Export</code>, <code>Summary</code>, <code>ByCategory</code> และ <code>ByPeriod</code> ใช้ฟังก์ชันนี้ร่วมกัน ทุกตัวจึงกรองเหมือนกันเสมอ</p>
   {{code:backend/internal/repository/transaction.go:44-77:s1=47-48,s2=49-57,s3=58-75,s4=76-76}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
@@ -146,17 +152,57 @@
     <tr><td><code>::bigint</code></td><td><code>SUM</code> ของ <code>BIGINT</code> ใน Postgres ได้ผลเป็น <code>NUMERIC</code> จึงต้อง cast กลับเพื่อ scan ลง <code>int64</code></td></tr>
   </table></div>
 
+  <h2 id="ByCategory"><code>ByCategory(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.CategoryTotal, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>รวมยอดรายการของ user ที่ตรงกับ <code>f</code> ต่อ category และ type เรียงยอดมากไปน้อย ยอดเท่ากันเรียงตามชื่อ ลำดับจึงตายตัว ไม่ได้ใช้ <code>f.After</code> และ <code>f.Limit</code> ไม่มีรายการเลยได้ slice ว่าง</p>
+  {{code:backend/internal/repository/transaction.go:158-185:s1=161-161,s2=162-173,s3=174-184}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>เอาเงื่อนไขจาก <code>transactionWhere</code> (ชุดเดียวกับ <code>Summary</code>)</span></li>
+    <li class="s2"><span class="badge">2</span><span>รัน query ที่ <code>LEFT JOIN categories c</code> เพื่อเอาชื่อและสี แล้ว <code>GROUP BY</code> category กับ type</span></li>
+    <li class="s3"><span class="badge">3</span><span>scan ทีละแถวลง <code>model.CategoryTotal</code> slice เริ่มแบบ non-nil ให้ JSON เป็น <code>[]</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>SQL</th><th>ทำไม</th></tr>
+    <tr><td><code>LEFT JOIN categories</code></td><td>รายการที่ไม่มี category ยังถูกนับ รวมเป็นกลุ่มที่ <code>t.category_id</code> เป็น <code>NULL</code> (<code>Name</code>, <code>Color</code> เป็น <code>nil</code>)</td></tr>
+    <tr><td>ไม่กรอง <code>c.is_delete</code></td><td>category ที่ถูกลบไปแล้วยังแสดงชื่อและสีเดิม เพราะ transaction ยังชี้ไปที่มัน</td></tr>
+    <tr><td><code>GROUP BY ..., t.type</code></td><td>category หนึ่งมี type เดียว จึงไม่แตกแถว แต่รายการที่ไม่มี category แยกเป็นแถว income กับ expense</td></tr>
+    <tr><td><code>ORDER BY 5 DESC, c.name NULLS LAST, t.type</code></td><td><code>5</code> คือ column ที่ 5 ใน <code>SELECT</code> (ยอดรวม) ยอดเท่ากันเรียงตามชื่อ แถวไม่มี category อยู่ท้าย</td></tr>
+    <tr><td><code>SUM(t.amount)::bigint</code></td><td><code>SUM</code> ของ <code>BIGINT</code> ได้ <code>NUMERIC</code> cast กลับเพื่อ scan ลง <code>int64</code> (ทุกกลุ่มมีอย่างน้อย 1 แถว จึงไม่ต้อง <code>COALESCE</code>)</td></tr>
+  </table></div>
+
+  <h2 id="periodZone"><code>const periodZone = "Asia/Bangkok"</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>timezone ที่ <code>ByPeriod</code> ใช้ตัดวันและเดือน เป็นเวลาไทยเหมือน export (<code>exportZone</code> ใน <code>handler/transaction_export.go</code>) ส่งเป็น parameter ให้ Postgres แปลงเอง Postgres มีฐานข้อมูล timezone อยู่แล้ว ฝั่ง Go จึงไม่ต้องมี tzdata</p>
+  {{pre:backend/internal/repository/transaction.go:187-189}}
+  <div class="note">ไม่ตัดตามเวลาไทย รายการตอนตี 2 ของวันที่ 1 จะถูกนับเป็นวันสุดท้ายของเดือนก่อน เพราะ DB เก็บเป็น UTC (19:00 ของวันก่อนหน้า)</div>
+
+  <h2 id="ByPeriod"><code>ByPeriod(ctx, userID uuid.UUID, f model.TransactionFilter, unit string) ([]model.PeriodTotal, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>รวมยอดรายการของ user ที่ตรงกับ <code>f</code> ต่อวันหรือต่อเดือน (<code>unit</code> คือ <code>model.PeriodDay</code> หรือ <code>model.PeriodMonth</code>) เรียงจากเก่าไปใหม่ วันหรือเดือนที่ไม่มีรายการไม่อยู่ในผล</p>
+  {{code:backend/internal/repository/transaction.go:191-222:s1=194-196,s2=197-210,s3=211-221}}
+  <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>เอาเงื่อนไขจาก <code>transactionWhere</code> แล้วต่อ <code>unit</code> กับ <code>periodZone</code> เป็น parameter สองตัวสุดท้าย <code>u</code>, <code>z</code> คือเลข parameter ของทั้งสอง</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>t.occurred_at AT TIME ZONE $z</code> แปลงเป็นเวลาไทย <code>date_trunc($u, ...)</code> ตัดเป็นต้นวันหรือต้นเดือน <code>to_char(..., 'YYYY-MM-DD')</code> ทำเป็นข้อความ แล้วรวมยอดรายรับ / รายจ่ายด้วย <code>FILTER</code> แบบเดียวกับ <code>Summary</code> <code>GROUP BY period ORDER BY period</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>scan ทีละแถวลง <code>model.PeriodTotal</code> slice เริ่มแบบ non-nil</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
+    <tr><td><code>where</code>, <code>args</code></td><td>ผลของ <code>transactionWhere</code> ต่อด้วย <code>unit</code> และ <code>periodZone</code></td></tr>
+    <tr><td><code>u</code>, <code>z</code></td><td>เลข parameter ของ <code>unit</code> และ timezone เป็นข้อความ เอาไปต่อหลัง <code>$</code></td></tr>
+    <tr><td><code>out</code></td><td>ผลลัพธ์ที่สะสมทีละแถว</td></tr>
+  </table></div>
+  <div class="note"><code>unit</code> ส่งเป็น parameter ไม่ได้ต่อลงใน SQL ถึง handler จะตรวจค่ามาแล้วก็ไม่มีช่องให้ SQL injection ส่วนการเรียง <code>ORDER BY period</code> เรียงข้อความ <code>YYYY-MM-DD</code> ซึ่งตรงกับลำดับเวลา</div>
+
   <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>คืน transaction เดียวตาม <code>id</code> ถ้าอยู่ในสมุดของ <code>userID</code> และทั้งสมุดและรายการยังไม่ถูกลบ ไม่งั้นได้ <code>ErrTransactionNotFound</code></p>
-  {{pre:backend/internal/repository/transaction.go:158-164}}
+  {{pre:backend/internal/repository/transaction.go:224-230}}
 
   <h2 id="insertTransaction"><code>const insertTransaction</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>คำสั่ง insert หนึ่งแถวที่ <code>Create</code> และ <code>CreateBatch</code> ใช้ร่วมกัน ตั้ง alias <code>t</code> ให้ <code>RETURNING</code> ใช้ <code>transactionColumns</code> ที่มี <code>t.</code> นำหน้าได้ รับ argument 9 ตัวตามลำดับใน comment</p>
-  {{pre:backend/internal/repository/transaction.go:166-169}}
+  <p>คำสั่ง insert หนึ่งแถวที่ <code>Create</code>, <code>CreateBatch</code> และ <code>ApplyChanges</code> ใช้ร่วมกัน ตั้ง alias <code>t</code> ให้ <code>RETURNING</code> ใช้ <code>transactionColumns</code> ที่มี <code>t.</code> นำหน้าได้ รับ argument 9 ตัวตามลำดับใน comment</p>
+  {{pre:backend/internal/repository/transaction.go:232-235}}
 
   <h2 id="Create"><code>Create(ctx, notebookID uuid.UUID, source string, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>insert แล้วคืนแถวที่บันทึก <b>ไม่เช็คเจ้าของ</b> (ไม่มี <code>userID</code>): caller ต้องเช็คว่าสมุดและ category เป็นของ user ก่อน ซึ่ง <code>TransactionService.Create</code> ทำให้แล้ว</p>
-  {{code:backend/internal/repository/transaction.go:171-181:s1=174-177,s2=178-180}}
+  {{code:backend/internal/repository/transaction.go:237-247:s1=240-243,s2=244-246}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>สร้าง id ด้วย <code>uuid.NewV7()</code></span></li>
@@ -164,14 +210,14 @@
   </ol>
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
-    <tr><td><code>source</code></td><td><code>model.SourceManual</code> (จาก API) หรือ <code>model.SourceImport</code></td></tr>
+    <tr><td><code>source</code></td><td>ค่าของ column <code>source</code> service และ seed ส่ง <code>model.SourceManual</code> เสมอ (แถว <code>model.SourceImport</code> มาทาง <code>ApplyChanges</code>)</td></tr>
     <tr><td><code>in</code></td><td>field ที่ handler ตรวจแล้ว</td></tr>
   </table></div>
 
   <h2 id="CreateBatch"><code>CreateBatch(ctx, notebookID uuid.UUID, source string, ins []model.TransactionInput) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>insert ทุกแถวใน DB transaction เดียว แล้วคืนแถวตามลำดับที่ส่งมา <b>ได้หมดหรือไม่ได้เลย</b>: ถ้า insert แถวไหนพัง (เช่นชน foreign key) จะ rollback ทั้งหมด ไม่มีแถวไหนถูกบันทึก
     ทุกคำสั่งส่งไป Postgres พร้อมกันใน <code>pgx.Batch</code> เดียว ไม่ต้องรอไปกลับทีละแถว และเหมือน <code>Create</code> คือไม่เช็คเจ้าของ caller ต้องเช็คสมุดและ category เอง</p>
-  {{code:backend/internal/repository/transaction.go:183-213:s1=188-195,s2=196-198,s3=199-207,s4=208-212}}
+  {{code:backend/internal/repository/transaction.go:249-279:s1=254-261,s2=262-264,s3=265-273,s4=274-278}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>สร้าง id (UUID v7) ทีละแถว แล้ว queue <code>insertTransaction</code> ลง <code>pgx.Batch</code></span></li>
@@ -190,22 +236,22 @@
 
   <h2 id="updateTransaction"><a id="deleteTransaction"></a><code>const updateTransaction, deleteTransaction</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>SQL ของการแก้และ soft delete ใช้ร่วมกันใน <code>Update</code> / <code>Delete</code> และ <code>ApplyChanges</code> ทั้งสองทางจึงตรวจเหมือนกัน: <code>FROM notebooks n</code> เช็คเจ้าของ และทั้งสมุดและ transaction ต้องยังไม่ถูกลบ update ที่ไม่เจอแถวได้ <code>pgx.ErrNoRows</code> ส่วน delete จะแก้ 0 แถว</p>
-  {{pre:backend/internal/repository/transaction.go:215-226}}
+  {{pre:backend/internal/repository/transaction.go:281-292}}
 
   <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>แทนที่ field ที่ user ตั้งได้ทั้งหมดและตั้ง <code>updated_at = now()</code> ด้วย <code>updateTransaction</code> ไม่เจอได้ <code>ErrTransactionNotFound</code> (ผ่าน <code>scanTransaction</code>) การเช็ค category เป็นหน้าที่ของ caller ย้ายรายการไปสมุดอื่นไม่ได้</p>
-  {{pre:backend/internal/repository/transaction.go:228-233}}
+  {{pre:backend/internal/repository/transaction.go:294-299}}
 
   <h2 id="ActiveIDs"><code>ActiveIDs(ctx, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>คืนว่า id ไหนใน <code>ids</code> เป็น transaction ของ user ที่ยังไม่ถูกลบ (ในสมุดที่ยังไม่ถูกลบ) ใน query เดียวด้วย <code>= ANY($1)</code> id ที่ไม่มี เป็นของคนอื่น หรือถูกลบแล้ว จะไม่อยู่ใน map ไม่มี id เลย → map ว่าง ไม่ยิง query</p>
-  {{pre:backend/internal/repository/transaction.go:235-258}}
+  {{pre:backend/internal/repository/transaction.go:301-324}}
 
   <h2 id="ApplyChanges"><code>ApplyChanges(ctx, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>insert, update และ soft delete ใน <b>DB transaction เดียว</b> ส่งไป Postgres พร้อมกันใน <code>pgx.Batch</code> เดียว (ไปกลับครั้งเดียว): บันทึกหมดหรือไม่บันทึกเลย คืนแถวที่บันทึก แต่ละ list เรียงตามที่ส่งมา caller ต้องตรวจสมุด category และ id มาก่อน (<code>TransactionService.ApplyChanges</code>)</p>
-  {{code:backend/internal/repository/transaction.go:260-321:s1=266-281,s2=283-287,s3=288-316,s4=317-320}}
+  {{code:backend/internal/repository/transaction.go:326-387:s1=332-347,s2=349-353,s3=354-382,s4=383-386}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span>ใส่ทุกคำสั่งลง batch ตามลำดับ: <code>insertTransaction</code> ต่อแถวใหม่ (id ใหม่จาก <code>uuid.NewV7()</code>, source <code>model.SourceManual</code>), <code>updateTransaction</code> ต่อแถวที่แก้, <code>deleteTransaction</code> ต่อแถวที่ลบ</span></li>
+    <li class="s1"><span class="badge">1</span><span>ใส่ทุกคำสั่งลง batch ตามลำดับ: <code>insertTransaction</code> ต่อแถวใหม่ (id ใหม่จาก <code>uuid.NewV7()</code>, source จาก <code>c.Source</code> ของแต่ละแถว คือ <code>manual</code> หรือ <code>import</code>), <code>updateTransaction</code> ต่อแถวที่แก้, <code>deleteTransaction</code> ต่อแถวที่ลบ</span></li>
     <li class="s2"><span class="badge">2</span><span>สร้าง list ผลลัพธ์ จองขนาดไว้พอดี</span></li>
     <li class="s3"><span class="badge">3</span><span>ใน <code>pgx.BeginFunc</code> อ่านผลตามลำดับเดียวกัน error ใดๆ คืนออกไปและ rollback update ที่ไม่เจอแถวได้ <code>ErrTransactionNotFound</code> (จาก <code>scanTransaction</code>) delete ที่แก้ 0 แถวก็เช่นกัน</span></li>
     <li class="s4"><span class="badge">4</span><span>error → ผลว่างพร้อม error ไม่งั้นคืนแถวที่บันทึก</span></li>
@@ -221,7 +267,7 @@
 
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>soft delete ด้วย <code>deleteTransaction</code>: ตั้ง <code>is_delete = TRUE</code> ไม่ลบแถวจริง</p>
-  {{code:backend/internal/repository/transaction.go:323-333:s1=325-325,s2=326-331,s3=332-332}}
+  {{code:backend/internal/repository/transaction.go:389-399:s1=391-391,s2=392-397,s3=398-398}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>รัน <code>deleteTransaction</code> เฉพาะ transaction ของ user ที่ยังไม่ถูกลบ</span></li>
@@ -232,9 +278,11 @@
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>service เรียก <code>Search</code> แบบดึงเกิน 1 แถว (<code>service/transaction.go</code>)</h3>
   {{pre:backend/internal/service/transaction.go:78-97}}
+  <h3>service เรียก <code>ByPeriod</code> หลังเช็คสมุดแล้ว (<code>service/transaction.go</code>)</h3>
+  {{pre:backend/internal/service/transaction.go:115-121}}
   <h3>seed เรียก <code>Create</code> ตรงๆ (<code>cmd/seed/main.go</code>)</h3>
   {{pre:backend/cmd/seed/main.go:195-197}}
   <h3>service เรียก <code>CreateBatch</code> หลังเช็ค category ครบแล้ว (<code>service/transaction.go</code>)</h3>
-  {{pre:backend/internal/service/transaction.go:178-181}}
+  {{pre:backend/internal/service/transaction.go:204-207}}
   <h3>สร้างใน <code>cmd/api/main.go</code></h3>
   {{pre:backend/cmd/api/main.go:55-55}}

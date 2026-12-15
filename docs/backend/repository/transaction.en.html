@@ -91,9 +91,9 @@
 <main>
 <h1><code>repository/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/repository/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
-  <p>The layer that talks to Postgres for the <code>transactions</code> table: filtered paged list, export of every row, totals, get, create (one at a time and in a batch), update and soft delete.
+  <p>The layer that talks to Postgres for the <code>transactions</code> table: filtered paged list, export of every row, totals (overall, per category, per day or month), get, create (one at a time and in a batch), update and soft delete.
     Called by <code>TransactionService</code> (and <code>cmd/seed</code>).</p>
-  <div class="note">The <code>transactions</code> table has no <code>user_id</code>, so every query does <code>JOIN notebooks</code> and filters on <code>n.user_id</code> and <code>n.is_delete = FALSE</code>. A transaction in someone else's or a deleted notebook looks the same as a missing one (<code>ErrTransactionNotFound</code>). The exceptions are <code>Create</code> and <code>CreateBatch</code>, where the service has to check the notebook first.</div>
+  <div class="note">The <code>transactions</code> table has no <code>user_id</code>, so every query does <code>JOIN notebooks</code> and filters on <code>n.user_id</code> and <code>n.is_delete = FALSE</code>. A transaction in someone else's or a deleted notebook looks the same as a missing one (<code>ErrTransactionNotFound</code>). The exceptions are the inserts (<code>Create</code>, <code>CreateBatch</code> and the new rows of <code>ApplyChanges</code>), where the service has to check the notebook first.</div>
 
   <nav class="toc" id="top">
     <strong>Contents</strong>
@@ -107,13 +107,19 @@
       <li><a href="#scanTransaction"><code>scanTransaction(row pgx.Row) (model.Transaction, error)</code></a>
         <span class="desc">Reads one row into a <code>model.Transaction</code></span></li>
       <li><a href="#transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code></a>
-        <span class="desc">Builds the <code>WHERE</code> and its parameters from the filter; shared by <code>Search</code>, <code>Export</code> and <code>Summary</code></span></li>
+        <span class="desc">Builds the <code>WHERE</code> and its parameters from the filter; shared by <code>Search</code>, <code>Export</code>, <code>Summary</code>, <code>ByCategory</code> and <code>ByPeriod</code></span></li>
       <li><a href="#Search"><code>Search(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.Transaction, error)</code></a>
         <span class="desc">One page of matching transactions, newest first, keyset paging</span></li>
       <li><a href="#Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code></a>
         <span class="desc">Every matching transaction with notebook and category names, no paging, for export</span></li>
       <li><a href="#Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code></a>
         <span class="desc">Income, expense and count of the matching transactions in one query</span></li>
+      <li><a href="#ByCategory"><code>ByCategory(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.CategoryTotal, error)</code></a>
+        <span class="desc">Totals per category and type with a <code>GROUP BY</code>, largest first</span></li>
+      <li><a href="#periodZone"><code>const periodZone = "Asia/Bangkok"</code></a>
+        <span class="desc">The time zone days and months are cut in</span></li>
+      <li><a href="#ByPeriod"><code>ByPeriod(ctx, userID uuid.UUID, f model.TransactionFilter, unit string) ([]model.PeriodTotal, error)</code></a>
+        <span class="desc">Totals per day or month (Thai time), oldest first</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
         <span class="desc">One transaction, if it is in one of the user's notebooks</span></li>
       <li><a href="#insertTransaction"><code>const insertTransaction</code></a>
@@ -133,7 +139,7 @@
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">Soft delete (<code>is_delete = TRUE</code>)</span></li>
       <li><a href="#examples">Usage examples</a>
-        <span class="desc">The service calling <code>Search</code> and <code>CreateBatch</code>, the seed calling <code>Create</code>, and how it is built in <code>main.go</code></span></li>
+        <span class="desc">The service calling <code>Search</code>, <code>ByPeriod</code> and <code>CreateBatch</code>, the seed calling <code>Create</code>, and how it is built in <code>main.go</code></span></li>
     </ul>
   </nav>
 
@@ -174,7 +180,7 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
 
   <h2 id="transactionWhere"><code>transactionWhere(userID uuid.UUID, f model.TransactionFilter) (string, []any)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Builds the <code>WHERE</code> conditions (joined with <code>AND</code>) and the parameter values for the user's transactions matching <code>f</code>. Conditions not set in the filter don't appear in the SQL at all. Every value is sent as a parameter (<code>$1</code>, <code>$2</code>…), never pasted into the text, so there is no SQL injection.
-    <code>Search</code>, <code>Export</code> and <code>Summary</code> share it, so they always filter the same way.</p>
+    <code>Search</code>, <code>Export</code>, <code>Summary</code>, <code>ByCategory</code> and <code>ByPeriod</code> share it, so they always filter the same way.</p>
   <div class="code">
 <div><span class="c">// transactionWhere builds the WHERE conditions (joined with AND) and their arguments</span></div>
 <div><span class="c">// for the user's active transactions matching f. f.Limit is not used.</span></div>
@@ -368,6 +374,110 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
     <tr><td><code>::bigint</code></td><td><code>SUM</code> of a <code>BIGINT</code> is <code>NUMERIC</code> in Postgres, so it is cast back to scan into <code>int64</code></td></tr>
   </table></div>
 
+  <h2 id="ByCategory"><code>ByCategory(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.CategoryTotal, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Totals the user's transactions matching <code>f</code> per category and type, largest amount first; equal amounts are ordered by name, so the order is fixed. <code>f.After</code> and <code>f.Limit</code> are not used. With no matching transactions it returns an empty slice.</p>
+  <div class="code">
+<div><span class="c">// ByCategory totals the user's transactions matching f per category and type, largest</span></div>
+<div><span class="c">// amount first (then by name, so equal amounts keep a fixed order).</span></div>
+<div>func (r *TransactionRepository) ByCategory(ctx context.Context, userID uuid.UUID, f model.TransactionFilter) ([]model.CategoryTotal, error) {</div>
+<div class="s1">	where, args := transactionWhere(userID, f)</div>
+<div class="s2">	rows, err := r.db.Query(ctx,</div>
+<div class="s2">		`SELECT t.category_id, c.name, c.color, t.type, SUM(t.amount)::bigint, count(*)</div>
+<div class="s2">		FROM transactions t JOIN notebooks n ON n.id = t.notebook_id</div>
+<div class="s2">		LEFT JOIN categories c ON c.id = t.category_id</div>
+<div class="s2">		WHERE `+where+`</div>
+<div class="s2">		GROUP BY t.category_id, c.name, c.color, t.type</div>
+<div class="s2">		ORDER BY 5 DESC, c.name NULLS LAST, t.type`,</div>
+<div class="s2">		args...,</div>
+<div class="s2">	)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return nil, err</div>
+<div class="s2">	}</div>
+<div class="s3">	defer rows.Close()</div>
+<div class="s3"></div>
+<div class="s3">	out := []model.CategoryTotal{}</div>
+<div class="s3">	for rows.Next() {</div>
+<div class="s3">		var ct model.CategoryTotal</div>
+<div class="s3">		if err := rows.Scan(&amp;ct.CategoryID, &amp;ct.Name, &amp;ct.Color, &amp;ct.Type, &amp;ct.Amount, &amp;ct.Count); err != nil {</div>
+<div class="s3">			return nil, err</div>
+<div class="s3">		}</div>
+<div class="s3">		out = append(out, ct)</div>
+<div class="s3">	}</div>
+<div class="s3">	return out, rows.Err()</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Take the conditions from <code>transactionWhere</code> (the same ones as <code>Summary</code>)</span></li>
+    <li class="s2"><span class="badge">2</span><span>Run a query that does <code>LEFT JOIN categories c</code> for the name and color, and <code>GROUP BY</code> category and type</span></li>
+    <li class="s3"><span class="badge">3</span><span>Scan each row into a <code>model.CategoryTotal</code>; the slice starts non-nil so the JSON is <code>[]</code></span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>SQL</th><th>Why</th></tr>
+    <tr><td><code>LEFT JOIN categories</code></td><td>Transactions with no category are still counted, grouped where <code>t.category_id</code> is <code>NULL</code> (<code>Name</code>, <code>Color</code> are <code>nil</code>)</td></tr>
+    <tr><td>No <code>c.is_delete</code> filter</td><td>A deleted category still shows its old name and color, since its transactions still point to it</td></tr>
+    <tr><td><code>GROUP BY ..., t.type</code></td><td>A category has one type, so it isn't split; transactions with no category get separate income and expense rows</td></tr>
+    <tr><td><code>ORDER BY 5 DESC, c.name NULLS LAST, t.type</code></td><td><code>5</code> is the fifth <code>SELECT</code> column (the total); equal totals are ordered by name, with the no-category rows last</td></tr>
+    <tr><td><code>SUM(t.amount)::bigint</code></td><td><code>SUM</code> of a <code>BIGINT</code> is <code>NUMERIC</code>, cast back to scan into <code>int64</code> (every group has at least one row, so no <code>COALESCE</code> is needed)</td></tr>
+  </table></div>
+
+  <h2 id="periodZone"><code>const periodZone = "Asia/Bangkok"</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>The time zone <code>ByPeriod</code> cuts days and months in: Thai time, like the export (<code>exportZone</code> in <code>handler/transaction_export.go</code>). It is sent as a parameter and Postgres does the conversion; Postgres has the time zone data, so Go needs no tzdata.</p>
+  <pre><code class="go"><span class="c">// periodZone is the zone days and months are cut in. Thai time, like the export</span>
+<span class="c">// (handler/transaction_export.go); Postgres has the zone data, so Go needs none.</span>
+const periodZone = "Asia/Bangkok"</code></pre>
+  <div class="note">Without Thai time, a transaction at 2 a.m. on the 1st would count for the last day of the previous month, because the DB keeps UTC (19:00 the day before).</div>
+
+  <h2 id="ByPeriod"><code>ByPeriod(ctx, userID uuid.UUID, f model.TransactionFilter, unit string) ([]model.PeriodTotal, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Totals the user's transactions matching <code>f</code> per day or month (<code>unit</code> is <code>model.PeriodDay</code> or <code>model.PeriodMonth</code>), oldest first. Days or months with no transaction are not in the result.</p>
+  <div class="code">
+<div><span class="c">// ByPeriod totals the user's transactions matching f per day or month (unit is</span></div>
+<div><span class="c">// model.PeriodDay or model.PeriodMonth), oldest first. Periods with no transaction are left out.</span></div>
+<div>func (r *TransactionRepository) ByPeriod(ctx context.Context, userID uuid.UUID, f model.TransactionFilter, unit string) ([]model.PeriodTotal, error) {</div>
+<div class="s1">	where, args := transactionWhere(userID, f)</div>
+<div class="s1">	args = append(args, unit, periodZone)</div>
+<div class="s1">	u, z := strconv.Itoa(len(args)-1), strconv.Itoa(len(args))</div>
+<div class="s2">	rows, err := r.db.Query(ctx,</div>
+<div class="s2">		`SELECT to_char(date_trunc($`+u+`, t.occurred_at AT TIME ZONE $`+z+`), 'YYYY-MM-DD') AS period,</div>
+<div class="s2">			COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'income'), 0)::bigint,</div>
+<div class="s2">			COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'expense'), 0)::bigint,</div>
+<div class="s2">			count(*)</div>
+<div class="s2">		FROM transactions t JOIN notebooks n ON n.id = t.notebook_id</div>
+<div class="s2">		WHERE `+where+`</div>
+<div class="s2">		GROUP BY period</div>
+<div class="s2">		ORDER BY period`,</div>
+<div class="s2">		args...,</div>
+<div class="s2">	)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return nil, err</div>
+<div class="s2">	}</div>
+<div class="s3">	defer rows.Close()</div>
+<div class="s3"></div>
+<div class="s3">	out := []model.PeriodTotal{}</div>
+<div class="s3">	for rows.Next() {</div>
+<div class="s3">		var p model.PeriodTotal</div>
+<div class="s3">		if err := rows.Scan(&amp;p.Period, &amp;p.Income, &amp;p.Expense, &amp;p.Count); err != nil {</div>
+<div class="s3">			return nil, err</div>
+<div class="s3">		}</div>
+<div class="s3">		out = append(out, p)</div>
+<div class="s3">	}</div>
+<div class="s3">	return out, rows.Err()</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Take the conditions from <code>transactionWhere</code> and append <code>unit</code> and <code>periodZone</code> as the last two parameters; <code>u</code>, <code>z</code> are their parameter numbers</span></li>
+    <li class="s2"><span class="badge">2</span><span><code>t.occurred_at AT TIME ZONE $z</code> turns the time into Thai time, <code>date_trunc($u, ...)</code> cuts it to the start of the day or month, <code>to_char(..., 'YYYY-MM-DD')</code> makes it text; income / expense are totalled with <code>FILTER</code> as in <code>Summary</code>; <code>GROUP BY period ORDER BY period</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Scan each row into a <code>model.PeriodTotal</code>; the slice starts non-nil</span></li>
+  </ol>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>where</code>, <code>args</code></td><td>The result of <code>transactionWhere</code>, plus <code>unit</code> and <code>periodZone</code></td></tr>
+    <tr><td><code>u</code>, <code>z</code></td><td>The parameter numbers of <code>unit</code> and the time zone, as text to put after <code>$</code></td></tr>
+    <tr><td><code>out</code></td><td>The result, built row by row</td></tr>
+  </table></div>
+  <div class="note"><code>unit</code> is sent as a parameter, not pasted into the SQL, so there is no SQL injection even apart from the handler's check. <code>ORDER BY period</code> sorts <code>YYYY-MM-DD</code> text, which matches time order.</div>
+
   <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Returns one transaction by <code>id</code> if it is in one of <code>userID</code>'s notebooks and neither is deleted; otherwise <code>ErrTransactionNotFound</code>.</p>
   <pre><code class="go">func (r *TransactionRepository) GetByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (model.Transaction, error) {
@@ -379,7 +489,7 @@ func NewTransactionRepository(db *pgxpool.Pool) *TransactionRepository {
 }</code></pre>
 
   <h2 id="insertTransaction"><code>const insertTransaction</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The one-row insert shared by <code>Create</code> and <code>CreateBatch</code>. The <code>t</code> alias lets <code>RETURNING</code> use <code>transactionColumns</code>, which has the <code>t.</code> prefix. It takes 9 arguments, in the order listed in the comment.</p>
+  <p>The one-row insert shared by <code>Create</code>, <code>CreateBatch</code> and <code>ApplyChanges</code>. The <code>t</code> alias lets <code>RETURNING</code> use <code>transactionColumns</code>, which has the <code>t.</code> prefix. It takes 9 arguments, in the order listed in the comment.</p>
   <pre><code class="go"><span class="c">// insertTransaction is the INSERT of Create and CreateBatch. Arguments: id, notebook_id,</span>
 <span class="c">// category_id, type, topic, detail, amount, occurred_at, source.</span>
 const insertTransaction = `INSERT INTO transactions AS t (id, notebook_id, category_id, type, topic, detail, amount, occurred_at, source)
@@ -407,7 +517,7 @@ const insertTransaction = `INSERT INTO transactions AS t (id, notebook_id, categ
   </ol>
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>
-    <tr><td><code>source</code></td><td><code>model.SourceManual</code> (from the API) or <code>model.SourceImport</code></td></tr>
+    <tr><td><code>source</code></td><td>The value of the <code>source</code> column; the service and the seed always pass <code>model.SourceManual</code> (<code>model.SourceImport</code> rows come through <code>ApplyChanges</code>)</td></tr>
     <tr><td><code>in</code></td><td>The fields, already checked by the handler</td></tr>
   </table></div>
 
@@ -530,7 +640,7 @@ func (r *TransactionRepository) ActiveIDs(ctx context.Context, userID uuid.UUID,
 <div class="s1">			return model.TransactionChangesResult{}, err</div>
 <div class="s1">		}</div>
 <div class="s1">		in := c.Input</div>
-<div class="s1">		batch.Queue(insertTransaction, id, c.NotebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, model.SourceManual)</div>
+<div class="s1">		batch.Queue(insertTransaction, id, c.NotebookID, in.CategoryID, in.Type, in.Topic, in.Detail, in.Amount, in.OccurredAt, c.Source)</div>
 <div class="s1">	}</div>
 <div class="s1">	for _, u := range ch.Update {</div>
 <div class="s1">		in := u.Input</div>
@@ -582,7 +692,7 @@ func (r *TransactionRepository) ActiveIDs(ctx context.Context, userID uuid.UUID,
 </div>
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span>Queue every statement in order: <code>insertTransaction</code> per create (new <code>uuid.NewV7()</code>, source <code>model.SourceManual</code>), <code>updateTransaction</code> per update, <code>deleteTransaction</code> per delete</span></li>
+    <li class="s1"><span class="badge">1</span><span>Queue every statement in order: <code>insertTransaction</code> per create (new <code>uuid.NewV7()</code>, source from each row's <code>c.Source</code>: <code>manual</code> or <code>import</code>), <code>updateTransaction</code> per update, <code>deleteTransaction</code> per delete</span></li>
     <li class="s2"><span class="badge">2</span><span>Make the result lists, sized to fit</span></li>
     <li class="s3"><span class="badge">3</span><span>Inside <code>pgx.BeginFunc</code>, read the results in the same order. Any error returns and rolls back; an update with no row gives <code>ErrTransactionNotFound</code> (from <code>scanTransaction</code>), and a delete with 0 rows does too</span></li>
     <li class="s4"><span class="badge">4</span><span>Error → empty result and the error; otherwise the saved rows</span></li>
@@ -640,6 +750,14 @@ func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f mod
 	last := items[limit-1]
 	return items, &amp;model.TransactionCursor{OccurredAt: last.OccurredAt, ID: last.ID}, nil
 }</code></pre>
+  <h3>The service calls <code>ByPeriod</code> after checking the notebooks (<code>service/transaction.go</code>)</h3>
+  <pre><code class="go"><span class="c">// ByPeriod totals the transactions matching the same filter as Search, per day or month.</span>
+func (s *TransactionService) ByPeriod(ctx context.Context, userID uuid.UUID, f model.TransactionFilter, unit string) ([]model.PeriodTotal, error) {
+	if err := s.checkNotebooks(ctx, userID, f.NotebookIDs); err != nil {
+		return nil, err
+	}
+	return s.repo.ByPeriod(ctx, userID, f, unit)
+}</code></pre>
   <h3>The seed calls <code>Create</code> directly (<code>cmd/seed/main.go</code>)</h3>
   <pre><code class="go">		if _, err := s.transactions.Create(s.ctx, daily.id, model.SourceManual, in); err != nil {
 			return err
@@ -658,7 +776,7 @@ func (s *TransactionService) Search(ctx context.Context, userID uuid.UUID, f mod
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','transactionWhere','Search','Export','Summary','insertTransaction','Create','CreateBatch','Update','Delete','updateTransaction','deleteTransaction','ActiveIDs','ApplyChanges']);
+  const DOCUMENTED = new Set(['ErrTransactionNotFound','transactionColumns','TransactionRepository','NewTransactionRepository','scanTransaction','transactionWhere','Search','Export','Summary','ByCategory','periodZone','ByPeriod','insertTransaction','Create','CreateBatch','Update','Delete','updateTransaction','deleteTransaction','ActiveIDs','ApplyChanges']);
   // package names used in the snippets
   const PKGS = new Set(['context','errors','fmt','strconv','strings','uuid','pgx','pgxpool','model','repository','service']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)
