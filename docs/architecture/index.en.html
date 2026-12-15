@@ -72,27 +72,29 @@
 </head>
 <body>
 <main>
-  <h1>WheresMyMoney: Backend Architecture</h1>
-  <p class="sub">Architecture Overview · updated 2026-10-23 · <a href="index.html">ภาษาไทย</a></p>
-  <p>WheresMyMoney is an income and expense tracker. One user has several notebooks; each notebook holds transactions, which can be tagged with a category. Only the backend exists so far: a Go API (Echo v5 + pgx v5 + JWT) and PostgreSQL 17 running in Docker. The frontend has not been started.</p>
+  <h1>WheresMyMoney: Architecture</h1>
+  <p class="sub">Architecture Overview · updated 2026-12-15 · <a href="index.html">ภาษาไทย</a></p>
+  <p>WheresMyMoney is an income and expense tracker. One user has several notebooks; each notebook holds transactions, which can be tagged with a category. The system has three parts: a <b>Frontend</b> SPA (Vite + React + TypeScript), a Go <b>API</b> (Echo v5 + pgx v5 + JWT) and <b>PostgreSQL 17</b>. In development it runs natively or in Docker; production lives at <a href="https://wheresmymoney-three.vercel.app">wheresmymoney-three.vercel.app</a> (Vercel + AWS Lambda + Neon).</p>
 
   <div class="note">
     <strong>How to read this page: the C4 model</strong>
     <p>This page follows the <b>C4 model</b>: it zooms from the big picture into the details, like zooming Google Maps from a country down to a house. Levels 1–2 are enough for an overview; read levels 3–4 before changing code.</p>
     <div class="levels">
       <div><b>1. Context</b><span>Who uses the system and what outside systems it talks to</span></div>
-      <div><b>2. Container</b><span>The separately running programs inside it (API, DB…)</span></div>
+      <div><b>2. Container</b><span>The separately running programs inside it (Frontend, API, DB…)</span></div>
       <div><b>3. Component</b><span>The parts inside the API</span></div>
       <div><b>4. Code</b><span>Function by function, in <a href="../backend/middleware/auth.en.html">docs/backend/</a></span></div>
     </div>
     <p>A C4 "Container" is not a Docker container. It means any separately running program or data store.</p>
+    <p>More on C4 (what each level shows, a drawing checklist, common mistakes) → <a href="c4.en.html">The C4 Model</a></p>
   </div>
 
   <nav class="toc" id="top">
     <strong>Contents</strong>
     <ol>
-      <li><a href="#context">Level 1: Context</a> <span class="desc">the system and its users</span></li>
-      <li><a href="#containers">Level 2: Containers</a> <span class="desc">API, database, dev tools</span></li>
+      <li><a href="#context">Level 1: Context</a> <span class="desc">the system, its users, Google and Gemini</span></li>
+      <li><a href="#containers">Level 2: Containers</a> <span class="desc">Frontend, API, database, dev tools</span></li>
+      <li><a href="#production">Production</a> <span class="desc">Vercel, AWS Lambda, Neon and the deploy</span></li>
       <li><a href="#components">Level 3: Components</a> <span class="desc">handler → service → repository</span></li>
       <li><a href="#request-flow">One request, end to end</a> <span class="desc">creating a transaction</span></li>
       <li><a href="#data-model">Data model</a> <span class="desc">tables, indexes, constraints</span></li>
@@ -105,140 +107,198 @@
 
   <!-- ===== Level 1 ===== -->
   <h2 id="context">1. Context <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Fully zoomed out, there is one kind of user: someone recording their own income and expenses. The system does not call any outside service yet. Google OAuth and an LLM for reading files are ideas in <code>_script/idea.txt</code>, drawn dashed.</p>
+  <p>Fully zoomed out, there is one kind of user: someone recording their own income and expenses. The system talks to two outside services: <b>Google</b> (Sign in with Google, over OpenID Connect) and the <b>Google Gemini API</b> (Read with AI: reading transactions out of a note, a picture or a PDF). Each one is on only when its key is set; without them (in CI, for example) everything else still works.</p>
   <figure class="diagram">
-    <a href="diagrams/c4-context.svg"><img src="diagrams/c4-context.svg" alt="C4 Context: a User uses WheresMyMoney; Google OAuth and an LLM API are planned"></a>
-    <figcaption>diagrams/c4-context.drawio · click the image for full size</figcaption>
+    <a href="diagrams/c4-context.svg"><img src="diagrams/c4-context.svg" alt="C4 Context: the User uses WheresMyMoney, which talks to Google (sign-in) and the Google Gemini API (Read with AI)"></a>
+    <figcaption>diagrams/c4-context.drawio · click the picture for full size</figcaption>
   </figure>
 
   <!-- ===== Level 2 ===== -->
   <h2 id="containers">2. Containers <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Zoomed into the system, two things actually run today: the <b>API</b> and the <b>Database</b>. The frontend is planned; until then, Bruno sends the requests.</p>
+  <p>Zoomed into the system: three things run, the <b>Frontend</b>, the <b>API</b> and the <b>Database</b>. The browser loads the SPA and always calls <code>/api/*</code> on the same origin (proxied by Vite in development, by nginx in Docker, and rewritten by Vercel in production), so the token cookie can be <code>SameSite=Strict</code>. Bruno, seed, golang-migrate and Playwright are dev / CI tools.</p>
   <figure class="diagram">
-    <a href="diagrams/c4-container.svg"><img src="diagrams/c4-container.svg" alt="C4 Container: a planned Frontend calls the API, which uses PostgreSQL; Bruno, seed and golang-migrate are dev tools"></a>
+    <a href="diagrams/c4-container.svg"><img src="diagrams/c4-container.svg" alt="C4 Container: the Frontend (React SPA) calls the API, which uses PostgreSQL, Google and Gemini; Playwright, Bruno, seed and golang-migrate are dev / CI tools"></a>
     <figcaption>diagrams/c4-container.drawio</figcaption>
   </figure>
   <div class="table-wrap"><table>
     <tr><th>Container</th><th>Tech</th><th>Where / how to run</th></tr>
-    <tr><td>API</td><td>Go, Echo v5, pgx v5 (pool), golang-jwt v5, bcrypt, excelize (XLSX)</td><td><code>backend/cmd/api</code> · <code>cd backend &amp;&amp; go run ./cmd/api</code> · port 1323</td></tr>
-    <tr><td>Database</td><td>PostgreSQL 17 (Docker image <code>postgres:17</code>)</td><td><code>docker-compose.yml</code> · <code>docker compose up -d</code> · port 5432, volume <code>pgdata</code></td></tr>
-    <tr><td>golang-migrate</td><td>CLI</td><td><code>backend/migrations/NNNNNN_name.{up,down}.sql</code></td></tr>
+    <tr><td>Frontend</td><td>Vite + React 19 + TypeScript, React Router, TanStack Query, Tailwind v4 + shadcn/ui, Recharts</td><td><code>frontend/</code> · <code>cd frontend &amp;&amp; npm run dev</code> · port 5173 (proxies <code>/api</code> to 1323) · Docker: nginx on port 8080 · production: Vercel</td></tr>
+    <tr><td>API</td><td>Go, Echo v5, pgx v5 (pool), golang-jwt v5, bcrypt, excelize (XLSX), go-oidc + oauth2 (Google), Gemini REST API</td><td><code>backend/cmd/api</code> · <code>cd backend &amp;&amp; go run ./cmd/api</code> · port 1323 · production: AWS Lambda</td></tr>
+    <tr><td>Database</td><td>PostgreSQL 17</td><td>dev: Docker image <code>postgres:17</code> (<code>docker compose up -d</code>, port 5432, volume <code>pgdata</code>) · production: Neon</td></tr>
+    <tr><td>golang-migrate</td><td>CLI</td><td><code>backend/migrations/NNNNNN_name.{up,down}.sql</code> · in Docker the <code>migrate</code> service · production: the deploy job runs it</td></tr>
     <tr><td>seed</td><td>Go CLI</td><td><code>backend/cmd/seed [-reset]</code> creates <code>alice@seed.local</code> / <code>bob@seed.local</code></td></tr>
-    <tr><td>Bruno</td><td>API test collection (YAML)</td><td><code>bruno/</code> · the env holds only <code>URL</code>; tokens are runtime vars</td></tr>
+    <tr><td>Bruno</td><td>API test collection (YAML)</td><td><code>bruno/</code>; the env file holds only <code>URL</code>, the token is a runtime var · also runs in CI</td></tr>
+    <tr><td>Playwright</td><td>E2E tests</td><td><code>frontend/e2e/</code> · clicks through a real browser against the Docker stack (port 8080) · runs in CI</td></tr>
   </table></div>
+  <p>The whole stack runs in containers with <code>docker compose --profile app up -d --build</code> (db, migrate, api, web). The frontend has one build-time variable, <code>VITE_GOOGLE_LOGIN=true</code>, which shows the Google buttons.</p>
   <h3>API config</h3>
-  <p><code>backend/config/config.go</code> loads <code>.env</code> first if it exists; variables already set in the environment win.</p>
+  <p><code>backend/config/config.go</code> reads <code>.env</code> first (if there is one), but an environment variable that is already set wins. An example is in <code>backend/.env.example</code>. A malformed value stops the server from starting (no guessed defaults).</p>
   <div class="table-wrap"><table>
-    <tr><th>Variable</th><th>Default</th><th>Note</th></tr>
-    <tr><td><code>DATABASE_URL</code></td><td><code>postgres://postgres:postgres@localhost:5432/wheresmymoney</code></td><td></td></tr>
-    <tr><td><code>PORT</code></td><td><code>1323</code></td><td></td></tr>
-    <tr><td><code>CORS_ORIGINS</code></td><td><code>http://localhost:5173</code></td><td>Origins a browser may call the API from, comma-separated · each exactly <code>scheme://host[:port]</code>: no <code>*</code>, no trailing <code>/</code>; a bad value stops the server from starting</td></tr>
-    <tr><td><code>COOKIE_SECURE</code></td><td><code>true</code></td><td><code>Secure</code> flag of the token cookie · Chrome and Firefox accept Secure cookies on <code>http://localhost</code>; set <code>false</code> only to test with Safari</td></tr>
-    <tr><td><code>JWT_SECRET</code></td><td>none</td><td><b>Required</b>: the server will not start without it · generate with <code>openssl rand -base64 32</code></td></tr>
+    <tr><th>Variable</th><th>Default</th><th>Notes</th></tr>
+    <tr><td class="nw"><code>DATABASE_URL</code></td><td>the Docker Postgres at <code>localhost:5432/wheresmymoney</code></td><td>production uses Neon's pooler URL</td></tr>
+    <tr><td class="nw"><code>PORT</code></td><td><code>1323</code></td><td></td></tr>
+    <tr><td class="nw"><code>JWT_SECRET</code></td><td>none</td><td><b>Required</b>; without it the server won't start · generate with <code>openssl rand -base64 32</code> · also signs the Google state cookie and the device cookie</td></tr>
+    <tr><td class="nw"><code>CORS_ORIGINS</code></td><td><code>http://localhost:5173</code></td><td>origins a browser may call the API from, comma-separated · each must be exactly <code>scheme://host[:port]</code>, no <code>*</code>, no trailing <code>/</code> · <code>SameOriginWrites</code> uses the same list</td></tr>
+    <tr><td class="nw"><code>COOKIE_SECURE</code></td><td><code>true</code></td><td>sets <code>Secure</code> on the cookies · Chrome and Firefox accept Secure cookies on <code>http://localhost</code>, so set <code>false</code> only to test with Safari</td></tr>
+    <tr><td class="nw"><code>ORIGIN_SECRET</code></td><td>empty (no check)</td><td>production only: the value Vercel sends in the <code>X-Origin-Secret</code> header; anything else gets <code>403</code> · at least 32 characters</td></tr>
+    <tr><td class="nw"><code>GOOGLE_CLIENT_ID</code></td><td>empty (off)</td><td>a "Web application" OAuth client · empty = the <code>/auth/google/*</code> routes are not registered at all</td></tr>
+    <tr><td class="nw"><code>GOOGLE_CLIENT_SECRET</code></td><td>empty</td><td>required when <code>GOOGLE_CLIENT_ID</code> is set</td></tr>
+    <tr><td class="nw"><code>GOOGLE_REDIRECT_URL</code></td><td><code>http://localhost:5173/api/auth/google/callback</code></td><td>the callback as the browser reaches it (through the frontend's <code>/api</code> proxy); must match one of the client's "Authorized redirect URIs" exactly · Docker uses <code>:8080</code></td></tr>
+    <tr><td class="nw"><code>GEMINI_API_KEY</code></td><td>empty (off)</td><td>a Google AI Studio key for Read with AI · empty = <code>/extract</code> answers <code>503</code> · server side only</td></tr>
+    <tr><td class="nw"><code>GEMINI_MODEL</code></td><td><code>gemini-flash-lite-latest</code></td><td>an alias that follows the newest Flash-Lite (reads pictures and PDFs, largest free quota)</td></tr>
   </table></div>
+
+  <!-- ===== Production ===== -->
+  <h2 id="production">Production (deploy) <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Public URL: <a href="https://wheresmymoney-three.vercel.app">https://wheresmymoney-three.vercel.app</a> · everything is on a free or nearly free plan, in Singapore, close to the users.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Part</th><th>Runs on</th><th>Details</th></tr>
+    <tr><td>Frontend</td><td>Vercel (Hobby)</td><td>builds <code>frontend/</code> from GitHub · serves the static files (<code>/assets/*</code> cached for a year) and sends every other path to <code>index.html</code> · <code>frontend/vercel.json</code> rewrites <code>/api/*</code> to the Lambda Function URL and adds the <code>X-Origin-Secret</code> header</td></tr>
+    <tr><td>Vercel Firewall</td><td>Vercel</td><td>rule <code>auth-rate-limit</code>: POST <code>/api/auth/login</code> and <code>/api/auth/register</code>, 10 per minute per IP, then <code>429</code> (counted where the visitor's real IP is known)</td></tr>
+    <tr><td>API</td><td>AWS Lambda, ap-southeast-1 (Singapore)</td><td>the same Docker image as compose (distroless) plus the <b>Lambda Web Adapter</b>, which turns each Lambda event into a plain HTTP request to port 1323 and waits for <code>GET /healthz</code> first · x86_64, 512 MB, 30 s timeout · the Function URL is public, but the API answers <code>403</code> without <code>X-Origin-Secret</code> · secrets and keys are Lambda environment variables · logs go to CloudWatch Logs (kept 14 days)</td></tr>
+    <tr><td>Database</td><td>Neon (free plan, AWS Singapore)</td><td>serverless PostgreSQL 17 that sleeps when idle · Lambda connects through the pooler URL · migrations use the direct URL, stored as a SecureString in SSM Parameter Store</td></tr>
+    <tr><td>Image</td><td>GHCR → ECR</td><td>CI builds and pushes to GHCR · the deploy job copies only the linux/amd64 image to ECR (Lambda can't pull from GHCR)</td></tr>
+  </table></div>
+  <h3>CI / CD (GitHub Actions)</h3>
+  <ol>
+    <li><code>.github/workflows/ci.yml</code> runs on every PR and push: Go build + test, frontend build + lint, Bruno against the Docker stack, Playwright E2E.</li>
+    <li>A push to <code>main</code> publishes the image to GHCR (tag <code>sha-xxxxxxx</code>) and calls <code>deploy.yml</code>.</li>
+    <li><code>deploy.yml</code> (environment <code>production</code>, one at a time): gets AWS credentials through <b>OIDC</b> (no AWS key is stored anywhere) → copies the image to ECR → runs the migrations (before the switch, so they must work with the old code) → points Lambda at the new image → smoke test through Vercel: <code>/api/healthz</code> must say <code>ok</code> and a login with an unknown user must get <code>401</code> (proves CORS_ORIGINS and the DB work).</li>
+    <li>Rollback: "Run workflow" on <code>deploy.yml</code> with an older tag. Migrations are skipped (down migrations never run in production).</li>
+  </ol>
+  <div class="note"><code>/healthz</code> never touches the DB and needs no origin secret, because the Lambda Web Adapter calls it from inside the sandbox. A sleeping Neon database neither slows a cold start nor stops Lambda from starting.</div>
 
   <!-- ===== Level 3 ===== -->
   <h2 id="components">3. Components (inside the API) <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Every request takes the same path: <b>router → middleware → handler → service → repository → DB</b>. Each resource has its own file in every layer (<code>backend/internal/&lt;layer&gt;/&lt;resource&gt;.go</code>), and notebook is the pattern new resources follow.</p>
+  <p>Every request takes the same path: <b>router → middleware → handler → service → repository → DB</b>. Each resource has its own file in every layer (<code>backend/internal/&lt;layer&gt;/&lt;resource&gt;.go</code>), and notebook is the pattern new resources follow. Google sign-in and Read with AI are the only places where the API calls out to another system.</p>
   <figure class="diagram">
-    <a href="diagrams/c4-component.svg"><img src="diagrams/c4-component.svg" alt="C4 Component: router, middleware, the handler, service and repository layers, and model"></a>
+    <a href="diagrams/c4-component.svg"><img src="diagrams/c4-component.svg" alt="C4 Component: router, middleware, the handler, service and repository layers, model, and the calls to Google and Gemini"></a>
     <figcaption>diagrams/c4-component.drawio</figcaption>
   </figure>
   <div class="table-wrap"><table>
-    <tr><th>Layer</th><th>Does</th><th>Does not</th></tr>
-    <tr><td class="nw"><code>router</code></td><td>Maps paths to handlers, groups routes and puts the JWT middleware on a whole group</td><td>Contain logic</td></tr>
-    <tr><td class="nw"><code>middleware</code></td><td><code>RequestLogger</code>, <code>Recover</code>, <code>BodyLimit</code> (64 KB, batch 512 KB), <code>CORS</code>, <code>SameOriginWrites</code> (every route, before JWT, so a preflight never gets 401; POST/PUT/DELETE from another origin get 403) · <code>JWT</code> verifies the token from <code>Authorization: Bearer</code>, or from the <code>token</code> cookie when there is no header, asks the DB that the user isn't deleted (<code>UserService.IsActive</code>), and stores the user id in the context; handlers read it with <code>middleware.UserID(c)</code> · <code>RateLimiter</code> on <code>/auth/register</code> and <code>/auth/login</code> only</td><td></td></tr>
-    <tr><td class="nw"><code>handler</code></td><td>Binds JSON / query, validates (lengths, type, amount &gt; 0, RFC 3339…), turns errors into HTTP codes (e.g. <code>transactionErr</code>)</td><td>Write SQL</td></tr>
-    <tr><td class="nw"><code>service</code></td><td>Business rules: hashing and checking passwords, issuing the JWT, checking that the notebook and category belong to the user, category type must match the transaction, fetching one extra row to know if there is a next page</td><td>Know about HTTP</td></tr>
-    <tr><td class="nw"><code>repository</code></td><td>SQL through pgx. Every query is scoped to the user and filters <code>is_delete = FALSE</code>; transactions belong to a user through <code>JOIN notebooks</code> · turns <code>pgx.ErrNoRows</code> into <code>ErrXxxNotFound</code></td><td>Hold business rules</td></tr>
-    <tr><td class="nw"><code>model</code></td><td>Plain structs shared by every layer (including the JSON tags)</td><td></td></tr>
+    <tr><th>Layer</th><th>Does</th><th>Doesn't</th></tr>
+    <tr><td class="nw"><code>router</code></td><td>Maps paths to handlers, groups routes and puts the JWT middleware on each group, sets each route's body limit and rate limit · registers the Google routes only when <code>GOOGLE_CLIENT_ID</code> is set</td><td>No logic</td></tr>
+    <tr><td class="nw"><code>middleware</code></td><td>Every route, in order: <code>RequestLogger</code>, <code>Recover</code>, <code>RequireOriginSecret</code> (production: no valid header → <code>403</code>), <code>BodyLimit</code> (64 KB, except batch / changes 2 MB, import ~1 MB, extract ~4 MB, all behind JWT), <code>CORS</code>, <code>SameOriginWrites</code> (before JWT, so a preflight doesn't get 401, while a POST/PUT/DELETE from another origin gets 403) · <code>JWT</code> reads the token from the <code>Authorization: Bearer</code> header first and from the <code>token</code> cookie only without one, asks the DB whether the user still exists and the <code>token_version</code> still matches (<code>UserService.TokenVersion</code>), then stores the user id in the context, where handlers read it with <code>middleware.UserID(c)</code> · <code>RateLimiter</code> on register / login / Google login (per IP) and on extract (per user)</td><td></td></tr>
+    <tr><td class="nw"><code>handler</code></td><td>Binds JSON / query / multipart, validates (lengths, type, amount &gt; 0, RFC 3339…), turns errors into HTTP codes (e.g. <code>transactionErr</code>) · reads CSV / XLSX files (<code>transaction_import.go</code>) and checks the AI's rows with the same rules as a file's rows (<code>transaction_extract.go</code>) · runs the Google redirect flow (<code>auth_google.go</code>) · builds export files</td><td>No SQL</td></tr>
+    <tr><td class="nw"><code>service</code></td><td>Business rules: hashing / checking passwords, the per-email login limit, signing JWTs, the Google rules (sign up / link / take an account back), checking that notebooks and categories belong to the user, that a category's type matches the transaction's, fetching one extra row to know whether there is a next page · <code>GoogleOIDC</code> talks to Google · <code>Gemini</code> (the <code>Extractor</code> interface in <code>extract.go</code>) talks to Gemini</td><td>Knows nothing of the client's HTTP</td></tr>
+    <tr><td class="nw"><code>repository</code></td><td>SQL through pgx. Every query filters by user and <code>is_delete = FALSE</code>; transactions are tied to the user through <code>JOIN notebooks</code> · turns <code>pgx.ErrNoRows</code> into <code>ErrXxxNotFound</code> and unique violations into <code>ErrEmailTaken</code> etc. · multi-row writes use <code>pgx.BeginFunc</code> + <code>pgx.Batch</code>, all or nothing</td><td>No business rules</td></tr>
+    <tr><td class="nw"><code>model</code></td><td>Plain structs shared by every layer (with their JSON tags)</td><td></td></tr>
   </table></div>
-  <p><b>Wiring</b> lives in <code>backend/cmd/api/main.go</code>: load config → open the <code>pgxpool</code> and ping it → build repository → service → handler → <code>router.NewServer(...)</code> → start. No DI framework.</p>
+  <p><b>All the wiring</b> is in <code>backend/cmd/api/main.go</code>: load config → open a <code>pgxpool</code> and ping it → build repositories → services → handlers → turn on Read with AI if <code>GEMINI_API_KEY</code> is set and Google sign-in if <code>GOOGLE_CLIENT_ID</code> is set → <code>router.NewServer(...)</code> → start (timeouts ReadHeader 5s, Read 10s, Write 30s, Idle 60s, graceful shutdown 30s). No DI framework.</p>
 
   <h3>Level 4: Code (per-file docs)</h3>
   <div class="table-wrap"><table>
     <tr><th>Resource</th><th>model</th><th>repository</th><th>service</th><th>handler</th></tr>
     <tr><td>auth (JWT)</td><td colspan="4"><a href="../backend/middleware/auth.en.html">middleware/auth.go</a></td></tr>
+    <tr><td>Google sign-in</td><td></td><td></td><td></td><td><a href="../backend/handler/auth_google.en.html">handler</a></td></tr>
     <tr><td>category</td><td><a href="../backend/model/category.en.html">model</a></td><td><a href="../backend/repository/category.en.html">repository</a></td><td><a href="../backend/service/category.en.html">service</a></td><td><a href="../backend/handler/category.en.html">handler</a></td></tr>
-    <tr><td>transaction</td><td><a href="../backend/model/transaction.en.html">model</a></td><td><a href="../backend/repository/transaction.en.html">repository</a></td><td><a href="../backend/service/transaction.en.html">service</a></td><td><a href="../backend/handler/transaction.en.html">handler</a> · <a href="../backend/handler/transaction_export.en.html">export</a></td></tr>
+    <tr><td>transaction</td><td><a href="../backend/model/transaction.en.html">model</a></td><td><a href="../backend/repository/transaction.en.html">repository</a></td><td><a href="../backend/service/transaction.en.html">service</a></td><td><a href="../backend/handler/transaction.en.html">handler</a> · <a href="../backend/handler/transaction_export.en.html">export</a> · <a href="../backend/handler/transaction_import.en.html">import</a></td></tr>
   </table></div>
-  <p class="sub">user, notebook, router and config have no per-file docs yet (the <code>html-docs</code> skill can make them).</p>
+  <p class="sub">user, notebook, router, config, the Google service and extract have no per-file docs yet (the <code>html-docs</code> skill can make them).</p>
 
   <!-- ===== Request flow ===== -->
   <h2 id="request-flow">One request, end to end: creating a transaction <a class="top" href="#top">↑ Contents</a></h2>
-  <p><code>POST /notebooks/:id/transactions</code> is a good example: it goes through every layer and checks ownership twice. Each failed check sends a red line straight back to the client.</p>
+  <p><code>POST /notebooks/:id/transactions</code> is a good example: it passes through every layer and checks ownership twice. Whenever a check fails, a red line goes straight back to the client from that point. The routes that save many rows (batch, changes) take the same path; they just check every row first, then write them all in one DB transaction.</p>
   <figure class="diagram">
-    <a href="diagrams/request-flow.svg"><img src="diagrams/request-flow.svg" alt="Sequence diagram of creating a transaction through JWT, handler, service, repositories and PostgreSQL"></a>
+    <a href="diagrams/request-flow.svg"><img src="diagrams/request-flow.svg" alt="Sequence diagram of creating a transaction, through middleware, handler, service and repository down to PostgreSQL"></a>
     <figcaption>diagrams/request-flow.drawio</figcaption>
   </figure>
   <ol>
-    <li><b>Middleware</b>: body over 64 KB (batch: 512 KB) → <code>413</code> · sent from another origin → <code>403</code> · no token (neither cookie nor header), a wrong / expired one, or a deleted user → <code>401</code></li>
-    <li><b>Handler</b>: <code>:id</code> is not a UUID, body is not JSON, <code>type</code> is not income / expense, topic empty or over 100 characters, detail over 1000, amount ≤ 0 → <code>400</code></li>
-    <li><b>Service</b>: notebook missing, deleted or someone else's → <code>404</code> (all three look the same) · category not the user's, or type mismatch → <code>400</code></li>
-    <li><b>Repository</b>: makes a UUID v7 in Go, then <code>INSERT … RETURNING</code> → <code>201</code> with the transaction JSON</li>
+    <li><b>Middleware</b>: (production) no valid <code>X-Origin-Secret</code> → <code>403</code> · body over 64 KB → <code>413</code> · sent from another origin → <code>403</code> · no token (neither cookie nor header), a bad / expired / revoked token (<code>token_version</code> doesn't match) or a deleted user → <code>401</code></li>
+    <li><b>Handler</b>: <code>:id</code> isn't a UUID, body isn't JSON, <code>type</code> isn't income / expense, topic empty or over 100 characters, detail over 1000, amount ≤ 0 → <code>400</code></li>
+    <li><b>Service</b>: the notebook doesn't exist, was deleted or belongs to someone else → <code>404</code> (all three look the same) · the category isn't ours or has the other type → <code>400</code></li>
+    <li><b>Repository</b>: makes a UUID v7 in Go and runs <code>INSERT … RETURNING</code> (<code>source = 'manual'</code>) → <code>201</code> with the transaction as JSON</li>
   </ol>
 
   <!-- ===== Data model ===== -->
   <h2 id="data-model">Data model <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Four tables. A user has many notebooks and many categories; a notebook has many transactions; a transaction has zero or one category. A transaction's owner is found through its notebook (transactions has no <code>user_id</code>).</p>
+  <p>Five tables. A user has many notebooks and many categories; a notebook has many transactions; a transaction may or may not have a category. A transaction's owner is found through its notebook (the transactions table has no <code>user_id</code>). <code>login_throttle</code> stands apart: it counts failed logins per email, has no FK and its rows are really deleted (no soft delete), since it is a short-lived counter. It also counts emails with no account, so a <code>429</code> doesn't reveal which emails are registered.</p>
   <figure class="diagram">
-    <a href="diagrams/er-diagram.svg"><img src="diagrams/er-diagram.svg" alt="ER diagram: users, notebooks, transactions, categories"></a>
+    <a href="diagrams/er-diagram.svg"><img src="diagrams/er-diagram.svg" alt="ER diagram: users, notebooks, transactions, categories, login_throttle"></a>
     <figcaption>Source: docs/er-diagram.drawio</figcaption>
   </figure>
-  <h3>Indexes (all partial: <code>WHERE is_delete = FALSE</code>)</h3>
+  <h3>Columns worth knowing in users</h3>
+  <ul>
+    <li><code>password_hash</code> may be NULL: a user who signed up with Google has no password (the API sends <code>has_password</code> so the frontend can hide the current-password field)</li>
+    <li><code>google_sub</code>: the Google account's permanent id (the email on a Google account can change, the sub can't) · NULL = not linked · sent by the API as <code>google_linked</code></li>
+    <li><code>token_version</code>: goes into every token (claim <code>ver</code>) and is raised by a password change, or when the real owner of the email takes the account back with Google · every token issued before stops working at once · old tokens with no <code>ver</code> read as 0, so they stay valid</li>
+  </ul>
+  <h3>Indexes (all partial, <code>WHERE is_delete = FALSE</code>, except login_throttle's)</h3>
   <div class="table-wrap"><table>
-    <tr><th>Index</th><th>Columns</th><th>Purpose</th></tr>
-    <tr><td><code>users_email_active_key</code></td><td>UNIQUE (email)</td><td>No duplicate email among active accounts; a deleted account's email can register again</td></tr>
+    <tr><th>Index</th><th>Columns</th><th>Used for</th></tr>
+    <tr><td><code>users_email_active_key</code></td><td>UNIQUE (email)</td><td>No duplicate emails among active accounts only, so a deleted account's email can sign up again</td></tr>
+    <tr><td><code>users_google_sub_active_key</code></td><td>UNIQUE (google_sub) <code>AND google_sub IS NOT NULL</code></td><td>A Google account is linked to at most one active user</td></tr>
     <tr><td><code>notebooks_user_id_active_idx</code></td><td>(user_id)</td><td>Listing a user's notebooks</td></tr>
-    <tr><td><code>categories_user_type_name_active_key</code></td><td>UNIQUE (user_id, type, name)</td><td>No duplicate category name within a type; a clash returns <code>409</code></td></tr>
+    <tr><td><code>categories_user_type_name_active_key</code></td><td>UNIQUE (user_id, type, name)</td><td>No duplicate category names within a type; a clash is a <code>409</code></td></tr>
     <tr><td><code>transactions_notebook_occurred_id_active_idx</code></td><td>(notebook_id, occurred_at DESC, id DESC)</td><td>Listing and cursor paging, newest first</td></tr>
+    <tr><td><code>login_throttle_window_start_idx</code></td><td>(window_start)</td><td>Finding expired rows to delete</td></tr>
   </table></div>
   <h3>Constraints</h3>
   <ul>
-    <li><code>type IN ('income', 'expense')</code> on both categories and transactions</li>
-    <li><code>categories_color_check</code>: <code>color</code> is one of 12 palette names (<code>red</code> … <code>stone</code>); no hex is stored, the frontend maps each name to its colors</li>
-    <li><code>amount BIGINT CHECK (amount &gt; 0)</code> in satang; expenses are marked by <code>type</code>, not by a negative number</li>
-    <li><code>source IN ('manual', 'import')</code>: only <code>manual</code> today; <code>import</code> is reserved for file import</li>
+    <li><code>type IN ('income', 'expense')</code> in both categories and transactions</li>
+    <li><code>categories_color_check</code>: <code>color</code> must be one of 12 names (<code>red</code> … <code>stone</code>). No hex is stored; the frontend maps names to colours (<code>frontend/src/lib/colors.ts</code>) · the list must match <code>model.CategoryColors</code></li>
+    <li><code>amount BIGINT CHECK (amount &gt; 0)</code> in satang; expenses are told apart by <code>type</code>, never by a negative number</li>
+    <li><code>source IN ('manual', 'import')</code>: <code>import</code> marks rows that came from a file (Import) or from Read with AI and were saved by the user through <code>POST /transactions/changes</code>; every other path saves <code>manual</code></li>
+    <li><code>login_throttle.failed_count &gt; 0</code></li>
     <li>FKs: <code>notebooks.user_id → users</code>, <code>categories.user_id → users</code>, <code>transactions.notebook_id → notebooks</code>, <code>transactions.category_id → categories</code> (nullable)</li>
   </ul>
-  <div class="note">The FK only checks that a category <i>exists</i>, not <i>whose</i> it is. That is why <code>TransactionService.checkCategory</code> checks the owner again in code.</div>
-  <p class="sub">Migrations: <code>backend/migrations/000001</code>–<code>000008</code> · every up has a down · never edit an applied migration; add a new one.</p>
+  <div class="note">The FK only checks that a category <i>exists</i>, not <i>who owns it</i>. That is why <code>TransactionService.checkCategory</code> checks the owner again in code. Deleting a category clears <code>category_id</code> on the transactions that used it, in the same DB transaction.</div>
+  <p class="sub">Migrations: <code>backend/migrations/000001</code>–<code>000012</code> · every up has a down · never edit an applied migration, add a new one</p>
 
   <!-- ===== API ===== -->
   <h2 id="api">API <a class="top" href="#top">↑ Contents</a></h2>
-  <p>JSON everywhere except export · dev base URL: <code>http://localhost:1323</code> · 🔒 = needs the token from login (valid for 24 hours) · a browser sends it as a cookie automatically (the frontend uses <code>fetch(url, { credentials: "include" })</code>) · Bruno / curl send <code>Authorization: Bearer &lt;token&gt;</code>, which wins when present</p>
+  <p>JSON everywhere except export (a file), import / extract (they take <code>multipart/form-data</code>) and the Google routes (redirects). Dev base URL: <code>http://localhost:1323</code> (through the frontend: <code>/api/...</code>). 🔒 = needs the token from login (valid 24 hours). A browser sends it automatically as a cookie (the frontend uses <code>fetch(url, { credentials: "include" })</code>); Bruno / curl send <code>Authorization: Bearer &lt;token&gt;</code>, and the header wins when present.</p>
   <div class="table-wrap"><table>
     <tr><th>Endpoint</th><th>What it does</th></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/healthz</code></td><td>Answers <code>ok</code> as soon as the server is up, never touches the DB · for the Lambda Web Adapter and the smoke test</td></tr>
     <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/register</code></td><td>Sign up (username, email, password 8–72 bytes) → <code>201</code> user · email taken → <code>409</code></td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>Sets the <code>token</code> cookie (HttpOnly, Secure, SameSite=Strict, 24 h) and returns <code>{"token": "..."}</code> for Bruno / curl; the frontend doesn't store it · wrong → <code>401</code> (same message for unknown email and wrong password)</td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/logout</code></td><td>Clears the cookie → <code>204</code> · no token needed · the JWT itself stays valid until it expires (only the browser's copy is removed)</td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span><code>/users/me</code> <span class="lock">🔒</span></td><td>Own profile</td></tr>
-    <tr><td class="nw"><span class="m m-put">PUT</span><code>/users/me</code> <span class="lock">🔒</span></td><td>Change username and/or email (send only what changes)</td></tr>
-    <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/users/me</code> <span class="lock">🔒</span></td><td>Delete the account (soft) → <code>204</code></td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span><code>/notebooks</code> <span class="lock">🔒</span></td><td>All own notebooks, in creation order</td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks</code> <span class="lock">🔒</span></td><td>Create (name 1–100 characters)</td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/notebooks/:id</code> <span class="lock">🔒</span></td><td>Get / rename / delete (soft) · a deleted notebook's transactions disappear from lists too</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>Sets the <code>token</code> cookie (HttpOnly, Secure, SameSite=Strict, 24 h) and the <code>device</code> cookie (1 year), and answers <code>{"token": "..."}</code> for Bruno / curl · wrong → <code>401</code> (same message for an unknown email and a wrong password) · a browser that never logged in to this email, past 10 failures in 15 minutes → <code>429</code> + <code>Retry-After</code></td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/logout</code></td><td>Clears the <code>token</code> cookie → <code>204</code> · needs no token · the JWT itself stays valid until it expires (only the browser's copy is removed)</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/auth/google/login</code></td><td>Sets the <code>oauth_google</code> cookie (state, nonce, PKCE verifier; 10 minutes) and <code>302</code>s to Google's sign-in page</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/auth/google/callback</code></td><td>Where Google sends the browser back: checks the state, exchanges the code, verifies the ID token, then logs in / signs up / takes the account back (see <a href="#security">Security</a>) · always a <code>302</code> to a frontend page: <code>/management</code>, <code>/account?google=reclaimed</code> or <code>/login?error=…</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/auth/google/link</code> <span class="lock">🔒</span></td><td>Starts linking a Google account to the logged-in user (the emails need not match) → back to <code>/account?google=linked</code> or <code>/account?error=…</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/users/me</code> <span class="lock">🔒</span></td><td>Your own profile, with <code>has_password</code> and <code>google_linked</code></td></tr>
+    <tr><td class="nw"><span class="m m-put">PUT</span><code>/users/me</code> <span class="lock">🔒</span></td><td>Change username and/or email (send only the fields to change) · email taken → <code>409</code></td></tr>
+    <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/users/me</code> <span class="lock">🔒</span></td><td>Delete the account (soft) → <code>204</code> · the user's tokens stop working at once</td></tr>
+    <tr><td class="nw"><span class="m m-put">PUT</span><code>/users/me/password</code> <span class="lock">🔒</span></td><td><code>{current_password, new_password}</code> (8–72) · with a password, the current one must be right, else <code>403</code> · a user who signed up with Google can set a first password without one · raises <code>token_version</code> (logs out every device) and answers a new token for this device, in the cookie and the body</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/notebooks</code> <span class="lock">🔒</span></td><td>All your notebooks, in creation order</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks</code> <span class="lock">🔒</span></td><td>Create a notebook (name 1–100 characters)</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/notebooks/:id</code> <span class="lock">🔒</span></td><td>One notebook</td></tr>
+    <tr><td class="nw"><span class="m m-put">PUT</span><code>/notebooks/:id</code> <span class="lock">🔒</span></td><td>Rename</td></tr>
+    <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/notebooks/:id</code> <span class="lock">🔒</span></td><td>Delete (soft) · its transactions drop out of lists and totals too</td></tr>
     <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions</code> <span class="lock">🔒</span></td><td>Add a transaction to the notebook (see the <a href="#request-flow">example</a>)</td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions/batch</code> <span class="lock">🔒</span></td><td>Add 1 to 100 at once, all or nothing · invalid → <code>400</code> with <code>errors[].index</code> for every invalid item</td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span><code>/categories?type=</code> <span class="lock">🔒</span></td><td>Own categories, optionally by type</td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/categories</code> <span class="lock">🔒</span></td><td>Create (name, type, color) · same name within a type → <code>409</code></td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/categories/:id</code> <span class="lock">🔒</span></td><td>Get / update name and color (type can't change) / delete (soft)</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions/batch</code> <span class="lock">🔒</span></td><td><code>{"items": [...]}</code>: add 1–500 transactions at once, all or nothing (<code>source = 'manual'</code>) · body ≤ 2 MB · invalid → <code>400</code> with <code>errors[].index</code> for every bad item · the frontend now saves through <code>/transactions/changes</code> instead</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions/import</code> <span class="lock">🔒</span></td><td>Reads a CSV (UTF-8) or XLSX file (field <code>file</code>, ≤ 1 MB, ≤ 500 rows) in the export format (Date, Type, Topic, Amount required) → <code>200 {items, errors}</code>: the usable rows (with <code>row</code>, a <code>category_id</code> matched by name, <code>warnings</code>) and the unusable rows with a reason · <b>saves nothing</b>; the frontend shows draft rows for the user to check and Save · a bad file as a whole (missing column, not UTF-8, over 500 rows) → <code>400</code></td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions/extract</code> <span class="lock">🔒</span></td><td>Read with AI: <code>text</code> (≤ 5000 characters) and/or <code>file</code> (JPEG, PNG, WebP or PDF, judged by its bytes, ≤ 4 MB) read by Gemini · <code>each_item=true</code> = one row per item on a receipt · answers <code>{items, errors}</code> like import (at most 100 rows), every row checked like a file's row · <b>saves nothing</b> · 10 per minute per user · no key set → <code>503</code> · Gemini quota used up → <code>429</code> · the AI fails or takes over 28 seconds → <code>502</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/categories</code> <span class="lock">🔒</span></td><td>Your categories, optionally filtered by <code>?type=</code></td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/categories</code> <span class="lock">🔒</span></td><td>Create (name 1–100, type, color) · same name in the same type → <code>409</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/categories/:id</code> <span class="lock">🔒</span></td><td>One category</td></tr>
+    <tr><td class="nw"><span class="m m-put">PUT</span><code>/categories/:id</code> <span class="lock">🔒</span></td><td>Change name and colour (both required; the type can't change)</td></tr>
+    <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/categories/:id</code> <span class="lock">🔒</span></td><td>Delete (soft) and set <code>category_id</code> to NULL on the transactions using it, in one DB transaction</td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions</code> <span class="lock">🔒</span></td><td>Paged list across notebooks, newest first → <code>{"items": [...], "next_cursor": "..." | null}</code></td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/summary</code> <span class="lock">🔒</span></td><td>Totals <code>{income, expense, balance, count}</code> for the same filters</td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/export</code> <span class="lock">🔒</span></td><td>File download: <code>format=csv</code> (default, with a BOM so Excel reads Thai) or <code>xlsx</code></td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/transactions/:id</code> <span class="lock">🔒</span></td><td>Get / update (PUT replaces every field) / delete (soft)</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/transactions/changes</code> <span class="lock">🔒</span></td><td>The Management page's Save: <code>{create, update, delete}</code>, 1–500 items in all, saved in <b>one DB transaction</b>, all or nothing · a create needs a <code>notebook_id</code> (any of yours) and a <code>source</code> of <code>manual</code> (default) or <code>import</code> · an update sends every field, like PUT · an id may appear once across update and delete · body ≤ 2 MB · invalid → <code>400</code> with <code>errors[]</code> (<code>op</code>, <code>index</code>, <code>message</code>) · success → <code>200 {created, updated, deleted}</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/summary</code> <span class="lock">🔒</span></td><td>Totals <code>{income, expense, balance, count}</code> with the same filters</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/summary/categories</code> <span class="lock">🔒</span></td><td>Totals per category and type, <code>[{category_id, name, color, type, amount, count}]</code>, largest first · uncategorized transactions get one row per type (<code>category_id: null</code>) · deleted categories still show their name and colour</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/summary/periods</code> <span class="lock">🔒</span></td><td>Income and expense per day or month (Thai time), <code>[{period, income, expense, count}]</code>, oldest first · <code>period</code> is the period's first day, <code>YYYY-MM-DD</code> · empty periods are left out</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/export</code> <span class="lock">🔒</span></td><td>Download a file, <code>format=csv</code> (default, with a BOM so Excel reads Thai) or <code>xlsx</code> · columns Date, Notebook, Type, Category, Topic, Detail, Amount (baht) · Thai time</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/:id</code> <span class="lock">🔒</span></td><td>One transaction</td></tr>
+    <tr><td class="nw"><span class="m m-put">PUT</span><code>/transactions/:id</code> <span class="lock">🔒</span></td><td>Update (replaces every field)</td></tr>
+    <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/transactions/:id</code> <span class="lock">🔒</span></td><td>Delete (soft)</td></tr>
   </table></div>
-  <h3>Filters shared by list, summary and export</h3>
+  <p class="sub">The Google routes exist only when <code>GOOGLE_CLIENT_ID</code> is set (otherwise <code>404</code>). Transaction body: <code>category_id</code> (optional), <code>type</code>, <code>topic</code> 1–100, <code>detail</code> ≤ 1000, <code>amount</code> in satang &gt; 0, <code>occurred_at</code> RFC 3339 (now if omitted).</p>
+  <h3>Filters shared by list, the three summaries and export</h3>
   <div class="table-wrap"><table>
     <tr><th>Query</th><th>Meaning</th></tr>
-    <tr><td><code>notebook_id</code></td><td>Repeatable (<code>?notebook_id=A&amp;notebook_id=B</code>); none = all notebooks · any notebook that isn't the user's → <code>404</code> (not silently skipped)</td></tr>
+    <tr><td><code>notebook_id</code></td><td>Repeatable (<code>?notebook_id=A&amp;notebook_id=B</code>); none = all notebooks · if any of them isn't yours → <code>404</code> (not silently skipped)</td></tr>
     <tr><td><code>type</code></td><td><code>income</code> or <code>expense</code></td></tr>
-    <tr><td><code>category_id</code></td><td>UUID</td></tr>
-    <tr><td><code>from</code>, <code>to</code></td><td>RFC 3339, e.g. <code>2026-01-01T00:00:00+07:00</code> · from inclusive, to exclusive · from must be before to</td></tr>
+    <tr><td><code>category_id</code></td><td>Repeatable, like <code>notebook_id</code> · when given, uncategorized transactions drop out</td></tr>
+    <tr><td><code>from</code>, <code>to</code></td><td>RFC 3339, e.g. <code>2026-01-01T00:00:00+07:00</code> · from is inclusive, to is exclusive · from must come before to</td></tr>
     <tr><td><code>limit</code>, <code>cursor</code></td><td>List only · limit 1–200 (default 50) · send <code>next_cursor</code> back as <code>?cursor=</code> with the same filters</td></tr>
+    <tr><td><code>unit</code></td><td><code>/summary/periods</code> only, and required: <code>day</code> or <code>month</code></td></tr>
+    <tr><td><code>format</code></td><td>Export only: <code>csv</code> (default) or <code>xlsx</code></td></tr>
   </table></div>
   <h3>Error codes</h3>
-  <p><code>400</code> bad input · <code>401</code> missing / wrong / expired token, deleted user, or failed login · <code>404</code> missing, deleted, or <b>someone else's</b> · <code>409</code> email or category name taken · <code>413</code> body over 64 KB (batch: 512 KB) · <code>429</code> too many register / login attempts · <code>500</code> anything else</p>
+  <p><code>400</code> bad input · <code>401</code> token missing / invalid / expired / revoked, user deleted, or a failed login · <code>403</code> a write from another origin, no origin secret (production), or a wrong current password on a password change · <code>404</code> missing, deleted or <b>someone else's</b> · <code>409</code> email or category name taken · <code>413</code> body over 64 KB (batch / changes 2 MB, import file 1 MB, extract file 4 MB) · <code>429</code> too many register / login / Google login requests, too many failed logins for an email, over 10 extracts a minute, or the Gemini quota used up · <code>500</code> anything else · <code>502</code> the AI couldn't read it · <code>503</code> <code>GEMINI_API_KEY</code> not set</p>
 
   <!-- ===== Security ===== -->
   <h2 id="security">Security <a class="top" href="#top">↑ Contents</a></h2>
@@ -246,80 +306,105 @@
     <div>
       <h3>In place</h3>
       <ul class="ok-list">
-        <li>JWT accepts <b>HS256</b> only (blocks <code>alg: none</code> forgeries) and requires <code>exp</code> · 24-hour lifetime</li>
-        <li>Passwords use <b>bcrypt</b>, 8–72 bytes (bcrypt's limit is 72) · <code>PasswordHash</code> is tagged <code>json:"-"</code>, so it never leaves in a response</li>
-        <li>Failed login has one message for every case, so registered emails can't be guessed</li>
-        <li><b>User id comes from the JWT only</b>, never from the URL or body</li>
-        <li>Every query is scoped to the user · other users' data returns <code>404</code> · covered by <code>bruno/crossUser/</code> (bob tries to read, change and delete alice's data)</li>
-        <li>Bad-token cases in <code>bruno/tokens/</code>, expired token in <code>auth_test.go</code></li>
+        <li>JWT accepts only <b>HS256</b> (blocks <code>alg: none</code> forgeries) and requires <code>exp</code> · valid 24 hours</li>
+        <li><b>Tokens can be revoked</b>: the JWT middleware asks the DB on every request (one primary-key query) whether the user still exists and its <code>token_version</code> matches the <code>ver</code> claim · a password change, or Google taking the account back, makes every older token a <code>401</code> · a deleted account's tokens stop at once · tested in <code>auth_test.go</code> and <code>bruno/users/</code></li>
+        <li>Passwords use <b>bcrypt</b>, 8–72 bytes (bcrypt's limit is 72) · <code>PasswordHash</code> and <code>TokenVersion</code> are tagged <code>json:"-"</code>, so they never reach a response · changing the password needs the current one (a stolen session alone can't lock the owner out)</li>
+        <li>A failed login always gets the same message, so nobody can probe which emails are registered</li>
+        <li><b>Per-email login limit</b> (<code>login_throttle</code>): 10 failures in 15 minutes, which stops guessing one account's password from many IPs · a browser that has logged in to that email before holds a <code>device</code> cookie (an HMAC of the email) and isn't counted, so a guesser can't lock the owner out</li>
+        <li><b>Per-IP rate limit</b> on register + login + Google login / callback: one shared quota of 60 per minute (keeps bcrypt from eating the CPU) · the IP is the connection's own; <code>X-Forwarded-For</code> is not trusted · production adds the Vercel Firewall, 10 per minute per IP · extract is limited to 10 per minute per user, so no one user spends Gemini's free quota</li>
+        <li><b>The user id comes from the JWT only</b>, never from the URL or body</li>
+        <li>Every query filters by user; other people's data is a <code>404</code> · test suite <code>bruno/crossUser/</code> (bob tries to read / change / delete alice's data) · bad-token suite in <code>bruno/tokens/</code></li>
         <li>All SQL is parameterized (<code>$1</code>, <code>$2</code>…)</li>
-        <li>Export guards against CSV / formula injection with <code>safeCell</code></li>
-        <li>Every input field has a length limit, limit ≤ 200, a malformed cursor returns <code>400</code></li>
-        <li><code>JWT_SECRET</code> is required and not committed (<code>.env</code> is in .gitignore)</li>
-        <li><b>CORS whitelist</b> from <code>CORS_ORIGINS</code> (never <code>*</code>) · only GET/POST/PUT/DELETE and the <code>Authorization</code>, <code>Content-Type</code> headers · credentials allowed, so the cookie is sent · tested in <code>router_test.go</code> and <code>bruno/cors/</code></li>
-        <li><b>Token in an httpOnly cookie</b>: JS can't read it, so an XSS bug can't steal the token for use elsewhere · <code>Secure</code> · <code>SameSite=Strict</code></li>
-        <li><b>Two CSRF layers</b>: <code>SameSite=Strict</code> keeps other sites from sending the cookie, and <code>SameOriginWrites</code> returns <code>403</code> for POST/PUT/DELETE whose <code>Origin</code> isn't in <code>CORS_ORIGINS</code> (login included)</li>
-        <li><b>Rate limit</b> on <code>/auth/register</code> + <code>/auth/login</code>: one shared quota of 10 per minute per IP, <code>429</code> past it · the IP is <code>RemoteAddr</code>, so <code>X-Forwarded-For</code> can't fake it · tested in <code>router_test.go</code></li>
-        <li><b>64 KB body limit</b> (512 KB for the batch route, which is behind JWT; <code>413</code> past it) and server timeouts: ReadHeader 5s, Read 10s, Write 30s, Idle 60s (stops slowloris) · on Ctrl+C or SIGTERM the server stops taking new connections and lets in-flight requests finish before exiting (up to 30s)</li>
-        <li><b>A deleted account's token stops working at once</b>: the JWT middleware checks <code>users.is_delete</code> on every request (one primary-key <code>EXISTS</code> query) · tested in <code>auth_test.go</code> and <code>bruno/users/getMeAfterDelete</code></li>
+        <li>Export guards against CSV / formula injection with <code>safeCell</code> · import caps what an XLSX may unzip to at 32 MB (zip bombs) and requires UTF-8</li>
+        <li><b>The AI's output gets no more trust than a CSV</b>: every row goes through <code>parseImportRow</code> like a file's row, the file type is judged by its bytes rather than its name, and nothing is saved automatically</li>
+        <li>Every input field has a length limit, limit ≤ 200, a malformed cursor is a <code>400</code></li>
+        <li><b>Secrets</b>: <code>JWT_SECRET</code> is required, <code>ORIGIN_SECRET</code> must be ≥ 32 characters, <code>.env</code> is in .gitignore · <code>GEMINI_API_KEY</code> and <code>GOOGLE_CLIENT_SECRET</code> stay on the server · production keeps them in Lambda's environment and SSM · GitHub Actions gets AWS credentials through OIDC, with no stored key</li>
+        <li><b>Whitelist CORS</b> from <code>CORS_ORIGINS</code> (never <code>*</code>) · only GET/POST/PUT/DELETE and the <code>Authorization</code>, <code>Content-Type</code> headers · credentials allowed so the cookie is sent · tested in <code>router_test.go</code> and <code>bruno/cors/</code></li>
+        <li><b>The token lives in an httpOnly cookie</b>: JS can't read it, so XSS can't steal the token to use elsewhere · <code>Secure</code> · <code>SameSite=Strict</code></li>
+        <li><b>Two layers of CSRF protection</b>: <code>SameSite=Strict</code> keeps other sites from sending the cookie, and <code>SameOriginWrites</code> answers <code>403</code> to any POST/PUT/DELETE whose <code>Origin</code> isn't in <code>CORS_ORIGINS</code> (login included) · the Google GET routes rely on the state in the <code>oauth_google</code> cookie instead</li>
+        <li><b>Sign in with Google</b>: authorization code flow with PKCE, a state (compared in constant time) and a nonce · the state cookie is a signed JWT (audience <code>oauth_google</code>, 10 minutes, <code>SameSite=Lax</code> because the callback comes from Google's site), so a user can't change the uid inside to link someone else · the ID token is verified with go-oidc · signing up requires <code>email_verified</code></li>
+        <li><b>Automatic linking only when Google owns the email</b> (<code>@gmail.com</code>, or a Workspace account with an <code>hd</code> claim): if an account already has that email, Google sign-in takes it back (links Google, removes the password and raises <code>token_version</code>, in one statement) · any other email is refused; the owner logs in with the password and links from the Account page · this stops pre-account takeover, since emails aren't verified at register</li>
+        <li><b>Origin secret</b>: the Lambda Function URL is public, but a request that didn't come through Vercel gets <code>403</code> at once (constant-time compare), so every request passes Vercel and its firewall</li>
+        <li><b>Body limit</b> 64 KB (every larger route is behind JWT; over the limit is a <code>413</code>) and server timeouts: ReadHeader 5s, Read 10s, Write 30s, Idle 60s (against slowloris) · on SIGTERM the server stops taking connections and finishes the requests in flight first (up to 30s)</li>
       </ul>
     </div>
     <div>
       <h3>Missing</h3>
       <ul class="todo-list">
-        <li><b>Logout doesn't revoke the token</b>: it only removes the browser's cookie; a token leaked before that still works until it expires (needs revocation, e.g. a token version stored in <code>users</code>)</li>
-        <li><b>The rate limit lives in memory</b> of one process, so several instances each get their own quota · behind a reverse proxy, set <code>e.IPExtractor</code> or everyone counts as the proxy's IP</li>
-        <li><b>Frontend and API must be same-site</b> when deployed (e.g. <code>app.x.com</code> + <code>api.x.com</code>) because of <code>SameSite=Strict</code></li>
-        <li>For deployment: HTTPS, a long random secret, a real DB password instead of <code>postgres/postgres</code>, don't expose port 5432</li>
+        <li><b>Logout doesn't really revoke the token</b>: it only removes the cookie from the browser; a token leaked before that still works until it expires · <code>token_version</code> exists, but there is no "log out everywhere" button yet</li>
+        <li><b>Rate limits live in memory</b>, counted separately by each Lambda instance · behind Vercel every visitor comes from the same IP (127.0.0.1), so the API's limits are a shared backstop against many IPs; the only real per-visitor limit is the Vercel Firewall rule on login / register</li>
+        <li><b>Emails aren't verified at register</b>, and there is no "forgot password" by email yet (Gmail users can recover through Google sign-in) · no way to disconnect Google yet</li>
+        <li><b>Gemini free tier</b>: Google may use what is sent to improve its models (slips and receipts can carry names and account numbers) · with real users, switch to a paid key (billing on), which keeps the data out of training</li>
+        <li><b>Deleting an account is a soft delete</b>: the data stays in the DB · there is neither a restore nor a real erase</li>
       </ul>
     </div>
   </div>
 
   <!-- ===== Decisions ===== -->
-  <h2 id="decisions">Decisions <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Short <b>ADR</b>-style (Architecture Decision Record) notes: what was decided, why, and the trade-off.</p>
+  <h2 id="decisions">Decisions (why things are the way they are) <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Written as short <b>ADRs</b> (Architecture Decision Records): what was decided, why, and what it costs.</p>
   <div class="cards">
     <div class="card"><h3>IDs are UUID v7, generated in Go</h3><dl>
-      <dt>Why</dt><dd>Not guessable like SERIAL, and time-ordered, so <code>ORDER BY id</code> gives creation order and B-tree inserts stay cheap · <code>uuid.NewV7()</code> because Postgres 17 has no <code>uuidv7()</code></dd>
-      <dt>Trade-off</dt><dd>Bigger than an int (16 bytes) · users created before migration 000006 got a v4</dd></dl></div>
+      <dt>Why</dt><dd>The next id can't be guessed (unlike SERIAL), and they sort by time, so <code>ORDER BY id</code> gives creation order and B-tree indexes stay happy · <code>uuid.NewV7()</code> because Postgres 17 has no <code>uuidv7()</code></dd>
+      <dt>Cost</dt><dd>Bigger than an int (16 bytes) · users created before migration 000006 got a v4</dd></dl></div>
     <div class="card"><h3>Soft delete (<code>is_delete</code>) + partial indexes</h3><dl>
-      <dt>Why</dt><dd>Data can be recovered and money records are never lost · partial unique indexes let a deleted name or email be reused</dd>
-      <dt>Trade-off</dt><dd>Every query must remember <code>is_delete = FALSE</code>; forgetting it shows deleted data</dd></dl></div>
-    <div class="card"><h3>Money is BIGINT satang</h3><dl>
-      <dt>Why</dt><dd>Floats round wrong (0.1 + 0.2 ≠ 0.3) · integers only; export converts to baht with integer math (<code>formatBaht</code>)</dd>
-      <dt>Trade-off</dt><dd>The frontend must multiply and divide by 100</dd></dl></div>
-    <div class="card"><h3>User id only from the JWT</h3><dl>
-      <dt>Why</dt><dd>A user id in the URL or body could be changed to read someone else's data (IDOR) · hence <code>/users/me</code></dd>
-      <dt>Trade-off</dt><dd>No admin view of other users (not needed yet)</dd></dl></div>
-    <div class="card"><h3>Someone else's data is 404, not 403</h3><dl>
-      <dt>Why</dt><dd>403 would confirm that the id exists · queries already include <code>user_id</code>, so "not yours" looks exactly like "not found"</dd>
-      <dt>Trade-off</dt><dd>When debugging, you can't tell missing from not-yours</dd></dl></div>
+      <dt>Why</dt><dd>Data can be restored; money records are never lost · partial unique indexes let a deleted name or email be used again</dd>
+      <dt>Cost</dt><dd>Every query must remember <code>is_delete = FALSE</code>; forget it and deleted data shows up</dd></dl></div>
+    <div class="card"><h3>Money is a BIGINT in satang</h3><dl>
+      <dt>Why</dt><dd>Floats round badly (0.1 + 0.2 ≠ 0.3) · integers only; export turns satang into baht with integer division (<code>formatBaht</code>), and import / extract turn text into satang without a float</dd>
+      <dt>Cost</dt><dd>The frontend multiplies and divides by 100 itself</dd></dl></div>
+    <div class="card"><h3>The user id comes from the JWT only</h3><dl>
+      <dt>Why</dt><dd>Taking a user id from the URL or body lets anyone change a number to read someone else's data (IDOR) · so the user routes are <code>/users/me</code></dd>
+      <dt>Cost</dt><dd>No way for an admin to see other users' data (not needed yet)</dd></dl></div>
+    <div class="card"><h3>Someone else's data is a 404, not a 403</h3><dl>
+      <dt>Why</dt><dd>A 403 would confirm the id exists · queries already filter by <code>user_id</code>, so "not yours" naturally looks like "not there"</dd>
+      <dt>Cost</dt><dd>While debugging, you can't tell "missing" from "someone else's"</dd></dl></div>
     <div class="card"><h3>Cursor (keyset) paging, not offset</h3><dl>
-      <dt>Why</dt><dd>With offset, rows added while scrolling cause repeats or skips · the <code>(occurred_at, id)</code> cursor uses the index directly and stays fast at any depth · <code>id</code> breaks ties between equal times</dd>
-      <dt>Trade-off</dt><dd>No jumping to "page 5", only the next page (fine for an endless scrolling list)</dd></dl></div>
-    <div class="card"><h3>Token in an httpOnly cookie, not localStorage</h3><dl>
-      <dt>Why</dt><dd>It's money data: with localStorage an XSS bug can steal the token and use it elsewhere for 24 hours; an httpOnly cookie can't be read by JS · the export button can be a plain <code>&lt;a href&gt;</code> since the cookie goes along</dd>
-      <dt>Trade-off</dt><dd>Needs CSRF protection (SameSite + Origin check), credentialed CORS and <code>/auth/logout</code> · frontend and API must be same-site · Bearer headers still work for Bruno / curl</dd></dl></div>
+      <dt>Why</dt><dd>With offset, rows added while scrolling cause repeats or skipped rows · the <code>(occurred_at, id)</code> cursor uses the index directly and stays fast however deep you go · <code>id</code> breaks ties between equal times</dd>
+      <dt>Cost</dt><dd>No jumping to "page 5", only to the next page (which suits an endless scrolling list anyway)</dd></dl></div>
+    <div class="card"><h3>The token is in an httpOnly cookie, not localStorage</h3><dl>
+      <dt>Why</dt><dd>This is financial data. Under XSS, a localStorage token can be stolen and used elsewhere for 24 h; JS can't read an httpOnly cookie · the export button can be a plain <code>&lt;a href&gt;</code> because the cookie goes along by itself</dd>
+      <dt>Cost</dt><dd>Needs CSRF protection (SameSite + Origin check), credentialed CORS and a <code>/auth/logout</code> · the frontend and the API must be on the same site (solved by the <code>/api</code> proxy, next card) · the Bearer header is still accepted for Bruno / curl</dd></dl></div>
+    <div class="card"><h3>Frontend and API share one origin through <code>/api</code> + an origin secret</h3><dl>
+      <dt>Why</dt><dd>The browser sees one site, so the <code>SameSite=Strict</code> cookie works and nothing depends on CORS · in production Vercel rewrites <code>/api/*</code> to Lambda and adds <code>X-Origin-Secret</code>, so the API only answers requests that came through Vercel (and its firewall)</dd>
+      <dt>Cost</dt><dd>Every request takes one more hop through Vercel and is bound by Vercel's 4.5 MB body limit (hence 4 MB for extract files) · the API sees everyone as 127.0.0.1, so a real per-IP rate limit has to live in Vercel</dd></dl></div>
+    <div class="card"><h3>Production on Lambda + Neon (serverless)</h3><dl>
+      <dt>Why</dt><dd>Close to free: Lambda's always-free tier, Neon's free plan, no VPC / NAT (RDS is about $15 a month and needs a VPC) · the same image as Docker compose, plus the Lambda Web Adapter, so the code doesn't know it runs on Lambda</dd>
+      <dt>Cost</dt><dd>Cold starts, and Neon has to wake up (the first request is slow) · anything in memory (rate limits) is counted per instance · the 30 s timeout bounds long work such as a big export or waiting for the AI</dd></dl></div>
+    <div class="card"><h3>Google links automatically only to emails Google owns</h3><dl>
+      <dt>Why</dt><dd>Emails aren't verified at register, so anyone can sign up first with someone else's email; linking on any "verified" Google email would leave that squatter inside the account · Google can only vouch for Gmail and Workspace domains, so only then does Google sign-in take the account back (removing the password and raising <code>token_version</code>)</dd>
+      <dt>Cost</dt><dd>People with other emails must log in with their password and link from the Account page themselves</dd></dl></div>
+    <div class="card"><h3><code>token_version</code> instead of a token blocklist</h3><dl>
+      <dt>Why</dt><dd>One int per user, checked in the same query that checks whether the user was deleted, so no extra query · no list of revoked tokens to store</dd>
+      <dt>Cost</dt><dd>Revokes "every token of the user" at once, never a single token · plain logout doesn't use it yet</dd></dl></div>
+    <div class="card"><h3>Import and Read with AI never save by themselves</h3><dl>
+      <dt>Why</dt><dd>Files and AI can be wrong, so both answer with draft rows <code>{items, errors}</code> for the user to check and fix, then Save through <code>/transactions/changes</code>, which checks them like typed-in rows · both share one result shape, so the frontend uses one code path</dd>
+      <dt>Cost</dt><dd>The user presses Save once more, and the data travels twice (read, then save)</dd></dl></div>
+    <div class="card"><h3>The Gemini API key stays on the server</h3><dl>
+      <dt>Why</dt><dd>The browser never talks to Gemini, so the key can't leak · the API limits each user to 10 reads a minute so one user can't use up the free quota · structured output (a JSON schema), and the rows are still checked like a CSV's · without a key the feature is simply off (<code>503</code>), so CI needs no key</dd>
+      <dt>Cost</dt><dd>Pictures pass through the API on their way to Gemini (bigger bodies, a 4 MB cap) · the API waits up to 28 seconds for the AI, inside the 30 second timeout</dd></dl></div>
     <div class="card"><h3>handler → service → repository</h3><dl>
-      <dt>Why</dt><dd>Keeps HTTP, business rules and SQL apart, so each layer is easy to read · new resources copy notebook</dd>
-      <dt>Trade-off</dt><dd>Most services only pass through · services take concrete structs, not interfaces, so unit tests can't mock the DB yet</dd></dl></div>
-    <div class="card"><h3>Export uses a fixed ICT (UTC+7) zone</h3><dl>
-      <dt>Why</dt><dd>Thailand has no daylight saving · <code>time.FixedZone</code> needs no tzdata, which Windows lacks</dd>
-      <dt>Trade-off</dt><dd>Users abroad would need a timezone parameter</dd></dl></div>
+      <dt>Why</dt><dd>Keeps HTTP, business rules and SQL apart, so each layer is easy to read · new resources copy the notebook pattern</dd>
+      <dt>Cost</dt><dd>Most services just pass calls through · most services take concrete structs, not interfaces, so unit tests that mock the DB aren't possible yet (the Google parts and <code>Extractor</code> are interfaces already)</dd></dl></div>
+    <div class="card"><h3>A fixed Thai time zone (ICT, UTC+7)</h3><dl>
+      <dt>Why</dt><dd>Export, import, <code>/summary/periods</code> and extract need the user's "today" / "this month" · Thailand has no daylight saving time · <code>time.FixedZone</code> needs no tzdata, which Windows lacks</dd>
+      <dt>Cost</dt><dd>Users abroad would need a time zone parameter</dd></dl></div>
   </div>
 
   <!-- ===== Next ===== -->
   <h2 id="next">Next steps <a class="top" href="#top">↑ Contents</a></h2>
   <ol>
-    <li><b>Frontend</b>: login, checkbox notebook picker, endless list (uses <code>next_cursor</code>) · every request uses <code>credentials: "include"</code>, no token handling in JS · if the dev server isn't on <code>:5173</code>, change <code>CORS_ORIGINS</code></li>
-    <li><b>Google auth</b></li>
-    <li><b>Unit tests</b> for handlers / services: refactor services to take interfaces first, then test DB failures → <code>500</code></li>
-    <li><b>Import from files</b> (images, PDF, Excel) with an LLM extracting the data → <code>source = 'import'</code></li>
+    <li><b>Unit tests</b> for handlers / services: first refactor the services to take interfaces (as <code>GoogleUserStore</code> and <code>Extractor</code> already do), then test that a failing DB gives a <code>500</code></li>
+    <li><b>Bruno</b>: test notebook names of 100 characters (accepted) and 101 characters (<code>400</code>)</li>
+    <li><b>Seed tweak</b>: income in the Daily notebook shouldn't be almost all Gift</li>
+    <li><b>Disconnect Google</b> on the Account page · it must never leave a user with neither a password nor Google</li>
+    <li><b>Forgot password by email</b>: needs a domain and an email provider first · until then, Gmail users recover through Google sign-in</li>
+    <li><b>[Idea, not a plan] Debt tracking</b>, e.g. a student loan (a <code>debts</code> table), see <code>_script/debt-idea.md</code></li>
   </ol>
   <p class="sub">Sources: <code>_script/next-task.txt</code>, <code>_script/idea.txt</code></p>
 
   <h3>Editing the diagrams</h3>
-  <p>Open <code>docs/architecture/diagrams/*.drawio</code> (or <code>docs/er-diagram.drawio</code>) in draw.io, edit and save, then run <code>bash docs/architecture/export-diagrams.sh</code> to regenerate the SVGs. Commit both the <code>.drawio</code> and the <code>.svg</code> files.</p>
+  <p>Open <code>docs/architecture/diagrams/*.drawio</code> (or <code>docs/er-diagram.drawio</code>) in draw.io, edit and save, then run <code>bash docs/architecture/export-diagrams.sh</code> to regenerate the SVGs, and commit both the <code>.drawio</code> and the <code>.svg</code> files.</p>
 </main>
 </body>
 </html>

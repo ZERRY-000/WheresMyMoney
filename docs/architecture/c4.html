@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C4 Model คืออะไร</title>
+<style>
+  :root {
+    --bg: #fafaf9; --fg: #1c1917; --muted: #57534e; --border: #e7e5e4;
+    --card: #ffffff; --code-bg: #f5f5f4; --accent: #0f766e; --err: #b91c1c; --ok: #15803d; --warn: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --muted: #a8a29e; --border: #44403c;
+      --card: #292524; --code-bg: #0c0a09; --accent: #2dd4bf; --err: #f87171; --ok: #4ade80; --warn: #fbbf24;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.7rem; margin: 0 0 4px; }
+  h2 { font-size: 1.3rem; margin: 48px 0 8px; padding-top: 16px; border-top: 1px solid var(--border); scroll-margin-top: 16px; }
+  h3 { font-size: 1.05rem; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  code { font: 0.88em ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .table-wrap { overflow-x: auto; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td.nw { white-space: nowrap; }
+  ul, ol { padding-left: 22px; }
+  li { margin: 6px 0; }
+  html { scroll-behavior: smooth; }
+  h2 .top { float: right; font-size: 0.8rem; font-weight: 400; text-decoration: none; }
+  .toc { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; margin: 16px 0; }
+  .toc strong { font-size: 0.85rem; color: var(--muted); }
+  .toc ol { margin: 4px 0 0; }
+  .toc a { text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc .desc { color: var(--muted); font-size: 0.9rem; }
+  .note { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+  .note.warn { border-left-color: var(--warn); }
+  /* draw.io SVGs are exported in the light theme, so they always sit on a white card */
+  figure.diagram { margin: 16px 0; background: #ffffff; border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
+  figure.diagram a { display: block; padding: 12px; }
+  figure.diagram img { display: block; width: 100%; min-width: 640px; height: auto; }
+  figure.diagram figcaption { padding: 8px 12px; font-size: 0.85rem; color: #57534e; border-top: 1px solid #e7e5e4; background: #fafaf9; }
+  .cards { display: grid; gap: 12px; margin: 12px 0; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+  .card h3 { margin: 0 0 6px; }
+  .card dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
+  .card dt { color: var(--muted); font-size: 0.85rem; padding-top: 2px; }
+  .card dd { margin: 0; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .ok-list li::marker { content: "✓  "; color: var(--ok); }
+  .todo-list li::marker { content: "✗  "; color: var(--err); font-weight: 700; }
+  @media (max-width: 520px) { .card dl { grid-template-columns: 1fr; } .card dt { padding-top: 6px; } }
+  /* zoom diagram (inline SVG, follows the theme) */
+  figure.zoom { margin: 16px 0; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
+  figure.zoom svg { display: block; width: 100%; min-width: 560px; height: auto; padding: 12px; }
+  figure.zoom figcaption { padding: 8px 12px; font-size: 0.85rem; color: var(--muted); border-top: 1px solid var(--border); }
+  .z rect { fill: var(--bg); stroke: var(--accent); stroke-width: 1.5; }
+  .z rect.l2 { fill: var(--card); }
+  .z rect.l4 { fill: var(--code-bg); }
+  .z .t { fill: var(--accent); font: 700 14px system-ui, "Segoe UI", "Noto Sans Thai", sans-serif; }
+  .z .d { fill: var(--muted); font: 12.5px system-ui, "Segoe UI", "Noto Sans Thai", sans-serif; }
+  .z .w { fill: var(--muted); font: 600 11px system-ui, "Segoe UI", "Noto Sans Thai", sans-serif; letter-spacing: .04em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>C4 Model คืออะไร</h1>
+  <p class="sub">คู่มืออ่านและวาด architecture diagram · อัปเดต 2026-12-02 · <a href="c4.en.html">English</a> · กลับไป <a href="index.html">Architecture Overview</a></p>
+  <p><b>C4 model</b> คือวิธีวาด diagram ของ software ให้เป็นชั้นๆ แต่ละชั้นซูมเข้าไปลึกกว่าชั้นก่อนหน้า ชื่อมาจาก 4 ระดับ คือ <b>C</b>ontext, <b>C</b>ontainer, <b>C</b>omponent และ <b>C</b>ode หน้านี้อธิบายว่าแต่ละระดับคืออะไร ใช้ตอนไหน และ repo นี้ใช้ยังไง โดยยกตัวอย่างจาก diagram ของ WheresMyMoney เอง</p>
+
+  <nav class="toc" id="top">
+    <strong>สารบัญ</strong>
+    <ol>
+      <li><a href="#what">C4 คืออะไร ทำไมต้องใช้</a></li>
+      <li><a href="#abstractions">ตัวละครหลัก</a> <span class="desc">Person, Software System, Container, Component, Code</span></li>
+      <li><a href="#levels">Diagram หลัก 4 ระดับ</a> <span class="desc">พร้อมตัวอย่างจาก repo นี้</span></li>
+      <li><a href="#supplementary">Diagram เสริม</a> <span class="desc">Landscape, Dynamic, Deployment</span></li>
+      <li><a href="#notation">เช็กลิสต์การวาด</a></li>
+      <li><a href="#mistakes">ข้อผิดพลาดที่เจอบ่อย</a></li>
+      <li><a href="#this-repo">C4 ใน repo นี้</a> <span class="desc">ไฟล์ไหนคือระดับไหน และแก้ยังไง</span></li>
+      <li><a href="#references">อ่านเพิ่ม</a></li>
+    </ol>
+  </nav>
+
+  <!-- ===== What ===== -->
+  <h2 id="what">1. C4 คืออะไร ทำไมต้องใช้ <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>C4 คิดขึ้นโดย <b>Simon Brown</b> โดยมองว่า diagram ควรเป็น "แผนที่ของโค้ด" เหมือน Google Maps ที่เริ่มจากภาพประเทศ แล้วซูมลงไปเป็นเมือง ถนน และบ้าน แต่ละระดับซ่อนรายละเอียดที่ยังไม่ต้องรู้ คนอ่านเลยเลือกได้ว่าจะลงไปลึกแค่ไหน</p>
+  <figure class="zoom">
+    <svg class="z" viewBox="0 0 640 300" role="img" aria-label="กล่องซ้อนกัน 4 ชั้น: System Context ครอบ Container ครอบ Component ครอบ Code">
+      <rect x="4" y="4" width="632" height="292" rx="12"/>
+      <text class="w" x="20" y="26">LEVEL 1</text>
+      <text class="t" x="80" y="26">System Context</text>
+      <text class="d" x="210" y="26">ระบบของเรา + คนที่ใช้ + ระบบภายนอก</text>
+      <rect class="l2" x="28" y="44" width="584" height="232" rx="10"/>
+      <text class="w" x="44" y="66">LEVEL 2</text>
+      <text class="t" x="104" y="66">Container</text>
+      <text class="d" x="190" y="66">Frontend · API · Database</text>
+      <rect x="52" y="84" width="536" height="172" rx="8"/>
+      <text class="w" x="68" y="106">LEVEL 3</text>
+      <text class="t" x="128" y="106">Component</text>
+      <text class="d" x="222" y="106">ข้างใน API: handler → service → repository</text>
+      <rect class="l4" x="76" y="124" width="488" height="112" rx="6"/>
+      <text class="w" x="92" y="146">LEVEL 4</text>
+      <text class="t" x="152" y="146">Code</text>
+      <text class="d" x="92" y="172">struct, function, SQL ของ component หนึ่งตัว</text>
+      <text class="d" x="92" y="194">เช่น TransactionService.checkCategory</text>
+      <text class="d" x="92" y="216">→ ดูใน docs/backend/ แทนการวาด</text>
+    </svg>
+    <figcaption>ยิ่งเข้าไปข้างใน ยิ่งเห็นรายละเอียดมาก แต่เห็นส่วนของระบบน้อยลง</figcaption>
+  </figure>
+  <p><b>ปัญหาที่ C4 แก้</b>: diagram ที่วาดบนไวท์บอร์ดมักมีกล่องกับเส้นที่ไม่รู้ว่าหมายถึงอะไร กล่องนี้เป็น server, process, class หรือทีม? เส้นนี้เรียก HTTP, อ่าน DB หรือแค่ "เกี่ยวข้องกัน"? แถมหลายระดับมักปนกันอยู่ในรูปเดียว C4 จึงกำหนดให้ชัดว่าแต่ละระดับมี "ตัวละคร" อะไรได้บ้าง และต้องเขียน label อะไรกำกับ</p>
+  <p><b>สิ่งที่ C4 ไม่ได้บังคับ</b>: ไม่ได้บังคับรูปทรง สี หรือเครื่องมือ จะวาดด้วย draw.io, PlantUML, Structurizr หรือมือก็ได้ ขอแค่มี legend บอกความหมาย (repo นี้ใช้ draw.io)</p>
+
+  <!-- ===== Abstractions ===== -->
+  <h2 id="abstractions">2. ตัวละครหลัก (abstractions) <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>C4 มี "ของ" ให้ใช้แค่ 5 แบบ แต่ละระดับของ diagram หยิบมาใช้ไม่กี่แบบ</p>
+  <div class="table-wrap"><table>
+    <tr><th>Abstraction</th><th>คืออะไร</th><th>ใน WheresMyMoney</th></tr>
+    <tr><td class="nw"><b>Person</b></td><td>คนหรือบทบาทที่ใช้ระบบ</td><td>User (คนที่จดรายรับรายจ่ายของตัวเอง)</td></tr>
+    <tr><td class="nw"><b>Software System</b></td><td>ระบบทั้งก้อนที่ส่งมอบคุณค่าให้ผู้ใช้ ปกติทีมเดียวดูแล เป็นระดับที่คนนอกมองเห็น</td><td>WheresMyMoney · ระบบภายนอก: Google OAuth, LLM API (ยังเป็นแผน)</td></tr>
+    <tr><td class="nw"><b>Container</b></td><td>สิ่งที่ <b>ต้องรันอยู่</b> ระบบถึงจะทำงานได้ เช่น web app, SPA, mobile app, API, database, file storage แต่ละตัว deploy หรือรันแยกกัน และคุยกันข้าม process หรือข้ามเครือข่าย</td><td>Frontend (Vite + React SPA), API (Go, Echo v5), Database (PostgreSQL 17)</td></tr>
+    <tr><td class="nw"><b>Component</b></td><td>กลุ่มของโค้ดที่ทำหน้าที่เรื่องเดียวกัน และมี interface ชัดเจน อยู่ <b>ข้างใน</b> container ตัวเดียว ไม่ได้ deploy แยกเอง</td><td><code>router</code>, <code>middleware</code>, <code>TransactionHandler</code>, <code>TransactionService</code>, <code>TransactionRepository</code> …</td></tr>
+    <tr><td class="nw"><b>Code</b></td><td>สิ่งที่อยู่ในโค้ดจริง เช่น struct, interface, function, table</td><td><code>model.Transaction</code>, <code>checkCategory</code>, <code>safeCell</code></td></tr>
+  </table></div>
+  <div class="note warn">
+    <strong>"Container" ใน C4 ไม่ใช่ Docker container</strong>
+    <p>คำนี้ตั้งมาก่อน Docker จะดัง หมายถึง "อะไรก็ได้ที่รันแยกเป็นตัวๆ" PostgreSQL ของเราบังเอิญรันใน Docker ก็เลยเป็นทั้งสองอย่าง แต่ API ที่รันด้วย <code>go run</code> ก็ยังนับเป็น container แม้จะไม่มี Docker เลย ส่วน Docker เป็นเรื่องของ <a href="#supplementary">Deployment diagram</a></p>
+  </div>
+
+  <!-- ===== Levels ===== -->
+  <h2 id="levels">3. Diagram หลัก 4 ระดับ <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ไม่จำเป็นต้องวาดครบทั้ง 4 ระดับ สำหรับทีมส่วนใหญ่แค่ระดับ 1–2 ก็พอแล้ว ระดับ 3 ให้วาดเฉพาะ container ที่ซับซ้อนจนต้องอธิบาย ส่วนระดับ 4 แทบไม่ต้องวาดด้วยมือเลย</p>
+
+  <div class="cards">
+    <div class="card" id="l1"><h3>Level 1: System Context</h3><dl>
+      <dt>ตอบคำถาม</dt><dd>ระบบนี้คืออะไร ใครใช้ และต้องคุยกับระบบอะไรข้างนอก</dd>
+      <dt>ใครอ่าน</dt><dd>ทุกคน รวมถึงคนที่ไม่ใช่สายเทคนิค</dd>
+      <dt>ใส่</dt><dd>ระบบของเราเป็นกล่องเดียวตรงกลาง มี Person และระบบภายนอกอยู่รอบๆ</dd>
+      <dt>ไม่ใส่</dt><dd>เทคโนโลยี, protocol, ข้างในระบบ</dd>
+      <dt>ใน repo นี้</dt><dd>User → WheresMyMoney · Google OAuth กับ LLM API วาดเป็นเส้นประเพราะยังเป็นแผน</dd>
+    </dl></div>
+  </div>
+  <figure class="diagram">
+    <a href="diagrams/c4-context.svg"><img src="diagrams/c4-context.svg" alt="C4 Context: User ใช้ WheresMyMoney ส่วน Google OAuth และ LLM API ยังเป็นแผน"></a>
+    <figcaption>diagrams/c4-context.drawio · กดที่รูปเพื่อดูขนาดเต็ม</figcaption>
+  </figure>
+
+  <div class="cards">
+    <div class="card" id="l2"><h3>Level 2: Container</h3><dl>
+      <dt>ตอบคำถาม</dt><dd>ข้างในระบบมีโปรแกรมและที่เก็บข้อมูลอะไรบ้าง ใช้เทคโนโลยีอะไร และคุยกันด้วยอะไร</dd>
+      <dt>ใครอ่าน</dt><dd>คนสายเทคนิค: dev, คนดูแล infra/ops</dd>
+      <dt>ใส่</dt><dd>container แต่ละตัวพร้อมเทคโนโลยี เส้นที่เชื่อมกันพร้อม protocol (JSON/HTTP, SQL) และกรอบล้อมว่าอะไรอยู่ในระบบ</dd>
+      <dt>ไม่ใส่</dt><dd>จำนวน server, load balancer, cluster (เป็นเรื่องของ Deployment) และโครงสร้างข้างใน container</dd>
+      <dt>ใน repo นี้</dt><dd>Frontend → API → Database · Bruno, seed, golang-migrate เป็นเครื่องมือ dev ที่อยู่นอกกรอบระบบ</dd>
+    </dl></div>
+  </div>
+  <figure class="diagram">
+    <a href="diagrams/c4-container.svg"><img src="diagrams/c4-container.svg" alt="C4 Container: Frontend เรียก API ซึ่งต่อ PostgreSQL ส่วน Bruno, seed และ golang-migrate เป็นเครื่องมือ dev"></a>
+    <figcaption>diagrams/c4-container.drawio</figcaption>
+  </figure>
+
+  <div class="cards">
+    <div class="card" id="l3"><h3>Level 3: Component</h3><dl>
+      <dt>ตอบคำถาม</dt><dd>container ตัวหนึ่งแบ่งเป็นส่วนอะไรบ้าง แต่ละส่วนรับผิดชอบอะไร และเรียกกันยังไง</dd>
+      <dt>ใครอ่าน</dt><dd>dev ที่จะแก้โค้ดใน container นั้น</dd>
+      <dt>ใส่</dt><dd>component ข้างใน container <b>ตัวเดียว</b> และ container หรือระบบอื่นที่ component เหล่านั้นเรียก</dd>
+      <dt>ไม่ใส่</dt><dd>ทุก class หรือทุกไฟล์ ให้รวมเป็นกลุ่มที่มีความหมาย</dd>
+      <dt>ใน repo นี้</dt><dd>ข้างใน API: router → middleware → handler → service → repository → PostgreSQL</dd>
+    </dl></div>
+  </div>
+  <figure class="diagram">
+    <a href="diagrams/c4-component.svg"><img src="diagrams/c4-component.svg" alt="C4 Component: router, middleware, ชั้น handler, service, repository และ model"></a>
+    <figcaption>diagrams/c4-component.drawio</figcaption>
+  </figure>
+
+  <div class="cards">
+    <div class="card" id="l4"><h3>Level 4: Code</h3><dl>
+      <dt>ตอบคำถาม</dt><dd>component ตัวหนึ่งเขียนไว้ยังไง</dd>
+      <dt>ใครอ่าน</dt><dd>dev</dd>
+      <dt>ใส่</dt><dd>class/UML diagram, ER diagram หรือคำอธิบายโค้ด</dd>
+      <dt>ไม่ใส่</dt><dd>ไม่ควรวาดเองด้วยมือ เพราะโค้ดเปลี่ยนบ่อยจน diagram ล้าสมัยเร็ว ให้ generate จากโค้ดหรือดูใน IDE แทน</dd>
+      <dt>ใน repo นี้</dt><dd>ไม่ได้วาดเป็นรูป แต่มีหน้า docs รายไฟล์ใน <a href="../backend/middleware/auth.html">docs/backend/</a> (สร้างด้วย skill <code>html-docs</code>) และ <a href="diagrams/er-diagram.svg">ER diagram</a> สำหรับตาราง</dd>
+    </dl></div>
+  </div>
+
+  <!-- ===== Supplementary ===== -->
+  <h2 id="supplementary">4. Diagram เสริม <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>นอกจาก 4 ระดับหลัก C4 ยังมี diagram อีก 3 แบบ ใช้ตัวละครชุดเดียวกัน แต่มองจากมุมอื่น</p>
+  <div class="table-wrap"><table>
+    <tr><th>Diagram</th><th>แสดงอะไร</th><th>ใน repo นี้</th></tr>
+    <tr><td class="nw"><b>System Landscape</b></td><td>ภาพที่ใหญ่กว่า Context: ทุกระบบในองค์กรและความสัมพันธ์ระหว่างกัน</td><td>ไม่ต้องใช้ เพราะมีระบบเดียว</td></tr>
+    <tr><td class="nw"><b>Dynamic</b></td><td>ลำดับการทำงานของ use case หนึ่งตัว ว่าอะไรเรียกอะไรก่อนหลัง ใช้ได้ทั้งแบบ sequence หรือแบบกล่องที่มีเลขลำดับกำกับเส้น</td><td><a href="diagrams/request-flow.svg">request-flow</a>: สร้าง transaction ตั้งแต่ JWT จนถึง INSERT (<a href="index.html#request-flow">ดูคำอธิบาย</a>)</td></tr>
+    <tr><td class="nw"><b>Deployment</b></td><td>container แต่ละตัวไปรันอยู่ที่ไหน เช่น เครื่องไหน, Docker, cloud, port, กี่ instance</td><td>ยังไม่ได้วาด ตอนนี้ยังมีแค่ dev บนเครื่องตัวเอง (PostgreSQL ใน Docker :5432, API :1323, Vite :5173) ควรวาดตอนจะ deploy จริง</td></tr>
+  </table></div>
+
+  <!-- ===== Notation ===== -->
+  <h2 id="notation">5. เช็กลิสต์การวาด <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>C4 ไม่บังคับรูปทรง แต่บังคับว่า <b>diagram ต้องอ่านเข้าใจได้โดยไม่ต้องมีคนมาอธิบาย</b></p>
+  <div class="two">
+    <div>
+      <h3>กล่อง (element)</h3>
+      <ul class="ok-list">
+        <li><b>ชื่อ</b> เช่น <code>API</code></li>
+        <li><b>ประเภท</b> ในวงเล็บ เช่น <code>[Container: Go, Echo v5]</code></li>
+        <li><b>เทคโนโลยี</b> (ตั้งแต่ระดับ 2 ลงไป)</li>
+        <li><b>คำอธิบายสั้นๆ</b> 1 บรรทัดว่ามีไว้ทำอะไร</li>
+      </ul>
+    </div>
+    <div>
+      <h3>เส้น (relationship)</h3>
+      <ul class="ok-list">
+        <li>มี<b>ทิศทาง</b> ทางเดียว ชี้จากฝั่งที่เรียกไปฝั่งที่ถูกเรียก</li>
+        <li>มี <b>label เป็นคำกริยา</b> เช่น "Reads / writes" ไม่ใช่แค่ "uses"</li>
+        <li>มี <b>protocol</b> (ตั้งแต่ระดับ 2) เช่น <code>JSON / HTTP</code>, <code>SQL, :5432</code></li>
+      </ul>
+    </div>
+  </div>
+  <h3>ทั้งรูป</h3>
+  <ul class="ok-list">
+    <li>มี <b>ชื่อรูป</b> ที่บอกระดับและขอบเขต เช่น "API [Container: Go, Echo v5]"</li>
+    <li>มี <b>legend</b> บอกความหมายของสี เส้นทึบ และเส้นประ · <b>ข้อตกลงของ repo นี้</b>: เส้นทึบ = สร้างแล้ว, เส้นประ = ยังเป็นแผน, ฟ้าอ่อน = เครื่องมือที่ใช้เฉพาะตอน dev</li>
+    <li>ตัวย่อทุกตัวต้องอธิบายไว้ หรือเป็นตัวที่ทุกคนในทีมรู้จักอยู่แล้ว</li>
+  </ul>
+
+  <!-- ===== Mistakes ===== -->
+  <h2 id="mistakes">6. ข้อผิดพลาดที่เจอบ่อย <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <ul class="todo-list">
+    <li><b>หลายระดับปนในรูปเดียว</b>: เช่นวาด User, PostgreSQL และ <code>TransactionService</code> ไว้ระดับเดียวกัน คนอ่านจะไม่รู้ว่ากำลังซูมอยู่ที่ไหน · ถ้าจำเป็นต้องข้ามระดับ ให้ใช้กรอบล้อมแสดงขอบเขต</li>
+    <li><b>เส้นไม่มี label</b>: ลูกศรเปล่าๆ ไม่บอกอะไรเลย</li>
+    <li><b>คิดว่า Container = Docker</b>: ดู<a href="#abstractions">คำเตือนด้านบน</a></li>
+    <li><b>Component diagram ละเอียดเกินไป</b>: ใส่ทุก struct หรือทุกไฟล์ จนกลายเป็น class diagram · repo นี้รวมเป็นชั้น (handler / service / repository) แล้วค่อยแยกตาม resource ข้างใน</li>
+    <li><b>วาด Level 4 ด้วยมือ</b>: แก้โค้ดทีไรรูปก็ผิดทันที</li>
+    <li><b>Diagram ไม่ตรงกับโค้ด</b>: ต้องอัปเดตตอนเปลี่ยน architecture ไม่ใช่ปีละครั้ง · ตัวอย่างจริงใน repo นี้: <code>c4-container</code> ยังวาด Frontend เป็นเส้นประ (แผน) ทั้งที่ตอนนี้มี React mockup แล้ว</li>
+  </ul>
+
+  <!-- ===== This repo ===== -->
+  <h2 id="this-repo">7. C4 ใน repo นี้ <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <div class="table-wrap"><table>
+    <tr><th>ระดับ</th><th>ต้นฉบับ</th><th>แสดงที่</th></tr>
+    <tr><td>1. Context</td><td><code>docs/architecture/diagrams/c4-context.drawio</code></td><td><a href="index.html#context">index.html#context</a></td></tr>
+    <tr><td>2. Container</td><td><code>docs/architecture/diagrams/c4-container.drawio</code></td><td><a href="index.html#containers">index.html#containers</a></td></tr>
+    <tr><td>3. Component</td><td><code>docs/architecture/diagrams/c4-component.drawio</code></td><td><a href="index.html#components">index.html#components</a></td></tr>
+    <tr><td>4. Code</td><td><code>docs/_src/backend/</code> (ผ่าน skill <code>html-docs</code>), <code>docs/er-diagram.drawio</code></td><td><a href="../backend/middleware/auth.html">docs/backend/</a>, <a href="index.html#data-model">index.html#data-model</a></td></tr>
+    <tr><td>Dynamic</td><td><code>docs/architecture/diagrams/request-flow.drawio</code></td><td><a href="index.html#request-flow">index.html#request-flow</a></td></tr>
+  </table></div>
+  <h3>แก้ diagram ยังไง</h3>
+  <ol>
+    <li>เปิดไฟล์ <code>.drawio</code> ใน draw.io (หรือ extension ใน VS Code) แก้แล้ว save</li>
+    <li>รัน <code>bash docs/architecture/export-diagrams.sh</code> เพื่อสร้าง SVG ใหม่</li>
+    <li>commit ทั้ง <code>.drawio</code> และ <code>.svg</code> เช่น <code>docs: update container diagram</code></li>
+  </ol>
+  <h3>ควรอัปเดตระดับไหน เมื่อไหร่</h3>
+  <div class="table-wrap"><table>
+    <tr><th>ถ้าเปลี่ยน…</th><th>อัปเดต</th></tr>
+    <tr><td>เพิ่มระบบภายนอก (เช่น เริ่มใช้ Google OAuth จริง)</td><td>Level 1 และ 2 (เส้นประ → เส้นทึบ)</td></tr>
+    <tr><td>เพิ่มหรือเอาโปรแกรมออก, เปลี่ยน protocol หรือเทคโนโลยี (เช่น ต่อ frontend กับ API จริง)</td><td>Level 2</td></tr>
+    <tr><td>เพิ่ม resource ใหม่, middleware ใหม่, หรือย้ายหน้าที่ระหว่างชั้น</td><td>Level 3</td></tr>
+    <tr><td>แก้ฟังก์ชัน, เปลี่ยน schema</td><td>Level 4: docs รายไฟล์ / ER diagram</td></tr>
+  </table></div>
+
+  <!-- ===== References ===== -->
+  <h2 id="references">8. อ่านเพิ่ม <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <ul>
+    <li><a href="https://c4model.com/">c4model.com</a>: เว็บทางการ มีคำนิยาม ตัวอย่าง และ FAQ</li>
+    <li>Simon Brown, <i>The C4 Model for Visualising Software Architecture</i> (หนังสือ)</li>
+    <li><a href="index.html">WheresMyMoney: Architecture Overview</a>: ตัวอย่างการใช้ C4 กับระบบจริง</li>
+  </ul>
+</main>
+</body>
+</html>
