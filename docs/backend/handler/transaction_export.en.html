@@ -143,7 +143,7 @@
     <tr><th>Name</th><th>Value</th><th>Used in</th></tr>
     <tr><td><code>csvContentType</code></td><td><code>text/csv; charset=utf-8</code></td><td>The <code>Content-Type</code> header for <code>format=csv</code></td></tr>
     <tr><td><code>xlsxContentType</code></td><td>The standard MIME type of <code>.xlsx</code></td><td>The <code>Content-Type</code> header for <code>format=xlsx</code></td></tr>
-    <tr><td><code>exportSheet</code></td><td><code>Transactions</code></td><td>The sheet name in <code>writeXLSX</code></td></tr>
+    <tr><td><code>exportSheet</code></td><td><code>Transactions</code></td><td>The sheet name in <code>writeXLSX</code>, and the sheet import's <code>readXLSX</code> looks for first</td></tr>
     <tr><td><code>exportDateFmt</code></td><td><code>2006-01-02 15:04</code></td><td>The date format in <code>exportRecord</code> (Go uses this sample date as the layout), e.g. <code>2026-10-22 19:53</code></td></tr>
   </table></div>
 
@@ -151,7 +151,7 @@
   <p>The time zone for times in the file and the date in the file name. The DB stores <code>TIMESTAMPTZ</code> and pgx returns it in UTC, so it must be converted; otherwise an entry at 2 a.m. Thai time would show up on the day before.</p>
   <pre><code class="go"><span class="c">// Thailand has no daylight saving time, so a fixed zone needs no tzdata (missing on Windows).</span>
 var exportZone = time.FixedZone("ICT", 7*60*60)</code></pre>
-  <div class="note">It uses <code>time.FixedZone</code> instead of <code>time.LoadLocation("Asia/Bangkok")</code> because LoadLocation needs the time zone database (tzdata) on the machine, which Windows doesn't always have. Thailand has no daylight saving time, so a fixed +7 is right all year.</div>
+  <div class="note">It uses <code>time.FixedZone</code> instead of <code>time.LoadLocation("Asia/Bangkok")</code> because LoadLocation needs the time zone database (tzdata) on the machine, which Windows doesn't always have. Thailand has no daylight saving time, so a fixed +7 is right all year. Import (<code>parseImportDate</code>) reads the file's dates in Thai time with this zone too.</div>
 
   <h2 id="exportHeader"><code>var exportHeader = []string{...}</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>The column names, the first row of both CSV and XLSX. The order must match what <code>exportRecord</code> returns.</p>
@@ -255,7 +255,7 @@ func safeCell(s string) string {
 	}
 	return s
 }</code></pre>
-  <div class="note">Only the first byte (<code>s[0]</code>) is checked, which is enough because every dangerous character is ASCII. Thai text starts with a byte above 127, so it is left alone. A topic like <code>-discount</code> also becomes <code>'-discount</code>.</div>
+  <div class="note">Only the first byte (<code>s[0]</code>) is checked, which is enough because every dangerous character is ASCII. Thai text starts with a byte above 127, so it is left alone. A topic like <code>-discount</code> also becomes <code>'-discount</code>. When the file is imported back, <a href="transaction_import.en.html#unsafeCell"><code>unsafeCell</code></a> drops that <code>'</code> again.</div>
 
   <h2 id="exportRecord"><code>exportRecord(r model.TransactionExportRow) []string</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Turns one transaction into 7 text cells in <code>exportHeader</code> order. Shared by CSV and XLSX.</p>
@@ -398,8 +398,10 @@ func safeCell(s string) string {
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>The route (<code>router/router.go</code>), which must come before <code>/:id</code></h3>
-  <pre><code class="go">	transactions.GET("/summary", tx.Summary) <span class="c">// same filters as above, without limit and cursor</span>
-	transactions.GET("/export", tx.Export)   <span class="c">// same filters as summary, plus format=csv|xlsx</span>
+  <pre><code class="go">	transactions.GET("/summary", tx.Summary)               <span class="c">// same filters as above, without limit and cursor</span>
+	transactions.GET("/summary/categories", tx.ByCategory) <span class="c">// same filters as summary</span>
+	transactions.GET("/summary/periods", tx.ByPeriod)      <span class="c">// same filters as summary, plus unit=day|month</span>
+	transactions.GET("/export", tx.Export)                 <span class="c">// same filters as summary, plus format=csv|xlsx</span>
 	transactions.GET("/:id", tx.Get)</code></pre>
   <h3>From a client: January's expenses as CSV and XLSX</h3>
 <pre><code>curl "localhost:1323/transactions/export?type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \

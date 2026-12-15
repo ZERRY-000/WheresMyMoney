@@ -1,7 +1,7 @@
-<!--config {"lang": "th", "title": "service/transaction.go", "documented": ["ErrInvalidCategory", "ErrCategoryTypeMismatch", "ItemError", "BatchError", "TransactionService", "NewTransactionService", "checkCategory", "checkNotebooks", "categoryTypes", "categoryErr"], "pkgs": ["context", "errors", "fmt", "uuid", "model", "repository", "service", "handler", "middleware", "http"]} -->
+<!--config {"lang": "th", "title": "service/transaction.go", "documented": ["ErrInvalidCategory", "ErrCategoryTypeMismatch", "ItemError", "BatchError", "TransactionService", "NewTransactionService", "checkCategory", "checkNotebooks", "categoryTypes", "categoryErr", "ImportCategories"], "pkgs": ["context", "errors", "fmt", "uuid", "model", "repository", "service", "handler", "middleware", "http"]} -->
   <h1><code>service/transaction.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/service/transaction.go</code> · <a href="transaction.en.html">English</a></p>
-  <p>กฎของ transaction ที่ DB ไม่ได้บังคับให้: สมุดและ category ต้องเป็นของ user, type ของรายการต้องตรงกับ type ของ category การแบ่งหน้า (ดึงเกิน 1 แถวเพื่อรู้ว่ามีหน้าถัดไปไหม) ยอดรวม และ export ตาม filter เดียวกัน
+  <p>กฎของ transaction ที่ DB ไม่ได้บังคับให้: สมุดและ category ต้องเป็นของ user, type ของรายการต้องตรงกับ type ของ category การแบ่งหน้า (ดึงเกิน 1 แถวเพื่อรู้ว่ามีหน้าถัดไปไหม) ยอดรวม (ทั้งหมด ต่อ category ต่อวัน/เดือน) และ export ตาม filter เดียวกัน รวมถึง category ที่ import ใช้จับคู่ชื่อ
     อยู่ระหว่าง <code>TransactionHandler</code> กับ repository สามตัว คือ transaction, notebook และ category</p>
 
   <nav class="toc" id="top">
@@ -21,8 +21,14 @@
         <span class="desc">หนึ่งหน้า + cursor ของหน้าถัดไป (<code>nil</code> = หน้าสุดท้าย)</span></li>
       <li><a href="#Summary"><code>Summary(ctx, userID uuid.UUID, f model.TransactionFilter) (model.TransactionSummary, error)</code></a>
         <span class="desc">ยอดรวมของรายการที่ตรงกับ filter ชุดเดียวกับ <code>Search</code></span></li>
+      <li><a href="#ByCategory"><code>ByCategory(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.CategoryTotal, error)</code></a>
+        <span class="desc">ยอดรวมต่อ category ของ filter ชุดเดียวกัน</span></li>
+      <li><a href="#ByPeriod"><code>ByPeriod(ctx, userID uuid.UUID, f model.TransactionFilter, unit string) ([]model.PeriodTotal, error)</code></a>
+        <span class="desc">ยอดรวมต่อวันหรือต่อเดือนของ filter ชุดเดียวกัน</span></li>
       <li><a href="#Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code></a>
         <span class="desc">ทุกรายการที่ตรงกับ filter ชุดเดียวกับ <code>Search</code> สำหรับ export เป็นไฟล์</span></li>
+      <li><a href="#ImportCategories"><code>ImportCategories(ctx, userID, notebookID uuid.UUID) ([]model.Category, error)</code></a>
+        <span class="desc">เช็คสมุด แล้วคืน category ทั้งหมดของ user ให้ import / extract จับคู่ชื่อ</span></li>
       <li><a href="#GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code></a>
         <span class="desc">transaction เดียว</span></li>
       <li><a href="#Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code></a>
@@ -40,7 +46,7 @@
       <li><a href="#Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code></a>
         <span class="desc">soft delete</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
-        <span class="desc">handler ที่เรียก <code>Search</code>, <code>Summary</code> และ <code>CreateBatch</code> และการสร้างใน <code>main.go</code></span></li>
+        <span class="desc">handler ที่เรียก <code>Search</code>, <code>Summary</code>, <code>CreateBatch</code> และ <code>ImportCategories</code> และการสร้างใน <code>main.go</code></span></li>
     </ul>
   </nav>
 
@@ -89,7 +95,7 @@
   <div class="note">เช็คก่อนเขียน DB จึงมีช่องว่างเล็กๆ ถ้า category ถูกลบพอดีระหว่างเช็คกับ insert รายการจะชี้ไป category ที่ถูกลบ ยอมรับได้สำหรับแอปที่ user ใช้คนเดียว</div>
 
   <h2 id="checkNotebooks"><code>checkNotebooks(ctx, userID uuid.UUID, ids []uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>เช็คว่าทุกสมุดใน <code>ids</code> เป็นของ user และยังไม่ถูกลบ ถ้ามีสักเล่มที่ไม่ใช่ จะคืน <code>repository.ErrNotebookNotFound</code> (handler ตอบ <span class="err">404</span>) แทนที่จะปล่อยให้ query ตัดสมุดนั้นทิ้งเงียบๆ <code>ids</code> ว่าง (ไม่ได้เลือกสมุด) ผ่านเสมอ ใช้ร่วมกันระหว่าง <code>Search</code>, <code>Summary</code> และ <code>Export</code></p>
+  <p>เช็คว่าทุกสมุดใน <code>ids</code> เป็นของ user และยังไม่ถูกลบ ถ้ามีสักเล่มที่ไม่ใช่ จะคืน <code>repository.ErrNotebookNotFound</code> (handler ตอบ <span class="err">404</span>) แทนที่จะปล่อยให้ query ตัดสมุดนั้นทิ้งเงียบๆ <code>ids</code> ว่าง (ไม่ได้เลือกสมุด) ผ่านเสมอ ใช้ร่วมกันระหว่าง <code>Search</code>, <code>Summary</code>, <code>ByCategory</code>, <code>ByPeriod</code>, <code>Export</code> และ <code>ImportCategories</code></p>
   {{pre:backend/internal/service/transaction.go:67-76}}
   <div class="note">ถึงไม่เช็คตรงนี้ ข้อมูลของคนอื่นก็ไม่หลุดออกไป เพราะ repository กรองด้วย <code>n.user_id</code> อยู่แล้ว แต่ user จะได้ list ว่างหรือยอดเป็น 0 โดยไม่รู้ว่าเลือกสมุดผิด</div>
 
@@ -115,17 +121,30 @@
   <p>ยอดรายรับ รายจ่าย คงเหลือ และจำนวนรายการที่ตรงกับ filter ชุดเดียวกับ <code>Search</code> เช็คสมุดด้วย <code>checkNotebooks</code> ก่อน แล้วให้ repository รวมยอดใน query เดียว ไม่ต้องแบ่งหน้า</p>
   {{pre:backend/internal/service/transaction.go:99-105}}
 
+  <h2 id="ByCategory"><code>ByCategory(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.CategoryTotal, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ยอดรวมต่อ category และ type ของรายการที่ตรงกับ filter ชุดเดียวกับ <code>Search</code> (<code>GET /transactions/summary/categories</code>) ทำแบบเดียวกับ <code>Summary</code>: เช็คสมุดด้วย <code>checkNotebooks</code> ก่อน (ไม่ใช่ของ user → <span class="err">404</span>) แล้วให้ repository รวมยอดด้วย <code>GROUP BY</code> ใน query เดียว</p>
+  {{pre:backend/internal/service/transaction.go:107-113}}
+
+  <h2 id="ByPeriod"><code>ByPeriod(ctx, userID uuid.UUID, f model.TransactionFilter, unit string) ([]model.PeriodTotal, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>ยอดรวมต่อวันหรือต่อเดือนของรายการที่ตรงกับ filter ชุดเดียวกับ <code>Search</code> (<code>GET /transactions/summary/periods</code>) เช็คสมุดด้วย <code>checkNotebooks</code> แล้วส่ง <code>unit</code> ต่อให้ repository ตรงๆ handler ตรวจแล้วว่าเป็น <code>model.PeriodDay</code> หรือ <code>model.PeriodMonth</code> service ไม่ได้ตรวจซ้ำ</p>
+  {{pre:backend/internal/service/transaction.go:115-121}}
+
   <h2 id="Export"><code>Export(ctx, userID uuid.UUID, f model.TransactionFilter) ([]model.TransactionExportRow, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>ทุกรายการที่ตรงกับ filter ชุดเดียวกับ <code>Search</code> พร้อมชื่อสมุดและ category ให้ handler เขียนเป็นไฟล์ CSV / XLSX ทำแบบเดียวกับ <code>Summary</code>: เช็คสมุดด้วย <code>checkNotebooks</code> ก่อน (ไม่ใช่ของ user → <span class="err">404</span>) แล้วให้ repository ดึงทุกแถว ไม่แบ่งหน้า</p>
-  {{pre:backend/internal/service/transaction.go:107-113}}
+  {{pre:backend/internal/service/transaction.go:123-129}}
+
+  <h2 id="ImportCategories"><code>ImportCategories(ctx, userID, notebookID uuid.UUID) ([]model.Category, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>สิ่งที่ <code>POST /notebooks/:id/transactions/import</code> ต้องการจาก DB: เช็คว่าสมุดเป็นของ user (ไม่ใช่ → <code>repository.ErrNotebookNotFound</code> handler ตอบ <span class="err">404</span>) แล้วคืน category <b>ทั้งหมด</b>ของ user ทั้งสอง type (<code>List</code> ด้วย type <code>""</code>) ให้ handler จับคู่กับชื่อ category ในไฟล์ <code>POST .../transactions/extract</code> (อ่านด้วย AI) ก็เรียกตัวนี้เหมือนกัน</p>
+  {{pre:backend/internal/service/transaction.go:131-139}}
+  <div class="note">ไม่ได้บันทึกอะไร import แค่อ่านไฟล์เป็นแถว draft การตรวจ category จริงเกิดตอน Save ผ่าน <code>ApplyChanges</code></div>
 
   <h2 id="GetByID"><code>GetByID(ctx, userID, id uuid.UUID) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>ส่งต่อให้ repository การเช็คเจ้าของอยู่ใน query แล้ว</p>
-  {{pre:backend/internal/service/transaction.go:114-116}}
+  {{pre:backend/internal/service/transaction.go:140-142}}
 
   <h2 id="Create"><code>Create(ctx, userID, notebookID uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>เช็คให้ครบก่อนเรียก <code>repo.Create</code> เพราะ repository ไม่ได้เช็คเจ้าของ</p>
-  {{code:backend/internal/service/transaction.go:117-125:s1=118-120,s2=121-123,s3=124-124}}
+  {{code:backend/internal/service/transaction.go:143-151:s1=144-146,s2=147-149,s3=150-150}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>สมุดต้องเป็นของ user → ไม่ใช่ <span class="err">404</span> <code>notebook not found</code></span></li>
@@ -135,16 +154,16 @@
 
   <h2 id="categoryTypes"><code>categoryTypes(ctx, userID uuid.UUID, ins []model.TransactionInput) (map[uuid.UUID]string, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>หา category ที่ <code>ins</code> ใช้ทีละตัวครั้งเดียว ไม่ว่าจะมีกี่รายการใช้ตัวเดียวกัน แล้วคืน category id → type ของมัน category ที่ไม่ใช่ของ user (หรือถูกลบ) เก็บเป็น <code>""</code> ส่วน DB error อื่นคืนทันที (<span class="err">500</span>) ใช้ร่วมกันใน <code>CreateBatch</code> และ <code>ApplyChanges</code></p>
-  {{pre:backend/internal/service/transaction.go:127-145}}
-  <div class="note">100 รายการที่ใช้ category เดียวกันยิง DB แค่ครั้งเดียว ต่างจากเรียก <code>checkCategory</code> ทีละรายการ</div>
+  {{pre:backend/internal/service/transaction.go:153-171}}
+  <div class="note">500 รายการที่ใช้ category เดียวกันยิง DB แค่ครั้งเดียว ต่างจากเรียก <code>checkCategory</code> ทีละรายการ</div>
 
   <h2 id="categoryErr"><code>categoryErr(types map[uuid.UUID]string, in model.TransactionInput) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>ปัญหาของ category ใน <code>in</code> จาก type ที่ได้จาก <code>categoryTypes</code>: ไม่มี category หรือถูกต้องได้ <code>nil</code>, ไม่ใช่ของ user ได้ <code>ErrInvalidCategory</code>, type ไม่ตรงได้ <code>ErrCategoryTypeMismatch</code> ไม่ยิง DB</p>
-  {{pre:backend/internal/service/transaction.go:147-159}}
+  {{pre:backend/internal/service/transaction.go:173-185}}
 
   <h2 id="CreateBatch"><code>CreateBatch(ctx, userID, notebookID uuid.UUID, ins []model.TransactionInput) ([]model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>เพิ่มทุกรายการลงสมุด ได้หมดหรือไม่ได้เลย ตรวจเหมือน <code>Create</code> แต่หา category แต่ละตัวครั้งเดียว ถ้ามีรายการไหนใช้ category ที่ไม่ใช่ของ user หรือ type ไม่ตรง จะคืน <code>*BatchError</code> บอกทุกรายการนั้น และไม่บันทึกอะไรเลย</p>
-  {{code:backend/internal/service/transaction.go:161-182:s1=165-167,s2=168-171,s3=172-180,s4=181-181}}
+  {{code:backend/internal/service/transaction.go:187-208:s1=191-193,s2=194-197,s3=198-206,s4=207-207}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>สมุดต้องเป็นของ user → ไม่งั้น <code>repository.ErrNotebookNotFound</code> (<span class="err">404</span>)</span></li>
@@ -161,7 +180,7 @@
 
   <h2 id="ApplyChanges"><code>ApplyChanges(ctx, userID uuid.UUID, ch model.TransactionChanges) (model.TransactionChangesResult, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>บันทึกแถวใหม่ แถวที่แก้ และแถวที่ลบพร้อมกัน <b>ได้หมดหรือไม่ได้เลย</b> (<code>POST /transactions/changes</code>) ตรวจทุกอย่างก่อนเขียน: สมุดของทุกแถวใหม่เป็นของ user, ทุก category เป็นของ user และ type ตรง, ทุก id ที่แก้หรือลบเป็น transaction ของ user ที่ยังไม่ถูกลบ ถ้ามีปัญหาคืน <code>*BatchError</code> บอกทุกรายการที่ผิดตาม <code>Op</code> และ <code>Index</code> และไม่บันทึกอะไรเลย</p>
-  {{code:backend/internal/service/transaction.go:184-246:s1=192-202,s2=204-221,s3=223-244,s4=245-245}}
+  {{code:backend/internal/service/transaction.go:210-272:s1=218-228,s2=230-247,s3=249-270,s4=271-271}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>หาสมุดของแถวใหม่ทีละเล่มครั้งเดียว ไม่ใช่ของ user เก็บเป็น <code>false</code> DB error อื่นคืนทันที (<span class="err">500</span>)</span></li>
@@ -182,18 +201,20 @@
 
   <h2 id="Update"><code>Update(ctx, userID, id uuid.UUID, in model.TransactionInput) (model.Transaction, error)</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>เช็ค category แล้วแทนที่ทุก field ส่วนเจ้าของ transaction เช็คใน query ของ <code>repo.Update</code> แล้ว ถ้าไม่เจอได้ <code>ErrTransactionNotFound</code></p>
-  {{pre:backend/internal/service/transaction.go:247-252}}
+  {{pre:backend/internal/service/transaction.go:273-278}}
 
   <h2 id="Delete"><code>Delete(ctx, userID, id uuid.UUID) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>soft delete ส่งต่อให้ repository</p>
-  {{pre:backend/internal/service/transaction.go:253-255}}
+  {{pre:backend/internal/service/transaction.go:279-281}}
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>handler เรียก <code>Search</code> แล้วแปลง cursor เป็น <code>next_cursor</code> (<code>handler/transaction.go</code>)</h3>
-  {{pre:backend/internal/handler/transaction.go:228-246}}
+  {{pre:backend/internal/handler/transaction.go:229-247}}
   <h3>handler เรียก <code>Summary</code> ด้วย filter ที่ไม่มี limit กับ cursor (<code>handler/transaction.go</code>)</h3>
-  {{pre:backend/internal/handler/transaction.go:248-260}}
+  {{pre:backend/internal/handler/transaction.go:249-261}}
   <h3>handler เรียก <code>CreateBatch</code> แล้วแปลง <code>*BatchError</code> เป็น <code>errors[]</code> (<code>handler/transaction.go</code>)</h3>
-  {{pre:backend/internal/handler/transaction.go:335-346}}
+  {{pre:backend/internal/handler/transaction.go:369-380}}
   <h3>สร้างใน <code>cmd/api/main.go</code> (ใช้ <code>nbRepo</code>, <code>catRepo</code> ร่วมกับ service อื่น)</h3>
-  {{pre:backend/cmd/api/main.go:51-56}}
+  {{pre:backend/cmd/api/main.go:51-55}}
+  <h3>import เรียก <code>ImportCategories</code> หลังอ่านไฟล์ได้แล้ว (<code>handler/transaction_import.go</code>)</h3>
+  {{pre:backend/internal/handler/transaction_import.go:105-109}}

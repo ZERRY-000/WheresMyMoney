@@ -143,7 +143,7 @@
     <tr><th>ชื่อ</th><th>ค่า</th><th>ใช้ที่</th></tr>
     <tr><td><code>csvContentType</code></td><td><code>text/csv; charset=utf-8</code></td><td>header <code>Content-Type</code> ตอน <code>format=csv</code></td></tr>
     <tr><td><code>xlsxContentType</code></td><td>MIME type มาตรฐานของ <code>.xlsx</code></td><td>header <code>Content-Type</code> ตอน <code>format=xlsx</code></td></tr>
-    <tr><td><code>exportSheet</code></td><td><code>Transactions</code></td><td>ชื่อ sheet ใน <code>writeXLSX</code></td></tr>
+    <tr><td><code>exportSheet</code></td><td><code>Transactions</code></td><td>ชื่อ sheet ใน <code>writeXLSX</code> และ sheet ที่ <code>readXLSX</code> ของ import มองหาก่อน</td></tr>
     <tr><td><code>exportDateFmt</code></td><td><code>2006-01-02 15:04</code></td><td>รูปแบบวันที่ใน <code>exportRecord</code> (Go ใช้วันที่ตัวอย่างนี้เป็น layout) เช่น <code>2026-10-22 19:53</code></td></tr>
   </table></div>
 
@@ -151,7 +151,7 @@
   <p>timezone ที่ใช้แสดงเวลาในไฟล์ และวันที่ในชื่อไฟล์ DB เก็บเป็น <code>TIMESTAMPTZ</code> pgx คืนเป็น UTC จึงต้องแปลงก่อน ไม่งั้นรายการตอนตี 2 ของไทยจะโผล่เป็นวันก่อนหน้า</p>
   <pre><code class="go"><span class="c">// Thailand has no daylight saving time, so a fixed zone needs no tzdata (missing on Windows).</span>
 var exportZone = time.FixedZone("ICT", 7*60*60)</code></pre>
-  <div class="note">ใช้ <code>time.FixedZone</code> แทน <code>time.LoadLocation("Asia/Bangkok")</code> เพราะ LoadLocation ต้องมีฐานข้อมูล timezone (tzdata) ในเครื่อง ซึ่งบน Windows ไม่มีเสมอไป ไทยไม่มี daylight saving time ค่า +7 คงที่จึงถูกตลอดปี</div>
+  <div class="note">ใช้ <code>time.FixedZone</code> แทน <code>time.LoadLocation("Asia/Bangkok")</code> เพราะ LoadLocation ต้องมีฐานข้อมูล timezone (tzdata) ในเครื่อง ซึ่งบน Windows ไม่มีเสมอไป ไทยไม่มี daylight saving time ค่า +7 คงที่จึงถูกตลอดปี import (<code>parseImportDate</code>) ก็อ่านวันที่ในไฟล์เป็นเวลาไทยด้วย zone นี้</div>
 
   <h2 id="exportHeader"><code>var exportHeader = []string{...}</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>ชื่อคอลัมน์ แถวแรกของทั้ง CSV และ XLSX ลำดับต้องตรงกับที่ <code>exportRecord</code> คืน</p>
@@ -255,7 +255,7 @@ func safeCell(s string) string {
 	}
 	return s
 }</code></pre>
-  <div class="note">ตรวจแค่ตัวอักษรแรก (<code>s[0]</code> เป็น byte) ซึ่งพอ เพราะตัวที่อันตรายเป็น ASCII ทั้งหมด ข้อความภาษาไทยขึ้นต้นด้วย byte ที่มากกว่า 127 จึงไม่ถูกแตะ topic อย่าง <code>-ส่วนลด</code> จะได้ <code>'-ส่วนลด</code> ด้วย</div>
+  <div class="note">ตรวจแค่ตัวอักษรแรก (<code>s[0]</code> เป็น byte) ซึ่งพอ เพราะตัวที่อันตรายเป็น ASCII ทั้งหมด ข้อความภาษาไทยขึ้นต้นด้วย byte ที่มากกว่า 127 จึงไม่ถูกแตะ topic อย่าง <code>-ส่วนลด</code> จะได้ <code>'-ส่วนลด</code> ด้วย ตอน import ไฟล์กลับ <a href="transaction_import.html#unsafeCell"><code>unsafeCell</code></a> ตัด <code>'</code> นี้ออกให้</div>
 
   <h2 id="exportRecord"><code>exportRecord(r model.TransactionExportRow) []string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>แปลงหนึ่งรายการเป็นข้อความ 7 ช่องตามลำดับ <code>exportHeader</code> ใช้ร่วมกันทั้ง CSV และ XLSX</p>
@@ -398,8 +398,10 @@ func safeCell(s string) string {
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>ผูก route (<code>router/router.go</code>) ต้องอยู่ก่อน <code>/:id</code></h3>
-  <pre><code class="go">	transactions.GET("/summary", tx.Summary) <span class="c">// same filters as above, without limit and cursor</span>
-	transactions.GET("/export", tx.Export)   <span class="c">// same filters as summary, plus format=csv|xlsx</span>
+  <pre><code class="go">	transactions.GET("/summary", tx.Summary)               <span class="c">// same filters as above, without limit and cursor</span>
+	transactions.GET("/summary/categories", tx.ByCategory) <span class="c">// same filters as summary</span>
+	transactions.GET("/summary/periods", tx.ByPeriod)      <span class="c">// same filters as summary, plus unit=day|month</span>
+	transactions.GET("/export", tx.Export)                 <span class="c">// same filters as summary, plus format=csv|xlsx</span>
 	transactions.GET("/:id", tx.Get)</code></pre>
   <h3>เรียกจาก client: รายจ่ายเดือนมกราคม เป็น CSV และ XLSX</h3>
 <pre><code>curl "localhost:1323/transactions/export?type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \

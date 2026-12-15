@@ -92,16 +92,21 @@
 <h1><code>handler/transaction.go</code></h1>
   <p class="sub">File: <code>backend/internal/handler/transaction.go</code> · <a href="transaction.html">ภาษาไทย</a></p>
   <p>HTTP handlers for transactions: read and check the body/query string, call <code>TransactionService</code>, and turn the result into JSON or an HTTP error. Also encodes and decodes the paging cursor, and returns totals for a filter.
-    Every route is behind <code>appmw.JWT</code>; the user id comes from the token (<code>middleware.UserID(c)</code>).</p>
+    Every route is behind <code>appmw.JWT</code>; the user id comes from the token (<code>middleware.UserID(c)</code>).
+    The export, import and read-with-AI handlers are methods of the same <code>TransactionHandler</code>, in their own files (<code>transaction_export.go</code>, <code>transaction_import.go</code>, <code>transaction_extract.go</code>).</p>
 
   <div class="table-wrap"><table>
     <tr><th>Method / path</th><th>Handler</th><th>Success</th><th>Errors</th></tr>
     <tr><td><code>GET /transactions?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor=</code></td><td><a href="#List"><code>List</code></a></td><td>200 <code>{items, next_cursor}</code></td><td>400, 404</td></tr>
     <tr><td><code>GET /transactions/summary?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="#Summary"><code>Summary</code></a></td><td>200 <code>{income, expense, balance, count}</code></td><td>400, 404</td></tr>
+    <tr><td><code>GET /transactions/summary/categories?</code> (same filters as summary)</td><td><a href="#ByCategory"><code>ByCategory</code></a></td><td>200 array of <code>{category_id, name, color, type, amount, count}</code></td><td>400, 404</td></tr>
+    <tr><td><code>GET /transactions/summary/periods?unit=day|month&amp;</code> (same filters as summary)</td><td><a href="#ByPeriod"><code>ByPeriod</code></a></td><td>200 array of <code>{period, income, expense, count}</code></td><td>400, 404</td></tr>
     <tr><td><code>GET /transactions/export?format=csv|xlsx&amp;notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=</code></td><td><a href="transaction_export.en.html#Export"><code>Export</code></a> (<code>transaction_export.go</code>)</td><td>200 CSV / XLSX file</td><td>400, 404</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions</code></td><td><a href="#Create"><code>Create</code></a></td><td>201 transaction</td><td>400, 404</td></tr>
     <tr><td><code>POST /notebooks/:id/transactions/batch</code></td><td><a href="#CreateBatch"><code>CreateBatch</code></a></td><td>201 array of transactions</td><td>400, 404, 413</td></tr>
-    <tr><td><code>POST /transactions/changes</code></td><td><a href="#ApplyChanges"><code>ApplyChanges</code></a></td><td>200 <code>{created, updated, deleted}</code></td><td>400 (with <code>errors[]</code>), 404</td></tr>
+    <tr><td><code>POST /notebooks/:id/transactions/import</code></td><td><a href="transaction_import.en.html#Import"><code>Import</code></a> (<code>transaction_import.go</code>)</td><td>200 <code>{items, errors}</code>, saves nothing</td><td>400, 404, 413</td></tr>
+    <tr><td><code>POST /notebooks/:id/transactions/extract</code></td><td><code>Extract</code> (<code>transaction_extract.go</code>)</td><td>200 the rows the AI read, saves nothing</td><td>400, 404, 413, 429, 503</td></tr>
+    <tr><td><code>POST /transactions/changes</code></td><td><a href="#ApplyChanges"><code>ApplyChanges</code></a></td><td>200 <code>{created, updated, deleted}</code></td><td>400 (with <code>errors[]</code>), 404, 413</td></tr>
     <tr><td><code>GET /transactions/:id</code></td><td><a href="#Get"><code>Get</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>PUT /transactions/:id</code></td><td><a href="#Update"><code>Update</code></a></td><td>200 transaction</td><td>400, 404</td></tr>
     <tr><td><code>DELETE /transactions/:id</code></td><td><a href="#Delete"><code>Delete</code></a></td><td>204</td><td>400, 404</td></tr>
@@ -111,9 +116,9 @@
     <strong>Contents</strong>
     <ul>
       <li><a href="#maxTopicLen"><code>const maxTopicLen, maxDetailLen, defaultPageSize, maxPageSize, maxBatchItems</code></a>
-        <span class="desc">Maximum topic/detail length, page size (50 / max 200) and items per batch (100)</span></li>
+        <span class="desc">Maximum topic/detail length, page size (50 / max 200) and items per batch / changes (500)</span></li>
       <li><a href="#TransactionHandler"><code>NewTransactionHandler(svc *service.TransactionService) *TransactionHandler</code></a>
-        <span class="desc">The struct holding the service, and its constructor</span></li>
+        <span class="desc">The struct holding the service and the AI reader, and its constructor</span></li>
       <li><a href="#transactionRequest"><code>type transactionRequest struct</code></a>
         <span class="desc">The JSON body of POST and PUT</span></li>
       <li><a href="#validate"><code>(req transactionRequest) validate(now time.Time) (model.TransactionInput, error)</code></a>
@@ -131,21 +136,25 @@
       <li><a href="#decodeCursor"><code>decodeCursor(s string) (model.TransactionCursor, error)</code></a>
         <span class="desc">The <code>?cursor=</code> string → a cursor</span></li>
       <li><a href="#bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code></a>
-        <span class="desc">Reads and checks the filters shared by list, summary and export</span></li>
+        <span class="desc">Reads and checks the filters shared by list, summary, totals per category / period, and export</span></li>
       <li><a href="#bindTransactionPage"><code>bindTransactionPage(c *echo.Context) (model.TransactionFilter, error)</code></a>
         <span class="desc">The filters + <code>limit</code> and <code>cursor</code> of <code>GET /transactions</code></span></li>
       <li><a href="#List"><code>(h *TransactionHandler) List(c *echo.Context) error</code></a>
         <span class="desc"><code>GET /transactions</code>: one page across notebooks, newest first</span></li>
       <li><a href="#Summary"><code>(h *TransactionHandler) Summary(c *echo.Context) error</code></a>
         <span class="desc"><code>GET /transactions/summary</code>: income, expense and balance for the same filters as list</span></li>
+      <li><a href="#ByCategory"><code>(h *TransactionHandler) ByCategory(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /transactions/summary/categories</code>: totals per category and type, largest first</span></li>
+      <li><a href="#ByPeriod"><code>(h *TransactionHandler) ByPeriod(c *echo.Context) error</code></a>
+        <span class="desc"><code>GET /transactions/summary/periods?unit=day|month</code>: income and expense per day or month</span></li>
       <li><a href="#Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code></a>
         <span class="desc"><code>POST /notebooks/:id/transactions</code></span></li>
       <li><a href="#batchRequest"><code>type batchRequest, itemError, batchErrorResponse</code></a>
         <span class="desc">The batch body, and the 400 that lists invalid items by index</span></li>
       <li><a href="#CreateBatch"><code>(h *TransactionHandler) CreateBatch(c *echo.Context) error</code></a>
-        <span class="desc"><code>POST /notebooks/:id/transactions/batch</code>: 1 to 100 items, all or nothing</span></li>
+        <span class="desc"><code>POST /notebooks/:id/transactions/batch</code>: 1 to 500 items, all or nothing</span></li>
       <li><a href="#changesRequest"><code>type changeCreate, changeUpdate, changesRequest</code></a>
-        <span class="desc">Body of <code>POST /transactions/changes</code>: create, update and delete lists</span></li>
+        <span class="desc">Body of <code>POST /transactions/changes</code>: create (with <code>source</code>), update and delete lists</span></li>
       <li><a href="#changeError"><code>type changeError, changesErrorResponse; badChanges(c, errs) error</code></a>
         <span class="desc">The 400 that lists every bad change by op and index</span></li>
       <li><a href="#ApplyChanges"><code>(h *TransactionHandler) ApplyChanges(c *echo.Context) error</code></a>
@@ -159,7 +168,7 @@
       <li><a href="#Delete"><code>(h *TransactionHandler) Delete(c *echo.Context) error</code></a>
         <span class="desc"><code>DELETE /transactions/:id</code>, soft delete</span></li>
       <li><a href="#examples">Usage examples</a>
-        <span class="desc">Routes in <code>router.go</code>, and calling with curl including paging, totals and a batch</span></li>
+        <span class="desc">Routes in <code>router.go</code>, and calling with curl including paging, totals, totals per category / month, a batch and changes</span></li>
     </ul>
   </nav>
 
@@ -174,7 +183,7 @@
 	maxDetailLen    = 1000
 	defaultPageSize = 50
 	maxPageSize     = 200
-	maxBatchItems   = 100 <span class="c">// per POST /notebooks/:id/transactions/batch</span>
+	maxBatchItems   = 500 <span class="c">// per POST /notebooks/:id/transactions/batch and POST /transactions/changes</span>
 )</code></pre>
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>Value</th><th>Used in</th></tr>
@@ -182,21 +191,27 @@
     <tr><td><code>maxDetailLen</code></td><td>1000</td><td><code>validate</code></td></tr>
     <tr><td><code>defaultPageSize</code></td><td>50</td><td><code>bindTransactionPage</code> when <code>limit</code> isn't sent</td></tr>
     <tr><td><code>maxPageSize</code></td><td>200</td><td><code>bindTransactionPage</code>; above it gives 400</td></tr>
-    <tr><td><code>maxBatchItems</code></td><td>100</td><td><code>CreateBatch</code>; 0 or more than this gives 400</td></tr>
+    <tr><td><code>maxBatchItems</code></td><td>500</td><td><code>CreateBatch</code> and <code>ApplyChanges</code>; 0 or more than this gives 400. Also the most rows an import file may have (<code>maxImportRows</code> in <code>transaction_import.go</code>)</td></tr>
   </table></div>
 
   <h2 id="TransactionHandler"><a id="NewTransactionHandler"></a><code>NewTransactionHandler(svc *service.TransactionService) *TransactionHandler</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The struct holding the <code>TransactionService</code>. Its methods are the handlers attached to routes.</p>
+  <p>The struct holding the <code>TransactionService</code>. Its methods are the handlers attached to routes. The constructor only sets <code>svc</code>; <code>extractor</code> (the AI reader) is set later by <code>WithExtractor</code> in <code>transaction_extract.go</code>, only when <code>GEMINI_API_KEY</code> is set.</p>
   <pre><code class="go">type TransactionHandler struct {
-	svc *service.TransactionService
+	svc       *service.TransactionService
+	extractor service.Extractor <span class="c">// nil (no GEMINI_API_KEY): POST .../transactions/extract answers 503</span>
 }
 
 func NewTransactionHandler(svc *service.TransactionService) *TransactionHandler {
 	return &amp;TransactionHandler{svc: svc}
 }</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>svc</code></td><td>The transaction service; every handler in this file goes through it</td></tr>
+    <tr><td><code>extractor</code></td><td>The <code>service.Extractor</code> that reads a note, picture or PDF into rows. <code>nil</code> (no key) → <code>POST .../transactions/extract</code> answers <span class="err">503</span></td></tr>
+  </table></div>
 
   <h2 id="transactionRequest"><code>type transactionRequest struct</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The JSON body of <code>POST /notebooks/:id/transactions</code> and <code>PUT /transactions/:id</code>, and the shape of each entry in a batch's <code>items</code>. Pointer fields may be left out (they come in as <code>nil</code>).</p>
+  <p>The JSON body of <code>POST /notebooks/:id/transactions</code> and <code>PUT /transactions/:id</code>, and the shape of each entry in a batch's <code>items</code> and in the <code>create</code> / <code>update</code> lists of <code>/transactions/changes</code>. Pointer fields may be left out (they come in as <code>nil</code>).</p>
   <pre><code class="go">type transactionRequest struct {
 	CategoryID *uuid.UUID `json:"category_id"`
 	Type       string     `json:"type"`
@@ -217,7 +232,7 @@ func NewTransactionHandler(svc *service.TransactionService) *TransactionHandler 
 
   <h2 id="validate"><code>(req transactionRequest) validate(now time.Time) (model.TransactionInput, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Checks one body and returns the trimmed input. <code>now</code> is the time used when <code>occurred_at</code> is missing. It returns a plain error whose message is what the client sees:
-    <code>bindTransaction</code> wraps it in a 400, and <code>CreateBatch</code> puts it in <code>errors[].message</code>, so both endpoints answer with the same words.</p>
+    <code>bindTransaction</code> wraps it in a 400, and <code>CreateBatch</code> and <code>ApplyChanges</code> put it in <code>errors[].message</code>, so every endpoint answers with the same words. Import (<code>parseImportRow</code>) also checks each row of a file with it.</p>
   <div class="code">
 <div><span class="c">// validate checks one transaction body and returns the trimmed input. now is used when</span></div>
 <div><span class="c">// occurred_at is missing. The error's message is what the client sees, so the single</span></div>
@@ -267,7 +282,7 @@ func NewTransactionHandler(svc *service.TransactionService) *TransactionHandler 
     <li class="s3"><span class="badge">3</span><span>Detail (if sent): trimmed, over 1000 → error; blank after trimming becomes <code>nil</code> (<code>NULL</code>)</span></li>
     <li class="s4"><span class="badge">4</span><span>Amount ≤ 0 → <code>amount must be a positive number of satang</code>; no occurred_at → <code>now</code>; build the <code>TransactionInput</code></span></li>
   </ol>
-  <div class="note">The category isn't checked here, because that needs the DB; it is the service's job (<code>checkCategory</code>, and the service's <code>CreateBatch</code>).</div>
+  <div class="note">The category isn't checked here, because that needs the DB; it is the service's job (<code>checkCategory</code>, and the service's <code>CreateBatch</code> and <code>ApplyChanges</code>).</div>
 
   <h2 id="bindTransaction"><code>bindTransaction(c *echo.Context) (model.TransactionInput, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Reads the body and returns the checked input. Errors are 400 <code>echo.HTTPError</code>s, ready to send. <code>PUT</code> uses it too, so an update replaces every field.</p>
@@ -304,7 +319,7 @@ func NewTransactionHandler(svc *service.TransactionService) *TransactionHandler 
 }</code></pre>
 
   <h2 id="transactionErr"><code>transactionErr(err error) error</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Maps known errors to HTTP errors. Any other error is returned as is, and Echo answers 500.</p>
+  <p>Maps known errors to HTTP errors. Any other error is returned as is, and Echo answers 500. Every transaction handler uses it, import and extract included.</p>
   <pre><code class="go">func transactionErr(err error) error {
 	switch {
 	case errors.Is(err, repository.ErrTransactionNotFound):
@@ -371,7 +386,7 @@ func encodeCursor(cur model.TransactionCursor) string {
 }</code></pre>
 
   <h2 id="bindTransactionFilter"><code>bindTransactionFilter(c *echo.Context) (model.TransactionFilter, error)</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Reads the filters shared by <code>GET /transactions</code>, <code>GET /transactions/summary</code> and <code>GET /transactions/export</code> from the query string: <code>notebook_id</code>, <code>type</code>, <code>category_id</code>, <code>from</code>, <code>to</code>. Every param is optional; a bad value gives <span class="err">400</span> with a message saying what is wrong. It doesn't read <code>limit</code> or <code>cursor</code> (see <code>bindTransactionPage</code>).</p>
+  <p>Reads the filters shared by <code>GET /transactions</code>, <code>GET /transactions/summary</code>, <code>/summary/categories</code>, <code>/summary/periods</code> and <code>GET /transactions/export</code> from the query string: <code>notebook_id</code>, <code>type</code>, <code>category_id</code>, <code>from</code>, <code>to</code>. Every param is optional; a bad value gives <span class="err">400</span> with a message saying what is wrong. It doesn't read <code>limit</code> or <code>cursor</code> (see <code>bindTransactionPage</code>).</p>
   <div class="code">
 <div><span class="c">// bindTransactionFilter reads the filters shared by GET /transactions and</span></div>
 <div><span class="c">// GET /transactions/summary: notebook_id (repeatable), type, category_id (repeatable), from, to (RFC 3339).</span></div>
@@ -536,6 +551,62 @@ func encodeCursor(cur model.TransactionCursor) string {
   </ol>
   <div class="note"><code>limit</code> and <code>cursor</code> are not read; if sent they are ignored (no 400), and every matching transaction is counted, not just one page.</div>
 
+  <h2 id="ByCategory"><code>(h *TransactionHandler) ByCategory(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p><code>GET /transactions/summary/categories</code> returns the total per category and type of the transactions matching the same filters as <code>Summary</code>: an array of <code>model.CategoryTotal</code>, largest amount first. Transactions with no category are totalled in a row whose <code>category_id</code> is <code>null</code> (one per type).</p>
+  <div class="code">
+<div><span class="c">// ByCategory is GET /transactions/summary/categories: the total per category and type of</span></div>
+<div><span class="c">// the transactions matching the same filters as Summary, largest first.</span></div>
+<div>func (h *TransactionHandler) ByCategory(c *echo.Context) error {</div>
+<div class="s1">	f, err := bindTransactionFilter(c)</div>
+<div class="s1">	if err != nil {</div>
+<div class="s1">		return err</div>
+<div class="s1">	}</div>
+<div class="s2">	totals, err := h.svc.ByCategory(c.Request().Context(), middleware.UserID(c), f)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return transactionErr(err)</div>
+<div class="s2">	}</div>
+<div class="s3">	return c.JSON(http.StatusOK, totals)</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span>Read the filters with <code>bindTransactionFilter</code> → <span class="err">400</span></span></li>
+    <li class="s2"><span class="badge">2</span><span><code>svc.ByCategory</code> → a selected notebook isn't the user's: <span class="err">404</span> <code>notebook not found</code></span></li>
+    <li class="s3"><span class="badge">3</span><span>Answer <code>200</code> with the array; <code>[]</code> when nothing matches</span></li>
+  </ol>
+  <div class="note">Without a <code>type</code> filter the array mixes income and expense rows, ordered by amount alone; the client splits them by the <code>type</code> field.</div>
+
+  <h2 id="ByPeriod"><code>(h *TransactionHandler) ByPeriod(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p><code>GET /transactions/summary/periods?unit=day|month</code> returns income and expense per day or month (cut in Thai time) of the transactions matching the same filters as <code>Summary</code>: an array of <code>model.PeriodTotal</code>, oldest first. Days or months with no transaction are not in the array.</p>
+  <div class="code">
+<div><span class="c">// ByPeriod is GET /transactions/summary/periods?unit=day|month: income and expense per day</span></div>
+<div><span class="c">// or month (Thai time) of the transactions matching the same filters as Summary, oldest</span></div>
+<div><span class="c">// first. Periods without transactions are left out.</span></div>
+<div>func (h *TransactionHandler) ByPeriod(c *echo.Context) error {</div>
+<div class="s1">	unit := c.QueryParam("unit")</div>
+<div class="s1">	if unit != model.PeriodDay &amp;&amp; unit != model.PeriodMonth {</div>
+<div class="s1">		return echo.NewHTTPError(http.StatusBadRequest, "unit must be day or month")</div>
+<div class="s1">	}</div>
+<div class="s2">	f, err := bindTransactionFilter(c)</div>
+<div class="s2">	if err != nil {</div>
+<div class="s2">		return err</div>
+<div class="s2">	}</div>
+<div class="s3">	totals, err := h.svc.ByPeriod(c.Request().Context(), middleware.UserID(c), f, unit)</div>
+<div class="s3">	if err != nil {</div>
+<div class="s3">		return transactionErr(err)</div>
+<div class="s3">	}</div>
+<div class="s4">	return c.JSON(http.StatusOK, totals)</div>
+<div>}</div>
+</div>
+  <h3>Steps (colors match the code above)</h3>
+  <ol class="steps">
+    <li class="s1"><span class="badge">1</span><span><code>unit</code> must be <code>model.PeriodDay</code> or <code>model.PeriodMonth</code>; missing or anything else → <span class="err">400</span> <code>unit must be day or month</code> (checked before the filters)</span></li>
+    <li class="s2"><span class="badge">2</span><span>Read the filters with <code>bindTransactionFilter</code> → <span class="err">400</span></span></li>
+    <li class="s3"><span class="badge">3</span><span><code>svc.ByPeriod</code> → a selected notebook isn't the user's: <span class="err">404</span> <code>notebook not found</code></span></li>
+    <li class="s4"><span class="badge">4</span><span>Answer <code>200</code> with the array; <code>[]</code> when nothing matches</span></li>
+  </ol>
+  <div class="note">Empty periods are skipped: to draw a chart with every day, the client fills the missing days with 0 itself. <code>from</code> / <code>to</code> still filter by the times sent, but cutting into days or months always uses Thai time (<code>periodZone</code> in the repository).</div>
+
   <h2 id="Create"><code>(h *TransactionHandler) Create(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>POST /notebooks/:id/transactions</code>; <code>:id</code> is the notebook id.</p>
   <div class="code">
@@ -592,7 +663,7 @@ func badItems(c *echo.Context, errs []itemError) error {
 }</code></pre>
   <div class="table-wrap"><table>
     <tr><th>Field</th><th>What it is</th></tr>
-    <tr><td><code>items</code></td><td>The transactions to add, 1 to 100</td></tr>
+    <tr><td><code>items</code></td><td>The transactions to add, 1 to 500</td></tr>
     <tr><td><code>message</code></td><td>Always <code>"some items are invalid"</code></td></tr>
     <tr><td><code>errors[].index</code></td><td>The item's position in <code>items</code> (from 0)</td></tr>
     <tr><td><code>errors[].message</code></td><td>The same text the single endpoint would answer; one per item (the first problem found)</td></tr>
@@ -616,7 +687,7 @@ func badItems(c *echo.Context, errs []itemError) error {
 <div class="s1">		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")</div>
 <div class="s1">	}</div>
 <div class="s1">	if len(req.Items) == 0 || len(req.Items) &gt; maxBatchItems {</div>
-<div class="s1">		return echo.NewHTTPError(http.StatusBadRequest, "items must have 1 to 100 transactions")</div>
+<div class="s1">		return echo.NewHTTPError(http.StatusBadRequest, "items must have 1 to 500 transactions")</div>
 <div class="s1">	}</div>
 <div></div>
 <div class="s2">	now := time.Now() <span class="c">// one time for every item without occurred_at</span></div>
@@ -650,7 +721,7 @@ func badItems(c *echo.Context, errs []itemError) error {
 </div>
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span>Parse the notebook id → <span class="err">400</span>; bind the body → <span class="err">400</span> <code>invalid request body</code>; <code>items</code> empty or over 100 → <span class="err">400</span> <code>items must have 1 to 100 transactions</code></span></li>
+    <li class="s1"><span class="badge">1</span><span>Parse the notebook id → <span class="err">400</span>; bind the body → <span class="err">400</span> <code>invalid request body</code>; <code>items</code> empty or over 500 → <span class="err">400</span> <code>items must have 1 to 500 transactions</code></span></li>
     <li class="s2"><span class="badge">2</span><span>Check every item with <code>validate</code> and one shared <code>now</code>, keeping all the invalid ones; if any → <span class="err">400</span> <code>{"message", "errors"}</code> without touching the DB</span></li>
     <li class="s3"><span class="badge">3</span><span><code>svc.CreateBatch</code>; a <code>*service.BatchError</code> (category not the user's, or of another type) is turned into messages with <code>transactionErr</code> + <code>errorMessage</code> → <span class="err">400</span> in the same shape</span></li>
     <li class="s4"><span class="badge">4</span><span>Any other error goes through <code>transactionErr</code> (notebook not the user's: <span class="err">404</span>); otherwise answer <code>201</code> with the array</span></li>
@@ -662,14 +733,16 @@ func badItems(c *echo.Context, errs []itemError) error {
     <tr><td><code>errs</code></td><td>The invalid items, in index order</td></tr>
     <tr><td><code>batchErr</code></td><td>The service's error listing items with a bad category</td></tr>
   </table></div>
-  <div class="note">This route takes a body of up to 512 KB (other routes: 64 KB), because 100 items with full-length details come to about 340 KB. It is behind JWT, so someone who isn't logged in can't send a body this big. Over the limit gives <span class="err">413</span>.</div>
+  <div class="note">This route takes a body of up to 2 MB (other routes: 64 KB), because 500 items with full-length details are about 3.5 KB of JSON each (still under the 4.5 MB Vercel accepts). It is behind JWT, so someone who isn't logged in can't send a body this big. Over the limit gives <span class="err">413</span>.</div>
 
   <h2 id="changesRequest"><a id="changeCreate"></a><a id="changeUpdate"></a><code>type changeCreate, changeUpdate, changesRequest</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The body of <code>POST /transactions/changes</code>: three lists, each may be missing. A create is the single create body plus <code>notebook_id</code> (so one request can add rows to several notebooks); an update is the <code>PUT</code> body plus <code>id</code>; a delete is just the id. <code>transactionRequest</code> is embedded, so its JSON fields sit at the same level and <code>item.validate</code> works on each item.</p>
+  <p>The body of <code>POST /transactions/changes</code>: three lists, each may be missing. A create is the single create body plus <code>notebook_id</code> (so one request can add rows to several notebooks) and <code>source</code>, where the row came from (<code>"manual"</code> if missing, or <code>"import"</code> for a row read from a file by <code>POST /notebooks/:id/transactions/import</code>); an update is the <code>PUT</code> body plus <code>id</code>; a delete is just the id. <code>transactionRequest</code> is embedded, so its JSON fields sit at the same level and <code>item.validate</code> works on each item.</p>
   <pre><code class="go"><span class="c">// changeCreate is one new row of POST /transactions/changes: a transaction body plus the</span>
-<span class="c">// notebook it goes in.</span>
+<span class="c">// notebook it goes in, and where the row came from ("manual" if missing, or "import" for a</span>
+<span class="c">// row read from a file by POST /notebooks/:id/transactions/import).</span>
 type changeCreate struct {
 	NotebookID *uuid.UUID `json:"notebook_id"`
+	Source     string     `json:"source"`
 	transactionRequest
 }
 
@@ -711,13 +784,17 @@ func badChanges(c *echo.Context, errs []changeError) error {
   <h2 id="ApplyChanges"><code>(h *TransactionHandler) ApplyChanges(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p><code>POST /transactions/changes</code> saves new rows, edited rows and deleted rows together, 1 to <code>maxBatchItems</code> in all, <b>all or nothing</b> (200 with the saved rows). Like <code>CreateBatch</code> it checks in two rounds and a 400 lists every bad item, here by <code>op</code> and <code>index</code>. The Management page's Save button uses it.</p>
   <div class="code">
+<div><span class="c">// ApplyChanges is POST /transactions/changes: it saves new rows (in any of the user's</span></div>
+<div><span class="c">// notebooks), edited rows and deleted rows together, 1 to maxBatchItems in all, all or</span></div>
+<div><span class="c">// nothing. Like CreateBatch it checks in two rounds, first the fields (no DB), then the</span></div>
+<div><span class="c">// notebooks, categories and ids, and a 400 lists every bad item by op and index.</span></div>
 <div>func (h *TransactionHandler) ApplyChanges(c *echo.Context) error {</div>
 <div class="s1">	var req changesRequest</div>
 <div class="s1">	if err := c.Bind(&amp;req); err != nil {</div>
 <div class="s1">		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")</div>
 <div class="s1">	}</div>
 <div class="s1">	if n := len(req.Create) + len(req.Update) + len(req.Delete); n == 0 || n &gt; maxBatchItems {</div>
-<div class="s1">		return echo.NewHTTPError(http.StatusBadRequest, "changes must have 1 to 100 items")</div>
+<div class="s1">		return echo.NewHTTPError(http.StatusBadRequest, "changes must have 1 to 500 items")</div>
 <div class="s1">	}</div>
 <div></div>
 <div class="s2">	now := time.Now() <span class="c">// one time for every new row without occurred_at</span></div>
@@ -727,13 +804,19 @@ func badChanges(c *echo.Context, errs []changeError) error {
 <div class="s2"></div>
 <div class="s2">	for i, item := range req.Create {</div>
 <div class="s2">		in, err := item.validate(now)</div>
+<div class="s2">		source := item.Source</div>
+<div class="s2">		if source == "" {</div>
+<div class="s2">			source = model.SourceManual</div>
+<div class="s2">		}</div>
 <div class="s2">		switch {</div>
 <div class="s2">		case item.NotebookID == nil:</div>
 <div class="s2">			bad("create", i, "notebook_id is required")</div>
+<div class="s2">		case source != model.SourceManual &amp;&amp; source != model.SourceImport:</div>
+<div class="s2">			bad("create", i, "source must be manual or import")</div>
 <div class="s2">		case err != nil:</div>
 <div class="s2">			bad("create", i, err.Error())</div>
 <div class="s2">		default:</div>
-<div class="s2">			ch.Create = append(ch.Create, model.TransactionCreate{NotebookID: *item.NotebookID, Input: in})</div>
+<div class="s2">			ch.Create = append(ch.Create, model.TransactionCreate{NotebookID: *item.NotebookID, Input: in, Source: source})</div>
 <div class="s2">		}</div>
 <div class="s2">	}</div>
 <div class="s2">	seen := map[uuid.UUID]bool{} <span class="c">// an id may appear once across update and delete</span></div>
@@ -781,8 +864,8 @@ func badChanges(c *echo.Context, errs []changeError) error {
 </div>
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
-    <li class="s1"><span class="badge">1</span><span>Bind the body → bad JSON: <span class="err">400</span> <code>invalid request body</code>; 0 or more than 100 items in all: <span class="err">400</span> <code>changes must have 1 to 100 items</code></span></li>
-    <li class="s2"><span class="badge">2</span><span>Round 1, no DB: every create and update goes through <code>validate</code>; a create needs <code>notebook_id</code>, an update needs <code>id</code>; the same id twice across update and delete → <code>transaction appears more than once</code>. Any error → <span class="err">400</span> listing them all</span></li>
+    <li class="s1"><span class="badge">1</span><span>Bind the body → bad JSON: <span class="err">400</span> <code>invalid request body</code>; 0 or more than 500 items in all: <span class="err">400</span> <code>changes must have 1 to 500 items</code></span></li>
+    <li class="s2"><span class="badge">2</span><span>Round 1, no DB: every create and update goes through <code>validate</code>; a create needs <code>notebook_id</code>, and its <code>source</code> (<code>manual</code> when missing) must be <code>manual</code> or <code>import</code>, otherwise <code>source must be manual or import</code>; an update needs <code>id</code>; the same id twice across update and delete → <code>transaction appears more than once</code>. Any error → <span class="err">400</span> listing them all</span></li>
     <li class="s3"><span class="badge">3</span><span>Round 2: <code>h.svc.ApplyChanges</code> checks notebooks, categories and ids; a <code>*service.BatchError</code> → <span class="err">400</span>, each message from <code>transactionErr</code> (<code>notebook not found</code>, <code>transaction not found</code>, <code>category not found</code>, <code>category type does not match transaction type</code>)</span></li>
     <li class="s4"><span class="badge">4</span><span>Another error (a row deleted in between: <span class="err">404</span>, DB: <span class="err">500</span>), otherwise <code>200</code> with <code>{created, updated, deleted}</code></span></li>
   </ol>
@@ -792,12 +875,13 @@ func badChanges(c *echo.Context, errs []changeError) error {
     <tr><td><code>now</code></td><td>One time for every new row without <code>occurred_at</code></td></tr>
     <tr><td><code>ch</code></td><td>The checked changes for the service, only the items that passed</td></tr>
     <tr><td><code>errs / bad</code></td><td>The bad items so far, and a helper that adds one</td></tr>
+    <tr><td><code>source</code></td><td>A create's source; empty becomes <code>model.SourceManual</code></td></tr>
     <tr><td><code>seen</code></td><td>Ids already in update or delete, so an id can appear once</td></tr>
   </table></div>
-  <div class="note">The route has its own 512 KB body limit (<code>router.go</code>), like the batch route.</div>
+  <div class="note">The route has its own 2 MB body limit (<code>router.go</code>), like the batch route.</div>
 
   <h2 id="errorMessage"><code>errorMessage(err error) string</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>The text an error is sent with: the <code>Message</code> of an <code>echo.HTTPError</code>, otherwise <code>err.Error()</code>. <code>CreateBatch</code> uses it with <code>transactionErr</code>, so the text in <code>errors[]</code> matches what the single endpoint answers.</p>
+  <p>The text an error is sent with: the <code>Message</code> of an <code>echo.HTTPError</code>, otherwise <code>err.Error()</code>. <code>CreateBatch</code> and <code>ApplyChanges</code> use it with <code>transactionErr</code>, so the text in <code>errors[]</code> matches what the single endpoint answers.</p>
   <pre><code class="go"><span class="c">// errorMessage is the text an error is sent with: the message of an echo.HTTPError,</span>
 <span class="c">// otherwise the error itself.</span>
 func errorMessage(err error) string {
@@ -855,17 +939,21 @@ func errorMessage(err error) string {
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>Attach the routes (<code>router/router.go</code>)</h3>
-  <pre><code class="go">	notebooks.DELETE("/:id", nb.Delete)
-	notebooks.POST("/:id/transactions", tx.Create)
-	<span class="c">// up to 100 items, each up to ~3.5 KB of JSON, so 512 KB. It runs after the group's</span>
-	<span class="c">// JWT, so only a logged-in user can send a body this big.</span></code></pre>
-  <pre><code class="go">
-	transactions := e.Group("/transactions", requireAuth)
+  <pre><code class="go">	notebooks.POST("/:id/transactions", tx.Create)
+	<span class="c">// up to 500 items, each up to ~3.5 KB of JSON, so 2 MB (under Vercel's 4.5 MB). It runs</span>
+	<span class="c">// after the group's JWT, so only a logged-in user can send a body this big.</span>
+	notebooks.POST("/:id/transactions/batch", tx.CreateBatch, middleware.BodyLimit(batchBodyLimit))</code></pre>
+  <pre><code class="go">	transactions := e.Group("/transactions", requireAuth)
 	transactions.GET("", tx.List) <span class="c">// ?notebook_id=&amp;type=&amp;category_id=&amp;from=&amp;to=&amp;limit=&amp;cursor= (ids repeatable)</span>
-	<span class="c">// creates + updates + deletes in one DB transaction, up to 100 items: same limit as batch</span>
+	<span class="c">// creates + updates + deletes in one DB transaction, up to 500 items: same limit as batch</span>
 	transactions.POST("/changes", tx.ApplyChanges, middleware.BodyLimit(batchBodyLimit))
-	transactions.GET("/summary", tx.Summary) <span class="c">// same filters as above, without limit and cursor</span>
-	transactions.GET("/export", tx.Export)   <span class="c">// same filters as summary, plus format=csv|xlsx</span></code></pre>
+	transactions.GET("/summary", tx.Summary)               <span class="c">// same filters as above, without limit and cursor</span>
+	transactions.GET("/summary/categories", tx.ByCategory) <span class="c">// same filters as summary</span>
+	transactions.GET("/summary/periods", tx.ByPeriod)      <span class="c">// same filters as summary, plus unit=day|month</span>
+	transactions.GET("/export", tx.Export)                 <span class="c">// same filters as summary, plus format=csv|xlsx</span>
+	transactions.GET("/:id", tx.Get)
+	transactions.PUT("/:id", tx.Update)
+	transactions.DELETE("/:id", tx.Delete)</code></pre>
   <h3>Call from a client: two notebooks, January expenses, then the next page</h3>
 <pre><code>curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00&amp;limit=20" \
   -H "Authorization: Bearer $TOKEN"
@@ -879,6 +967,18 @@ curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&
 <pre><code>curl "localhost:1323/transactions/summary?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&lt;travel-id&gt;&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \
   -H "Authorization: Bearer $TOKEN"
 # → {"income": 4500000, "expense": 2873400, "balance": 1626600, "count": 96}</code></pre>
+  <h3>January expenses per category and per day (same filters)</h3>
+<pre><code>curl "localhost:1323/transactions/summary/categories?type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \
+  -H "Authorization: Bearer $TOKEN"
+# → [{"category_id": "...", "name": "Food", "color": "orange", "type": "expense", "amount": 845000, "count": 61}, ...,
+#    {"category_id": null, "name": null, "color": null, "type": "expense", "amount": 30000, "count": 2}]
+
+curl "localhost:1323/transactions/summary/periods?unit=day&amp;type=expense&amp;from=2026-01-01T00:00:00%2B07:00&amp;to=2026-02-01T00:00:00%2B07:00" \
+  -H "Authorization: Bearer $TOKEN"
+# → [{"period": "2026-01-02", "income": 0, "expense": 23500, "count": 3}, {"period": "2026-01-05", ...}, ...]
+
+curl "localhost:1323/transactions/summary/periods" -H "Authorization: Bearer $TOKEN"
+# → 400 {"message": "unit must be day or month"}</code></pre>
   <h3>Add several at once (batch)</h3>
 <pre><code>curl -X POST localhost:1323/notebooks/&lt;notebook-id&gt;/transactions/batch -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"items": [{"type": "expense", "topic": "Lunch", "amount": 8500}, {"type": "expense", "topic": " ", "amount": 0}]}'
@@ -888,10 +988,11 @@ curl "localhost:1323/transactions?notebook_id=&lt;daily-id&gt;&amp;notebook_id=&
 
   <h3>Save a create, an edit and a delete together (<code>POST /transactions/changes</code>)</h3>
 <pre><code>curl -X POST localhost:1323/transactions/changes -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"create": [{"notebook_id": "&lt;notebook-id&gt;", "type": "expense", "topic": "Lunch", "amount": 8500}],
+  -d '{"create": [{"notebook_id": "&lt;notebook-id&gt;", "type": "expense", "topic": "Lunch", "amount": 8500},
+                  {"notebook_id": "&lt;notebook-id&gt;", "source": "import", "type": "expense", "topic": "Coffee", "amount": 6500, "occurred_at": "2026-12-01T08:15:00+07:00"}],
        "update": [{"id": "&lt;transaction-id&gt;", "type": "expense", "topic": "Bus", "amount": 2000}],
        "delete": ["&lt;other-transaction-id&gt;"]}'
-# → 200 {"created": [{...Lunch...}], "updated": [{...Bus...}], "deleted": ["&lt;other-transaction-id&gt;"]}
+# → 200 {"created": [{...Lunch, "source": "manual"...}, {...Coffee, "source": "import"...}], "updated": [{...Bus...}], "deleted": ["&lt;other-transaction-id&gt;"]}
 # one bad item → 400 {"message": "some changes are invalid", "errors": [{"op": "...", "index": 0, "message": "..."}]}, nothing saved</code></pre>
 </main>
 <script>
