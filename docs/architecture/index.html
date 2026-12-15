@@ -72,16 +72,16 @@
 </head>
 <body>
 <main>
-  <h1>WheresMyMoney: Backend Architecture</h1>
-  <p class="sub">ภาพรวมสถาปัตยกรรม (Architecture Overview) · อัปเดต 2026-10-23 · <a href="index.en.html">English</a></p>
-  <p>WheresMyMoney เป็นแอปบันทึกรายรับรายจ่าย ผู้ใช้ 1 คนมีสมุด (notebook) ได้หลายเล่ม แต่ละเล่มเก็บรายการ (transaction) และติด category ได้ ตอนนี้มีแค่ backend: Go API (Echo v5 + pgx v5 + JWT) กับ PostgreSQL 17 ที่รันใน Docker ยังไม่ได้เริ่ม frontend</p>
+  <h1>WheresMyMoney: Architecture</h1>
+  <p class="sub">ภาพรวมสถาปัตยกรรม (Architecture Overview) · อัปเดต 2026-12-15 · <a href="index.en.html">English</a></p>
+  <p>WheresMyMoney เป็นแอปบันทึกรายรับรายจ่าย ผู้ใช้ 1 คนมีสมุด (notebook) ได้หลายเล่ม แต่ละเล่มเก็บรายการ (transaction) และติด category ได้ ระบบมี 3 ส่วน: <b>Frontend</b> เป็น SPA (Vite + React + TypeScript), <b>API</b> เป็น Go (Echo v5 + pgx v5 + JWT) และ <b>PostgreSQL 17</b> · ตอน dev รันในเครื่องหรือใน Docker ส่วน production อยู่ที่ <a href="https://wheresmymoney-three.vercel.app">wheresmymoney-three.vercel.app</a> (Vercel + AWS Lambda + Neon)</p>
 
   <div class="note">
     <strong>อ่านหน้านี้ยังไง: C4 model</strong>
     <p>หน้านี้เล่าตาม <b>C4 model</b> คือซูมจากภาพใหญ่ไปภาพเล็ก เหมือนซูม Google Maps จากประเทศลงไปถึงบ้าน อ่านแค่ระดับ 1–2 ก็เห็นภาพรวมแล้ว ส่วนคนที่จะแก้โค้ดค่อยลงไประดับ 3–4</p>
     <div class="levels">
       <div><b>1. Context</b><span>ใครใช้ระบบ และระบบคุยกับอะไรข้างนอก</span></div>
-      <div><b>2. Container</b><span>ข้างในมีโปรแกรมอะไรรันแยกกันบ้าง (API, DB…)</span></div>
+      <div><b>2. Container</b><span>ข้างในมีโปรแกรมอะไรรันแยกกันบ้าง (Frontend, API, DB…)</span></div>
       <div><b>3. Component</b><span>ข้างใน API แบ่งเป็นส่วนไหนบ้าง</span></div>
       <div><b>4. Code</b><span>ทีละฟังก์ชัน ดูที่ <a href="../backend/middleware/auth.html">docs/backend/</a></span></div>
     </div>
@@ -92,8 +92,9 @@
   <nav class="toc" id="top">
     <strong>สารบัญ</strong>
     <ol>
-      <li><a href="#context">Level 1: Context</a> <span class="desc">ระบบกับคนที่ใช้</span></li>
-      <li><a href="#containers">Level 2: Containers</a> <span class="desc">API, Database, เครื่องมือ dev</span></li>
+      <li><a href="#context">Level 1: Context</a> <span class="desc">ระบบ, คนที่ใช้ และ Google / Gemini</span></li>
+      <li><a href="#containers">Level 2: Containers</a> <span class="desc">Frontend, API, Database, เครื่องมือ dev</span></li>
+      <li><a href="#production">Production</a> <span class="desc">Vercel, AWS Lambda, Neon และการ deploy</span></li>
       <li><a href="#components">Level 3: Components</a> <span class="desc">handler → service → repository</span></li>
       <li><a href="#request-flow">ตัวอย่าง request หนึ่งตัว</a> <span class="desc">สร้าง transaction ตั้งแต่ต้นจนจบ</span></li>
       <li><a href="#data-model">Data model</a> <span class="desc">ตาราง, index, constraint</span></li>
@@ -106,140 +107,198 @@
 
   <!-- ===== Level 1 ===== -->
   <h2 id="context">1. Context <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>ซูมไกลสุด: มีผู้ใช้ประเภทเดียว คือคนที่จดรายรับรายจ่ายของตัวเอง ตอนนี้ระบบยังไม่ได้เรียกใช้บริการภายนอกเลย Google OAuth กับ LLM (ช่วยอ่านไฟล์) อยู่ใน <code>_script/idea.txt</code> และวาดเป็นเส้นประไว้</p>
+  <p>ซูมไกลสุด: มีผู้ใช้ประเภทเดียว คือคนที่จดรายรับรายจ่ายของตัวเอง ระบบคุยกับบริการภายนอก 2 ตัว คือ <b>Google</b> (Sign in with Google ผ่าน OpenID Connect) และ <b>Google Gemini API</b> (Read with AI: อ่านรายการจากข้อความ รูป หรือ PDF) ทั้งสองตัวเปิดใช้เมื่อตั้ง key ไว้เท่านั้น ถ้าไม่ตั้ง (เช่นใน CI) ระบบยังทำงานได้ครบ แค่ไม่มีสองฟีเจอร์นี้</p>
   <figure class="diagram">
-    <a href="diagrams/c4-context.svg"><img src="diagrams/c4-context.svg" alt="C4 Context: User ใช้ WheresMyMoney ส่วน Google OAuth และ LLM API ยังเป็นแผน"></a>
+    <a href="diagrams/c4-context.svg"><img src="diagrams/c4-context.svg" alt="C4 Context: User ใช้ WheresMyMoney ซึ่งคุยกับ Google (sign-in) และ Google Gemini API (Read with AI)"></a>
     <figcaption>diagrams/c4-context.drawio · กดที่รูปเพื่อดูขนาดเต็ม</figcaption>
   </figure>
 
   <!-- ===== Level 2 ===== -->
   <h2 id="containers">2. Containers <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>ซูมเข้ามาในระบบ: ตอนนี้มี 2 ตัวที่รันจริง คือ <b>API</b> กับ <b>Database</b> ส่วน Frontend ยังเป็นแผน ระหว่างนี้ใช้ Bruno ยิง request แทน</p>
+  <p>ซูมเข้ามาในระบบ: มี 3 ตัวที่รันจริง คือ <b>Frontend</b>, <b>API</b> และ <b>Database</b> · browser โหลด SPA แล้วเรียก <code>/api/*</code> บน origin เดียวกันเสมอ (ตอน dev Vite proxy ให้, ใน Docker nginx proxy ให้, บน production Vercel rewrite ให้) cookie ของ token จึงใช้ <code>SameSite=Strict</code> ได้ · Bruno, seed, golang-migrate และ Playwright เป็นเครื่องมือ dev / CI</p>
   <figure class="diagram">
-    <a href="diagrams/c4-container.svg"><img src="diagrams/c4-container.svg" alt="C4 Container: Frontend (แผน) เรียก API ซึ่งต่อ PostgreSQL ส่วน Bruno, seed และ golang-migrate เป็นเครื่องมือ dev"></a>
+    <a href="diagrams/c4-container.svg"><img src="diagrams/c4-container.svg" alt="C4 Container: Frontend (React SPA) เรียก API ซึ่งต่อ PostgreSQL, Google และ Gemini ส่วน Playwright, Bruno, seed และ golang-migrate เป็นเครื่องมือ dev / CI"></a>
     <figcaption>diagrams/c4-container.drawio</figcaption>
   </figure>
   <div class="table-wrap"><table>
     <tr><th>Container</th><th>Tech</th><th>อยู่ที่ / รันยังไง</th></tr>
-    <tr><td>API</td><td>Go, Echo v5, pgx v5 (pool), golang-jwt v5, bcrypt, excelize (XLSX)</td><td><code>backend/cmd/api</code> · <code>cd backend &amp;&amp; go run ./cmd/api</code> · port 1323</td></tr>
-    <tr><td>Database</td><td>PostgreSQL 17 (Docker image <code>postgres:17</code>)</td><td><code>docker-compose.yml</code> · <code>docker compose up -d</code> · port 5432, volume <code>pgdata</code></td></tr>
-    <tr><td>golang-migrate</td><td>CLI</td><td><code>backend/migrations/NNNNNN_name.{up,down}.sql</code></td></tr>
+    <tr><td>Frontend</td><td>Vite + React 19 + TypeScript, React Router, TanStack Query, Tailwind v4 + shadcn/ui, Recharts</td><td><code>frontend/</code> · <code>cd frontend &amp;&amp; npm run dev</code> · port 5173 (proxy <code>/api</code> ไป 1323) · Docker: nginx port 8080 · production: Vercel</td></tr>
+    <tr><td>API</td><td>Go, Echo v5, pgx v5 (pool), golang-jwt v5, bcrypt, excelize (XLSX), go-oidc + oauth2 (Google), Gemini REST API</td><td><code>backend/cmd/api</code> · <code>cd backend &amp;&amp; go run ./cmd/api</code> · port 1323 · production: AWS Lambda</td></tr>
+    <tr><td>Database</td><td>PostgreSQL 17</td><td>dev: Docker image <code>postgres:17</code> (<code>docker compose up -d</code>, port 5432, volume <code>pgdata</code>) · production: Neon</td></tr>
+    <tr><td>golang-migrate</td><td>CLI</td><td><code>backend/migrations/NNNNNN_name.{up,down}.sql</code> · ใน Docker เป็น service <code>migrate</code> · production: deploy job รันให้</td></tr>
     <tr><td>seed</td><td>Go CLI</td><td><code>backend/cmd/seed [-reset]</code> สร้าง <code>alice@seed.local</code> / <code>bob@seed.local</code></td></tr>
-    <tr><td>Bruno</td><td>API test collection (YAML)</td><td><code>bruno/</code> env เก็บแค่ <code>URL</code> ส่วน token เก็บเป็น runtime var</td></tr>
+    <tr><td>Bruno</td><td>API test collection (YAML)</td><td><code>bruno/</code> env เก็บแค่ <code>URL</code> ส่วน token เก็บเป็น runtime var · รันใน CI ด้วย</td></tr>
+    <tr><td>Playwright</td><td>E2E test</td><td><code>frontend/e2e/</code> · กดผ่าน browser จริงกับ stack ใน Docker (port 8080) · รันใน CI</td></tr>
   </table></div>
+  <p>ทั้ง stack รันใน container ได้ด้วย <code>docker compose --profile app up -d --build</code> (db, migrate, api, web) · Frontend มีตัวแปรตอน build ตัวเดียวคือ <code>VITE_GOOGLE_LOGIN=true</code> ไว้โชว์ปุ่ม Google</p>
   <h3>Config ของ API</h3>
-  <p><code>backend/config/config.go</code> อ่านจาก <code>.env</code> ก่อน (ถ้ามี) แต่ถ้ามี environment variable ตั้งไว้แล้ว ตัวนั้นจะชนะ</p>
+  <p><code>backend/config/config.go</code> อ่านจาก <code>.env</code> ก่อน (ถ้ามี) แต่ถ้ามี environment variable ตั้งไว้แล้ว ตัวนั้นจะชนะ · ตัวอย่างอยู่ที่ <code>backend/.env.example</code> · ค่าผิดรูปแบบทำให้ server ไม่ start (ไม่เดาค่า default ให้)</p>
   <div class="table-wrap"><table>
     <tr><th>ตัวแปร</th><th>ค่า default</th><th>หมายเหตุ</th></tr>
-    <tr><td><code>DATABASE_URL</code></td><td><code>postgres://postgres:postgres@localhost:5432/wheresmymoney</code></td><td></td></tr>
-    <tr><td><code>PORT</code></td><td><code>1323</code></td><td></td></tr>
-    <tr><td><code>CORS_ORIGINS</code></td><td><code>http://localhost:5173</code></td><td>origin ที่ browser เรียก API ได้ คั่นด้วย comma · ต้องเป็น <code>scheme://host[:port]</code> เป๊ะๆ ห้าม <code>*</code> ห้ามมี <code>/</code> ท้าย ถ้าผิด server จะไม่ start</td></tr>
-    <tr><td><code>COOKIE_SECURE</code></td><td><code>true</code></td><td>ใส่ <code>Secure</code> ให้ cookie token · Chrome / Firefox ยอมรับ Secure cookie บน <code>http://localhost</code> อยู่แล้ว ตั้งเป็น <code>false</code> เฉพาะตอนเทสกับ Safari</td></tr>
-    <tr><td><code>JWT_SECRET</code></td><td>ไม่มี</td><td><b>บังคับต้องมี</b> ถ้าไม่มี server จะไม่ start · สร้างด้วย <code>openssl rand -base64 32</code></td></tr>
+    <tr><td class="nw"><code>DATABASE_URL</code></td><td>Postgres ใน Docker ที่ <code>localhost:5432/wheresmymoney</code></td><td>production ใช้ URL แบบ pooler ของ Neon</td></tr>
+    <tr><td class="nw"><code>PORT</code></td><td><code>1323</code></td><td></td></tr>
+    <tr><td class="nw"><code>JWT_SECRET</code></td><td>ไม่มี</td><td><b>บังคับต้องมี</b> ถ้าไม่มี server จะไม่ start · สร้างด้วย <code>openssl rand -base64 32</code> · ใช้เซ็น token, state cookie ของ Google และ device cookie ด้วย</td></tr>
+    <tr><td class="nw"><code>CORS_ORIGINS</code></td><td><code>http://localhost:5173</code></td><td>origin ที่ browser เรียก API ได้ คั่นด้วย comma · ต้องเป็น <code>scheme://host[:port]</code> เป๊ะๆ ห้าม <code>*</code> ห้ามมี <code>/</code> ท้าย · <code>SameOriginWrites</code> ใช้รายการเดียวกันนี้</td></tr>
+    <tr><td class="nw"><code>COOKIE_SECURE</code></td><td><code>true</code></td><td>ใส่ <code>Secure</code> ให้ cookie · Chrome / Firefox ยอมรับ Secure cookie บน <code>http://localhost</code> อยู่แล้ว ตั้งเป็น <code>false</code> เฉพาะตอนเทสกับ Safari</td></tr>
+    <tr><td class="nw"><code>ORIGIN_SECRET</code></td><td>ว่าง (ไม่ตรวจ)</td><td>ตั้งเฉพาะ production: ค่าที่ Vercel ส่งมาใน header <code>X-Origin-Secret</code> ถ้าไม่ตรงได้ <code>403</code> · ต้องยาวอย่างน้อย 32 ตัวอักษร</td></tr>
+    <tr><td class="nw"><code>GOOGLE_CLIENT_ID</code></td><td>ว่าง (ปิด)</td><td>OAuth client แบบ Web application · ว่าง = ไม่ลงทะเบียน route <code>/auth/google/*</code> เลย</td></tr>
+    <tr><td class="nw"><code>GOOGLE_CLIENT_SECRET</code></td><td>ว่าง</td><td>บังคับต้องมีเมื่อตั้ง <code>GOOGLE_CLIENT_ID</code></td></tr>
+    <tr><td class="nw"><code>GOOGLE_REDIRECT_URL</code></td><td><code>http://localhost:5173/api/auth/google/callback</code></td><td>callback ตามที่ browser เห็น (ผ่าน proxy <code>/api</code> ของ frontend) ต้องตรงกับ "Authorized redirect URIs" ของ client เป๊ะๆ · ใน Docker ใช้ <code>:8080</code></td></tr>
+    <tr><td class="nw"><code>GEMINI_API_KEY</code></td><td>ว่าง (ปิด)</td><td>key จาก Google AI Studio สำหรับ Read with AI · ว่าง = <code>/extract</code> ตอบ <code>503</code> · อยู่ฝั่ง server เท่านั้น</td></tr>
+    <tr><td class="nw"><code>GEMINI_MODEL</code></td><td><code>gemini-flash-lite-latest</code></td><td>alias ที่ตามรุ่น Flash-Lite ล่าสุด (อ่านรูปและ PDF ได้ โควตาฟรีเยอะสุด)</td></tr>
   </table></div>
+
+  <!-- ===== Production ===== -->
+  <h2 id="production">Production (deploy) <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>URL สาธารณะ: <a href="https://wheresmymoney-three.vercel.app">https://wheresmymoney-three.vercel.app</a> · ทุกอย่างอยู่ในแผนฟรีหรือเกือบฟรี และอยู่ที่ Singapore ใกล้ผู้ใช้</p>
+  <div class="table-wrap"><table>
+    <tr><th>ส่วน</th><th>อยู่ที่</th><th>รายละเอียด</th></tr>
+    <tr><td>Frontend</td><td>Vercel (Hobby)</td><td>build <code>frontend/</code> จาก GitHub · เสิร์ฟไฟล์ static (<code>/assets/*</code> cache 1 ปี) และส่งทุก path อื่นไป <code>index.html</code> · <code>frontend/vercel.json</code> rewrite <code>/api/*</code> ไปที่ Lambda Function URL พร้อมใส่ header <code>X-Origin-Secret</code></td></tr>
+    <tr><td>Vercel Firewall</td><td>Vercel</td><td>rule <code>auth-rate-limit</code>: POST <code>/api/auth/login</code> และ <code>/api/auth/register</code> ได้ 10 ครั้ง/นาทีต่อ IP เกินได้ <code>429</code> (นับตรงที่รู้ IP จริงของผู้ใช้)</td></tr>
+    <tr><td>API</td><td>AWS Lambda, ap-southeast-1 (Singapore)</td><td>Docker image ตัวเดียวกับที่ใช้ใน compose (distroless) + <b>Lambda Web Adapter</b> ที่แปลง event ของ Lambda เป็น HTTP request ปกติไปที่ port 1323 และรอ <code>GET /healthz</code> ก่อน · x86_64, memory 512 MB, timeout 30 s · Function URL เปิดสาธารณะ แต่ API ตอบ <code>403</code> ถ้าไม่มี <code>X-Origin-Secret</code> · secret และ key ทั้งหมดอยู่ใน environment variable ของ Lambda · log อยู่ใน CloudWatch Logs (เก็บ 14 วัน)</td></tr>
+    <tr><td>Database</td><td>Neon (free plan, AWS Singapore)</td><td>PostgreSQL 17 แบบ serverless ที่หลับเองตอนไม่มีคนใช้ · Lambda ต่อผ่าน URL แบบ pooler · migration ใช้ URL แบบ direct ซึ่งเก็บเป็น SecureString ใน SSM Parameter Store</td></tr>
+    <tr><td>Image</td><td>GHCR → ECR</td><td>CI build แล้ว push ไป GHCR · deploy job copy เฉพาะ image linux/amd64 ไป ECR (Lambda ดึงจาก GHCR ไม่ได้)</td></tr>
+  </table></div>
+  <h3>CI / CD (GitHub Actions)</h3>
+  <ol>
+    <li><code>.github/workflows/ci.yml</code> รันทุก PR และทุก push: Go build + test, frontend build + lint, Bruno ยิงใส่ stack ใน Docker, Playwright E2E</li>
+    <li>push เข้า <code>main</code>: publish image ไป GHCR (tag <code>sha-xxxxxxx</code>) แล้วเรียก <code>deploy.yml</code></li>
+    <li><code>deploy.yml</code> (environment <code>production</code>, ทีละรอบ): ขอ credential ของ AWS ผ่าน <b>OIDC</b> (ไม่มี AWS key เก็บไว้ที่ไหน) → copy image ไป ECR → รัน migration (ก่อนสลับโค้ด จึงต้อง compatible กับโค้ดเก่า) → ชี้ Lambda ไปที่ image ใหม่ → smoke test ผ่าน Vercel: <code>/api/healthz</code> ต้องได้ <code>ok</code> และ login ด้วย user ที่ไม่มีอยู่ต้องได้ <code>401</code> (พิสูจน์ว่า CORS_ORIGINS และ DB ใช้ได้)</li>
+    <li>rollback: กด "Run workflow" ของ <code>deploy.yml</code> แล้วใส่ tag เก่า · ข้าม migration (ไม่รัน down migration บน production)</li>
+  </ol>
+  <div class="note"><code>/healthz</code> ไม่แตะ DB และไม่ต้องมี origin secret เพราะ Lambda Web Adapter เรียกจากข้างใน sandbox · Neon ที่หลับอยู่เลยไม่ทำให้ cold start ช้าหรือล้ม</div>
 
   <!-- ===== Level 3 ===== -->
   <h2 id="components">3. Components (ข้างใน API) <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>ทุก request ไหลไปทางเดียวกันหมด: <b>router → middleware → handler → service → repository → DB</b> แต่ละ resource มีไฟล์ของตัวเองในทุกชั้น (<code>backend/internal/&lt;layer&gt;/&lt;resource&gt;.go</code>) โดยมี notebook เป็นแบบอย่างให้ resource ใหม่ทำตาม</p>
+  <p>ทุก request ไหลไปทางเดียวกันหมด: <b>router → middleware → handler → service → repository → DB</b> แต่ละ resource มีไฟล์ของตัวเองในทุกชั้น (<code>backend/internal/&lt;layer&gt;/&lt;resource&gt;.go</code>) โดยมี notebook เป็นแบบอย่างให้ resource ใหม่ทำตาม · Google sign-in และ Read with AI เป็นส่วนเดียวที่ API ออกไปเรียกระบบข้างนอก</p>
   <figure class="diagram">
-    <a href="diagrams/c4-component.svg"><img src="diagrams/c4-component.svg" alt="C4 Component: router, middleware, ชั้น handler, service, repository และ model"></a>
+    <a href="diagrams/c4-component.svg"><img src="diagrams/c4-component.svg" alt="C4 Component: router, middleware, ชั้น handler, service, repository, model และการเรียก Google กับ Gemini"></a>
     <figcaption>diagrams/c4-component.drawio</figcaption>
   </figure>
   <div class="table-wrap"><table>
     <tr><th>ชั้น</th><th>หน้าที่</th><th>ไม่ทำอะไร</th></tr>
-    <tr><td class="nw"><code>router</code></td><td>ผูก path เข้ากับ handler, จัดกลุ่ม route แล้วใส่ JWT middleware ให้ทั้งกลุ่ม</td><td>ไม่มี logic</td></tr>
-    <tr><td class="nw"><code>middleware</code></td><td><code>RequestLogger</code>, <code>Recover</code>, <code>BodyLimit</code> (64 KB, batch 512 KB), <code>CORS</code>, <code>SameOriginWrites</code> (ทุก route อยู่ก่อน JWT preflight เลยไม่โดน 401 ส่วน POST/PUT/DELETE จาก origin อื่นได้ 403) · <code>JWT</code> ตรวจ token จาก header <code>Authorization: Bearer</code> ก่อน ถ้าไม่มี header ค่อยอ่านจาก cookie <code>token</code> แล้วถาม DB ว่า user ยังไม่ถูกลบ (<code>UserService.IsActive</code>) แล้วเก็บ user id ไว้ใน context ให้ handler ดึงด้วย <code>middleware.UserID(c)</code> · <code>RateLimiter</code> เฉพาะ <code>/auth/register</code> กับ <code>/auth/login</code></td><td></td></tr>
-    <tr><td class="nw"><code>handler</code></td><td>bind JSON / query, validate (ความยาว, type, amount &gt; 0, RFC 3339…), แปลง error เป็น HTTP code (เช่น <code>transactionErr</code>)</td><td>ไม่เขียน SQL</td></tr>
-    <tr><td class="nw"><code>service</code></td><td>กฎทางธุรกิจ: hash / ตรวจรหัสผ่าน, ออก JWT, เช็กว่า notebook และ category เป็นของ user, type ของ category ต้องตรงกับ transaction, ดึงเกินมา 1 แถวเพื่อรู้ว่ามีหน้าถัดไปไหม</td><td>ไม่รู้จัก HTTP</td></tr>
-    <tr><td class="nw"><code>repository</code></td><td>SQL ผ่าน pgx ทุก query กรองด้วย user และ <code>is_delete = FALSE</code> ส่วน transaction ผูกกับ user ผ่าน <code>JOIN notebooks</code> · แปลง <code>pgx.ErrNoRows</code> เป็น <code>ErrXxxNotFound</code></td><td>ไม่มีกฎธุรกิจ</td></tr>
+    <tr><td class="nw"><code>router</code></td><td>ผูก path เข้ากับ handler, จัดกลุ่ม route แล้วใส่ JWT middleware ให้ทั้งกลุ่ม, กำหนด body limit และ rate limit ของแต่ละ route · ลงทะเบียน route ของ Google เฉพาะเมื่อตั้ง <code>GOOGLE_CLIENT_ID</code></td><td>ไม่มี logic</td></tr>
+    <tr><td class="nw"><code>middleware</code></td><td>ทุก route ตามลำดับ: <code>RequestLogger</code>, <code>Recover</code>, <code>RequireOriginSecret</code> (production: ไม่มี header ที่ถูกต้อง → <code>403</code>), <code>BodyLimit</code> (64 KB ยกเว้น batch / changes 2 MB, import ~1 MB, extract ~4 MB ซึ่งอยู่หลัง JWT), <code>CORS</code>, <code>SameOriginWrites</code> (อยู่ก่อน JWT preflight เลยไม่โดน 401 ส่วน POST/PUT/DELETE จาก origin อื่นได้ 403) · <code>JWT</code> อ่าน token จาก header <code>Authorization: Bearer</code> ก่อน ถ้าไม่มีค่อยอ่านจาก cookie <code>token</code> แล้วถาม DB ว่า user ยังไม่ถูกลบและ <code>token_version</code> ยังตรง (<code>UserService.TokenVersion</code>) แล้วเก็บ user id ไว้ใน context ให้ handler ดึงด้วย <code>middleware.UserID(c)</code> · <code>RateLimiter</code> ที่ register / login / Google login (ต่อ IP) และที่ extract (ต่อ user)</td><td></td></tr>
+    <tr><td class="nw"><code>handler</code></td><td>bind JSON / query / multipart, validate (ความยาว, type, amount &gt; 0, RFC 3339…), แปลง error เป็น HTTP code (เช่น <code>transactionErr</code>) · อ่านไฟล์ CSV / XLSX (<code>transaction_import.go</code>) และตรวจแถวที่ AI อ่านมาด้วยกฎเดียวกับแถวจากไฟล์ (<code>transaction_extract.go</code>) · ทำ flow redirect ของ Google (<code>auth_google.go</code>) · สร้างไฟล์ export</td><td>ไม่เขียน SQL</td></tr>
+    <tr><td class="nw"><code>service</code></td><td>กฎทางธุรกิจ: hash / ตรวจรหัสผ่าน, จำกัด login ผิดต่ออีเมล, ออก JWT, กฎของ Google (sign up / link / เอาบัญชีคืน), เช็กว่า notebook และ category เป็นของ user, type ของ category ต้องตรงกับ transaction, ดึงเกินมา 1 แถวเพื่อรู้ว่ามีหน้าถัดไปไหม · <code>GoogleOIDC</code> คุยกับ Google · <code>Gemini</code> (interface <code>Extractor</code> ใน <code>extract.go</code>) คุยกับ Gemini</td><td>ไม่รู้จัก HTTP ของ client</td></tr>
+    <tr><td class="nw"><code>repository</code></td><td>SQL ผ่าน pgx ทุก query กรองด้วย user และ <code>is_delete = FALSE</code> ส่วน transaction ผูกกับ user ผ่าน <code>JOIN notebooks</code> · แปลง <code>pgx.ErrNoRows</code> เป็น <code>ErrXxxNotFound</code> และ unique violation เป็น <code>ErrEmailTaken</code> ฯลฯ · งานหลายแถวใช้ <code>pgx.BeginFunc</code> + <code>pgx.Batch</code> ให้ได้ทั้งหมดหรือไม่ได้เลย</td><td>ไม่มีกฎธุรกิจ</td></tr>
     <tr><td class="nw"><code>model</code></td><td>struct ธรรมดาที่ทุกชั้นใช้ร่วมกัน (รวมถึง JSON tag)</td><td></td></tr>
   </table></div>
-  <p><b>การต่อสายทั้งหมด</b> อยู่ใน <code>backend/cmd/api/main.go</code>: โหลด config → เปิด <code>pgxpool</code> แล้ว ping → สร้าง repository → service → handler → <code>router.NewServer(...)</code> → start ไม่ได้ใช้ DI framework</p>
+  <p><b>การต่อสายทั้งหมด</b> อยู่ใน <code>backend/cmd/api/main.go</code>: โหลด config → เปิด <code>pgxpool</code> แล้ว ping → สร้าง repository → service → handler → เปิด Read with AI ถ้ามี <code>GEMINI_API_KEY</code> และ Google sign-in ถ้ามี <code>GOOGLE_CLIENT_ID</code> → <code>router.NewServer(...)</code> → start (timeout ReadHeader 5s, Read 10s, Write 30s, Idle 60s, graceful shutdown 30s) ไม่ได้ใช้ DI framework</p>
 
   <h3>Level 4: Code (docs รายไฟล์)</h3>
   <div class="table-wrap"><table>
     <tr><th>Resource</th><th>model</th><th>repository</th><th>service</th><th>handler</th></tr>
     <tr><td>auth (JWT)</td><td colspan="4"><a href="../backend/middleware/auth.html">middleware/auth.go</a></td></tr>
+    <tr><td>Google sign-in</td><td></td><td></td><td></td><td><a href="../backend/handler/auth_google.html">handler</a></td></tr>
     <tr><td>category</td><td><a href="../backend/model/category.html">model</a></td><td><a href="../backend/repository/category.html">repository</a></td><td><a href="../backend/service/category.html">service</a></td><td><a href="../backend/handler/category.html">handler</a></td></tr>
-    <tr><td>transaction</td><td><a href="../backend/model/transaction.html">model</a></td><td><a href="../backend/repository/transaction.html">repository</a></td><td><a href="../backend/service/transaction.html">service</a></td><td><a href="../backend/handler/transaction.html">handler</a> · <a href="../backend/handler/transaction_export.html">export</a></td></tr>
+    <tr><td>transaction</td><td><a href="../backend/model/transaction.html">model</a></td><td><a href="../backend/repository/transaction.html">repository</a></td><td><a href="../backend/service/transaction.html">service</a></td><td><a href="../backend/handler/transaction.html">handler</a> · <a href="../backend/handler/transaction_export.html">export</a> · <a href="../backend/handler/transaction_import.html">import</a></td></tr>
   </table></div>
-  <p class="sub">user, notebook, router, config ยังไม่มี docs รายไฟล์ (สร้างได้ด้วย skill <code>html-docs</code>)</p>
+  <p class="sub">user, notebook, router, config, Google service และ extract ยังไม่มี docs รายไฟล์ (สร้างได้ด้วย skill <code>html-docs</code>)</p>
 
   <!-- ===== Request flow ===== -->
   <h2 id="request-flow">ตัวอย่าง request หนึ่งตัว: สร้าง transaction <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p><code>POST /notebooks/:id/transactions</code> เป็นตัวอย่างที่ดี เพราะผ่านครบทุกชั้นและมีการเช็กสิทธิ์ 2 จุด ถ้าเช็กไม่ผ่านจะได้เส้นแดงกลับไปหา client ตรงจุดนั้นเลย</p>
+  <p><code>POST /notebooks/:id/transactions</code> เป็นตัวอย่างที่ดี เพราะผ่านครบทุกชั้นและมีการเช็กสิทธิ์ 2 จุด ถ้าเช็กไม่ผ่านจะได้เส้นแดงกลับไปหา client ตรงจุดนั้นเลย · route ที่บันทึกหลายแถว (batch, changes) เดินทางเดียวกัน แค่เช็กทุกแถวก่อนแล้วค่อยเขียนทีเดียวใน DB transaction</p>
   <figure class="diagram">
-    <a href="diagrams/request-flow.svg"><img src="diagrams/request-flow.svg" alt="Sequence diagram ของการสร้าง transaction ตั้งแต่ JWT, handler, service, repository จนถึง PostgreSQL"></a>
+    <a href="diagrams/request-flow.svg"><img src="diagrams/request-flow.svg" alt="Sequence diagram ของการสร้าง transaction ตั้งแต่ middleware, handler, service, repository จนถึง PostgreSQL"></a>
     <figcaption>diagrams/request-flow.drawio</figcaption>
   </figure>
   <ol>
-    <li><b>Middleware</b>: body เกิน 64 KB (batch 512 KB) → <code>413</code> · ส่งมาจาก origin อื่น → <code>403</code> · ไม่มี token (ทั้ง cookie และ header), token ผิด / หมดอายุ หรือ user ถูกลบไปแล้ว → <code>401</code></li>
+    <li><b>Middleware</b>: (production) ไม่มี <code>X-Origin-Secret</code> ที่ถูกต้อง → <code>403</code> · body เกิน 64 KB → <code>413</code> · ส่งมาจาก origin อื่น → <code>403</code> · ไม่มี token (ทั้ง cookie และ header), token ผิด / หมดอายุ / ถูกยกเลิก (<code>token_version</code> ไม่ตรง) หรือ user ถูกลบไปแล้ว → <code>401</code></li>
     <li><b>Handler</b>: <code>:id</code> ไม่ใช่ UUID, body ไม่ใช่ JSON, <code>type</code> ไม่ใช่ income / expense, topic ว่างหรือยาวเกิน 100 ตัวอักษร, detail ยาวเกิน 1000, amount ≤ 0 → <code>400</code></li>
     <li><b>Service</b>: notebook ไม่มีอยู่, ถูกลบไปแล้ว หรือเป็นของคนอื่น → <code>404</code> (ทั้ง 3 กรณีตอบเหมือนกัน) · category ไม่ใช่ของเรา หรือ type ไม่ตรง → <code>400</code></li>
-    <li><b>Repository</b>: สร้าง UUID v7 ใน Go แล้ว <code>INSERT … RETURNING</code> → <code>201</code> พร้อม JSON ของ transaction</li>
+    <li><b>Repository</b>: สร้าง UUID v7 ใน Go แล้ว <code>INSERT … RETURNING</code> (<code>source = 'manual'</code>) → <code>201</code> พร้อม JSON ของ transaction</li>
   </ol>
 
   <!-- ===== Data model ===== -->
   <h2 id="data-model">Data model <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>มี 4 ตาราง: user มีหลาย notebook และหลาย category ส่วน notebook มีหลาย transaction โดย transaction จะติด category หรือไม่ติดก็ได้ ความเป็นเจ้าของของ transaction ดูผ่าน notebook (ตาราง transactions ไม่มี <code>user_id</code>)</p>
+  <p>มี 5 ตาราง: user มีหลาย notebook และหลาย category ส่วน notebook มีหลาย transaction โดย transaction จะติด category หรือไม่ติดก็ได้ ความเป็นเจ้าของของ transaction ดูผ่าน notebook (ตาราง transactions ไม่มี <code>user_id</code>) · <code>login_throttle</code> แยกออกมาต่างหาก: นับ login ผิดต่ออีเมล ไม่มี FK และลบจริง (ไม่ใช่ soft delete) เพราะเป็นตัวนับอายุสั้น และนับอีเมลที่ไม่มีบัญชีด้วย <code>429</code> จึงไม่บอกว่าอีเมลไหนสมัครไว้</p>
   <figure class="diagram">
-    <a href="diagrams/er-diagram.svg"><img src="diagrams/er-diagram.svg" alt="ER diagram: users, notebooks, transactions, categories"></a>
+    <a href="diagrams/er-diagram.svg"><img src="diagrams/er-diagram.svg" alt="ER diagram: users, notebooks, transactions, categories, login_throttle"></a>
     <figcaption>ต้นฉบับ: docs/er-diagram.drawio</figcaption>
   </figure>
-  <h3>Index (เป็น partial index ทุกตัว: <code>WHERE is_delete = FALSE</code>)</h3>
+  <h3>Column ที่ควรรู้ใน users</h3>
+  <ul>
+    <li><code>password_hash</code> เป็น NULL ได้: user ที่สมัครด้วย Google ไม่มีรหัสผ่าน (API ส่ง <code>has_password</code> ให้ frontend ซ่อนช่องรหัสผ่านเดิม)</li>
+    <li><code>google_sub</code>: id ถาวรของบัญชี Google (อีเมลบนบัญชี Google เปลี่ยนได้ แต่ sub ไม่เปลี่ยน) · NULL = ยังไม่ได้ผูก · API ส่งเป็น <code>google_linked</code></li>
+    <li><code>token_version</code>: ใส่ไว้ใน token ทุกตัว (claim <code>ver</code>) เพิ่มขึ้นเมื่อเปลี่ยนรหัสผ่าน หรือเมื่อเจ้าของอีเมลตัวจริงเอาบัญชีคืนด้วย Google · token ที่ออกก่อนหน้าจะใช้ไม่ได้ทันที · token เก่าที่ไม่มี <code>ver</code> อ่านเป็น 0 จึงยังใช้ได้</li>
+  </ul>
+  <h3>Index (เป็น partial index <code>WHERE is_delete = FALSE</code> ทุกตัว ยกเว้นของ login_throttle)</h3>
   <div class="table-wrap"><table>
     <tr><th>Index</th><th>Columns</th><th>ไว้ทำอะไร</th></tr>
     <tr><td><code>users_email_active_key</code></td><td>UNIQUE (email)</td><td>ห้ามอีเมลซ้ำเฉพาะบัญชีที่ยังใช้งานอยู่ ลบบัญชีแล้วสมัครใหม่ด้วยอีเมลเดิมได้</td></tr>
+    <tr><td><code>users_google_sub_active_key</code></td><td>UNIQUE (google_sub) <code>AND google_sub IS NOT NULL</code></td><td>บัญชี Google 1 บัญชีผูกกับ user ที่ใช้งานอยู่ได้แค่ 1 คน</td></tr>
     <tr><td><code>notebooks_user_id_active_idx</code></td><td>(user_id)</td><td>ใช้ list สมุดของ user</td></tr>
     <tr><td><code>categories_user_type_name_active_key</code></td><td>UNIQUE (user_id, type, name)</td><td>ห้ามชื่อ category ซ้ำใน type เดียวกัน ถ้าชนจะได้ <code>409</code></td></tr>
     <tr><td><code>transactions_notebook_occurred_id_active_idx</code></td><td>(notebook_id, occurred_at DESC, id DESC)</td><td>ใช้ list และแบ่งหน้าแบบ cursor เรียงจากใหม่ไปเก่า</td></tr>
+    <tr><td><code>login_throttle_window_start_idx</code></td><td>(window_start)</td><td>หาแถวที่หมดอายุแล้วเพื่อลบทิ้ง</td></tr>
   </table></div>
   <h3>Constraint</h3>
   <ul>
     <li><code>type IN ('income', 'expense')</code> ทั้งใน categories และ transactions</li>
-    <li><code>categories_color_check</code>: <code>color</code> ต้องเป็นหนึ่งใน 12 ชื่อสี (<code>red</code> … <code>stone</code>) ไม่เก็บ hex เพราะ frontend แปลงชื่อเป็นสีเอง</li>
+    <li><code>categories_color_check</code>: <code>color</code> ต้องเป็นหนึ่งใน 12 ชื่อสี (<code>red</code> … <code>stone</code>) ไม่เก็บ hex เพราะ frontend แปลงชื่อเป็นสีเอง (<code>frontend/src/lib/colors.ts</code>) · รายการต้องตรงกับ <code>model.CategoryColors</code></li>
     <li><code>amount BIGINT CHECK (amount &gt; 0)</code> หน่วยเป็นสตางค์ ส่วนรายจ่ายแยกด้วย <code>type</code> ไม่ได้ใช้เลขติดลบ</li>
-    <li><code>source IN ('manual', 'import')</code> ตอนนี้มีแค่ <code>manual</code> ส่วน <code>import</code> เผื่อไว้สำหรับนำเข้าไฟล์ในอนาคต</li>
+    <li><code>source IN ('manual', 'import')</code>: <code>import</code> คือแถวที่มาจากไฟล์ (Import) หรือจาก Read with AI แล้วผู้ใช้กด Save ผ่าน <code>POST /transactions/changes</code> · ช่องทางอื่นเป็น <code>manual</code></li>
+    <li><code>login_throttle.failed_count &gt; 0</code></li>
     <li>FK: <code>notebooks.user_id → users</code>, <code>categories.user_id → users</code>, <code>transactions.notebook_id → notebooks</code>, <code>transactions.category_id → categories</code> (nullable)</li>
   </ul>
-  <div class="note">FK เช็กแค่ว่า category <i>มีอยู่จริง</i> ไม่ได้เช็กว่า<i>เป็นของใคร</i> เพราะแบบนั้น <code>TransactionService.checkCategory</code> จึงต้องเช็กเจ้าของซ้ำอีกครั้งในโค้ด</div>
-  <p class="sub">Migration: <code>backend/migrations/000001</code>–<code>000008</code> · ทุก up มี down · migration ที่ apply ไปแล้วห้ามแก้ ให้เพิ่มไฟล์ใหม่แทน</p>
+  <div class="note">FK เช็กแค่ว่า category <i>มีอยู่จริง</i> ไม่ได้เช็กว่า<i>เป็นของใคร</i> เพราะแบบนั้น <code>TransactionService.checkCategory</code> จึงต้องเช็กเจ้าของซ้ำอีกครั้งในโค้ด · ลบ category แล้ว รายการที่ใช้อยู่จะถูกล้าง <code>category_id</code> เป็น NULL ใน DB transaction เดียวกัน</div>
+  <p class="sub">Migration: <code>backend/migrations/000001</code>–<code>000012</code> · ทุก up มี down · migration ที่ apply ไปแล้วห้ามแก้ ให้เพิ่มไฟล์ใหม่แทน</p>
 
   <!-- ===== API ===== -->
   <h2 id="api">API <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>JSON ทุกตัว ยกเว้น export · base URL ตอน dev: <code>http://localhost:1323</code> · 🔒 = ต้องมี token ที่ได้จาก login (อายุ 24 ชั่วโมง) · browser ส่งผ่าน cookie ให้เองอัตโนมัติ (frontend ต้อง <code>fetch(url, { credentials: "include" })</code>) · Bruno / curl ส่งเป็น <code>Authorization: Bearer &lt;token&gt;</code> ซึ่งถ้ามี header จะใช้ header ก่อน</p>
+  <p>JSON ทุกตัว ยกเว้น export (ไฟล์), import / extract (รับ <code>multipart/form-data</code>) และ route ของ Google (redirect) · base URL ตอน dev: <code>http://localhost:1323</code> (ผ่าน frontend คือ <code>/api/...</code>) · 🔒 = ต้องมี token ที่ได้จาก login (อายุ 24 ชั่วโมง) · browser ส่งผ่าน cookie ให้เองอัตโนมัติ (frontend <code>fetch(url, { credentials: "include" })</code>) · Bruno / curl ส่งเป็น <code>Authorization: Bearer &lt;token&gt;</code> ซึ่งถ้ามี header จะใช้ header ก่อน</p>
   <div class="table-wrap"><table>
     <tr><th>Endpoint</th><th>ทำอะไร</th></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/healthz</code></td><td>ตอบ <code>ok</code> ทันทีที่ server ขึ้น ไม่แตะ DB · ใช้กับ Lambda Web Adapter และ smoke test</td></tr>
     <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/register</code></td><td>สมัคร (username, email, password 8–72 byte) → <code>201</code> user · อีเมลซ้ำ → <code>409</code></td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>ตั้ง cookie <code>token</code> (HttpOnly, Secure, SameSite=Strict, 24 ชม.) และตอบ <code>{"token": "..."}</code> ไว้ให้ Bruno / curl ใช้ ส่วน frontend ไม่ต้องเก็บค่านี้ · ผิด → <code>401</code> (ข้อความเดียวกันทั้งอีเมลผิดและรหัสผิด)</td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/logout</code></td><td>ลบ cookie → <code>204</code> · ไม่ต้องมี token · ตัว JWT ยังใช้ได้จนหมดอายุ (คือแค่ลบสำเนาที่อยู่ใน browser)</td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span><code>/users/me</code> <span class="lock">🔒</span></td><td>ข้อมูลตัวเอง</td></tr>
-    <tr><td class="nw"><span class="m m-put">PUT</span><code>/users/me</code> <span class="lock">🔒</span></td><td>แก้ username และ/หรือ email (ส่งมาแค่ field ที่จะแก้)</td></tr>
-    <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/users/me</code> <span class="lock">🔒</span></td><td>ลบบัญชี (soft delete) → <code>204</code></td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>ตั้ง cookie <code>token</code> (HttpOnly, Secure, SameSite=Strict, 24 ชม.) กับ cookie <code>device</code> (1 ปี) และตอบ <code>{"token": "..."}</code> ไว้ให้ Bruno / curl ใช้ · ผิด → <code>401</code> (ข้อความเดียวกันทั้งอีเมลผิดและรหัสผิด) · browser ที่ไม่เคย login อีเมลนี้ผิดเกิน 10 ครั้งใน 15 นาที → <code>429</code> + <code>Retry-After</code></td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/logout</code></td><td>ลบ cookie <code>token</code> → <code>204</code> · ไม่ต้องมี token · ตัว JWT ยังใช้ได้จนหมดอายุ (แค่ลบสำเนาใน browser)</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/auth/google/login</code></td><td>ตั้ง cookie <code>oauth_google</code> (state, nonce, PKCE verifier; อายุ 10 นาที) แล้ว <code>302</code> ไปหน้า sign-in ของ Google</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/auth/google/callback</code></td><td>Google ส่ง browser กลับมาที่นี่: เช็ก state, แลก code, ตรวจ ID token แล้ว login / สมัคร / เอาบัญชีคืน (ดู <a href="#security">Security</a>) · ตอบเป็น <code>302</code> ไปหน้า frontend เสมอ: <code>/management</code>, <code>/account?google=reclaimed</code> หรือ <code>/login?error=…</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/auth/google/link</code> <span class="lock">🔒</span></td><td>เริ่มผูกบัญชี Google เข้ากับ user ที่ login อยู่ (อีเมลไม่ต้องตรงกัน) → กลับมาที่ <code>/account?google=linked</code> หรือ <code>/account?error=…</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/users/me</code> <span class="lock">🔒</span></td><td>ข้อมูลตัวเอง รวม <code>has_password</code> และ <code>google_linked</code></td></tr>
+    <tr><td class="nw"><span class="m m-put">PUT</span><code>/users/me</code> <span class="lock">🔒</span></td><td>แก้ username และ/หรือ email (ส่งมาแค่ field ที่จะแก้) · อีเมลซ้ำ → <code>409</code></td></tr>
+    <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/users/me</code> <span class="lock">🔒</span></td><td>ลบบัญชี (soft delete) → <code>204</code> · token ของ user นี้ใช้ไม่ได้ทันที</td></tr>
+    <tr><td class="nw"><span class="m m-put">PUT</span><code>/users/me/password</code> <span class="lock">🔒</span></td><td><code>{current_password, new_password}</code> (8–72) · ถ้ามีรหัสเดิม ต้องใส่ให้ถูก ไม่งั้น <code>403</code> · user ที่สมัครด้วย Google ตั้งรหัสครั้งแรกได้โดยไม่ต้องใส่รหัสเดิม · เพิ่ม <code>token_version</code> (logout ทุกเครื่อง) แล้วตอบ token ใหม่ให้เครื่องนี้ทั้งใน cookie และ body</td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/notebooks</code> <span class="lock">🔒</span></td><td>สมุดทั้งหมดของเรา เรียงตามวันที่สร้าง</td></tr>
     <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks</code> <span class="lock">🔒</span></td><td>สร้างสมุด (name 1–100 ตัวอักษร)</td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/notebooks/:id</code> <span class="lock">🔒</span></td><td>ดู / เปลี่ยนชื่อ / ลบ (soft) · ลบสมุดแล้ว transaction ในสมุดจะหายจาก list ไปด้วย</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/notebooks/:id</code> <span class="lock">🔒</span></td><td>ดูสมุด 1 เล่ม</td></tr>
+    <tr><td class="nw"><span class="m m-put">PUT</span><code>/notebooks/:id</code> <span class="lock">🔒</span></td><td>เปลี่ยนชื่อ</td></tr>
+    <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/notebooks/:id</code> <span class="lock">🔒</span></td><td>ลบ (soft) · transaction ในสมุดจะหายจาก list และยอดรวมไปด้วย</td></tr>
     <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions</code> <span class="lock">🔒</span></td><td>เพิ่มรายการลงในสมุด (ดู<a href="#request-flow">ตัวอย่าง</a>)</td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions/batch</code> <span class="lock">🔒</span></td><td>เพิ่ม 1–100 รายการทีเดียว ได้หมดหรือไม่ได้เลย · ผิด → <code>400</code> พร้อม <code>errors[].index</code> ของทุกรายการที่ผิด</td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span><code>/categories?type=</code> <span class="lock">🔒</span></td><td>category ของเรา กรองตาม type ได้</td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/categories</code> <span class="lock">🔒</span></td><td>สร้าง (name, type, color) · ชื่อซ้ำใน type เดียวกัน → <code>409</code></td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/categories/:id</code> <span class="lock">🔒</span></td><td>ดู / แก้ชื่อและสี (เปลี่ยน type ไม่ได้) / ลบ (soft)</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions/batch</code> <span class="lock">🔒</span></td><td><code>{"items": [...]}</code> เพิ่ม 1–500 รายการทีเดียว ได้หมดหรือไม่ได้เลย (<code>source = 'manual'</code>) · body ≤ 2 MB · ผิด → <code>400</code> พร้อม <code>errors[].index</code> ของทุกรายการที่ผิด · frontend ตอนนี้ใช้ <code>/transactions/changes</code> แทน</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions/import</code> <span class="lock">🔒</span></td><td>อ่านไฟล์ CSV (UTF-8) หรือ XLSX (field <code>file</code>, ≤ 1 MB, ≤ 500 แถว) รูปแบบเดียวกับไฟล์ export (ต้องมี Date, Type, Topic, Amount) → <code>200 {items, errors}</code>: แถวที่ใช้ได้ (มี <code>row</code>, <code>category_id</code> ที่จับคู่จากชื่อ, <code>warnings</code>) กับแถวที่ใช้ไม่ได้พร้อมเหตุผล · <b>ไม่บันทึกอะไร</b> frontend แสดงเป็นแถว draft ให้ผู้ใช้ตรวจแล้วค่อย Save · ไฟล์ทั้งไฟล์ผิด (ขาด column, ไม่ใช่ UTF-8, เกิน 500 แถว) → <code>400</code></td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/notebooks/:id/transactions/extract</code> <span class="lock">🔒</span></td><td>Read with AI: ส่ง <code>text</code> (≤ 5000 ตัวอักษร) และ/หรือ <code>file</code> (JPEG, PNG, WebP หรือ PDF ดูจาก byte จริง, ≤ 4 MB) ให้ Gemini อ่าน · <code>each_item=true</code> = ใบเสร็จได้ 1 แถวต่อสินค้า · ตอบ <code>{items, errors}</code> แบบเดียวกับ import (สูงสุด 100 แถว) ทุกแถวผ่านการตรวจแบบเดียวกับแถวจากไฟล์ · <b>ไม่บันทึกอะไร</b> · 10 ครั้ง/นาทีต่อ user · ไม่ได้ตั้ง key → <code>503</code> · โควตา Gemini หมด → <code>429</code> · AI อ่านไม่ได้หรือเกิน 28 วินาที → <code>502</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/categories</code> <span class="lock">🔒</span></td><td>category ของเรา กรองด้วย <code>?type=</code> ได้</td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/categories</code> <span class="lock">🔒</span></td><td>สร้าง (name 1–100, type, color) · ชื่อซ้ำใน type เดียวกัน → <code>409</code></td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/categories/:id</code> <span class="lock">🔒</span></td><td>ดู category 1 ตัว</td></tr>
+    <tr><td class="nw"><span class="m m-put">PUT</span><code>/categories/:id</code> <span class="lock">🔒</span></td><td>แก้ชื่อและสี (ต้องส่งทั้งคู่, เปลี่ยน type ไม่ได้)</td></tr>
+    <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/categories/:id</code> <span class="lock">🔒</span></td><td>ลบ (soft) และล้าง <code>category_id</code> ของรายการที่ใช้อยู่เป็น NULL ใน DB transaction เดียว</td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions</code> <span class="lock">🔒</span></td><td>list แบบแบ่งหน้า ข้ามได้หลายสมุด เรียงจากใหม่ไปเก่า → <code>{"items": [...], "next_cursor": "..." | null}</code></td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/transactions/changes</code> <span class="lock">🔒</span></td><td>ปุ่ม Save ของหน้า Management: <code>{create, update, delete}</code> รวม 1–500 รายการ บันทึกใน <b>DB transaction เดียว</b> ได้หมดหรือไม่ได้เลย · create ต้องมี <code>notebook_id</code> (สมุดไหนก็ได้ของเรา) และ <code>source</code> = <code>manual</code> (default) หรือ <code>import</code> · update ส่งทุก field เหมือน PUT · id หนึ่งตัวอยู่ใน update / delete ได้ครั้งเดียว · body ≤ 2 MB · ผิด → <code>400</code> พร้อม <code>errors[]</code> (<code>op</code>, <code>index</code>, <code>message</code>) · สำเร็จ → <code>200 {created, updated, deleted}</code></td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/summary</code> <span class="lock">🔒</span></td><td>รวมยอด <code>{income, expense, balance, count}</code> ด้วย filter ชุดเดียวกัน</td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/export</code> <span class="lock">🔒</span></td><td>ดาวน์โหลดไฟล์ <code>format=csv</code> (default, มี BOM ให้ Excel อ่านไทยได้) หรือ <code>xlsx</code></td></tr>
-    <tr><td class="nw"><span class="m m-get">GET</span> <span class="m m-put">PUT</span> <span class="m m-delete">DELETE</span><code>/transactions/:id</code> <span class="lock">🔒</span></td><td>ดู / แก้ (PUT แทนที่ทุก field) / ลบ (soft)</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/summary/categories</code> <span class="lock">🔒</span></td><td>ยอดต่อ category และ type <code>[{category_id, name, color, type, amount, count}]</code> มากไปน้อย · รายการที่ไม่มี category ได้ 1 แถวต่อ type (<code>category_id: null</code>) · category ที่ลบแล้วยังโชว์ชื่อและสี</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/summary/periods</code> <span class="lock">🔒</span></td><td>รายรับ / รายจ่ายต่อวันหรือเดือน (เวลาไทย) <code>[{period, income, expense, count}]</code> เก่าไปใหม่ · <code>period</code> = วันแรกของช่วง <code>YYYY-MM-DD</code> · ช่วงที่ไม่มีรายการไม่ส่งมา</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/export</code> <span class="lock">🔒</span></td><td>ดาวน์โหลดไฟล์ <code>format=csv</code> (default, มี BOM ให้ Excel อ่านไทยได้) หรือ <code>xlsx</code> · column: Date, Notebook, Type, Category, Topic, Detail, Amount (บาท) · เวลาไทย</td></tr>
+    <tr><td class="nw"><span class="m m-get">GET</span><code>/transactions/:id</code> <span class="lock">🔒</span></td><td>ดูรายการ 1 ตัว</td></tr>
+    <tr><td class="nw"><span class="m m-put">PUT</span><code>/transactions/:id</code> <span class="lock">🔒</span></td><td>แก้ (แทนที่ทุก field)</td></tr>
+    <tr><td class="nw"><span class="m m-delete">DELETE</span><code>/transactions/:id</code> <span class="lock">🔒</span></td><td>ลบ (soft)</td></tr>
   </table></div>
-  <h3>Filter ที่ list, summary และ export ใช้ร่วมกัน</h3>
+  <p class="sub">route ของ Google มีเฉพาะเมื่อตั้ง <code>GOOGLE_CLIENT_ID</code> (ไม่ตั้ง → <code>404</code>) · body ของ transaction: <code>category_id</code> (ไม่ใส่ได้), <code>type</code>, <code>topic</code> 1–100, <code>detail</code> ≤ 1000, <code>amount</code> เป็นสตางค์ &gt; 0, <code>occurred_at</code> RFC 3339 (ไม่ใส่ = ตอนนี้)</p>
+  <h3>Filter ที่ list, summary ทั้ง 3 ตัว และ export ใช้ร่วมกัน</h3>
   <div class="table-wrap"><table>
     <tr><th>Query</th><th>ความหมาย</th></tr>
     <tr><td><code>notebook_id</code></td><td>ใส่ซ้ำได้ (<code>?notebook_id=A&amp;notebook_id=B</code>) ถ้าไม่ใส่ = ทุกสมุด · ถ้ามีเล่มไหนไม่ใช่ของเรา → <code>404</code> (ไม่ได้ข้ามไปเงียบๆ)</td></tr>
     <tr><td><code>type</code></td><td><code>income</code> หรือ <code>expense</code></td></tr>
-    <tr><td><code>category_id</code></td><td>UUID</td></tr>
+    <tr><td><code>category_id</code></td><td>ใส่ซ้ำได้เหมือน <code>notebook_id</code> · ถ้าใส่ รายการที่ไม่มี category จะไม่ถูกนับ</td></tr>
     <tr><td><code>from</code>, <code>to</code></td><td>RFC 3339 เช่น <code>2026-01-01T00:00:00+07:00</code> · from นับรวม, to ไม่นับรวม · from ต้องมาก่อน to</td></tr>
     <tr><td><code>limit</code>, <code>cursor</code></td><td>เฉพาะ list · limit 1–200 (default 50) · เอา <code>next_cursor</code> ส่งกลับมาเป็น <code>?cursor=</code> พร้อม filter ชุดเดิม</td></tr>
+    <tr><td><code>unit</code></td><td>เฉพาะ <code>/summary/periods</code> และต้องใส่: <code>day</code> หรือ <code>month</code></td></tr>
+    <tr><td><code>format</code></td><td>เฉพาะ export: <code>csv</code> (default) หรือ <code>xlsx</code></td></tr>
   </table></div>
   <h3>รหัส error ที่ใช้</h3>
-  <p><code>400</code> input ผิด · <code>401</code> token ไม่มี / ผิด / หมดอายุ, user ถูกลบแล้ว หรือ login ผิด · <code>404</code> ไม่มี, ถูกลบแล้ว หรือ<b>เป็นของคนอื่น</b> · <code>409</code> อีเมลหรือชื่อ category ซ้ำ · <code>413</code> body เกิน 64 KB (batch 512 KB) · <code>429</code> register / login ถี่เกิน · <code>500</code> อื่นๆ</p>
+  <p><code>400</code> input ผิด · <code>401</code> token ไม่มี / ผิด / หมดอายุ / ถูกยกเลิก, user ถูกลบแล้ว หรือ login ผิด · <code>403</code> เขียนจาก origin อื่น, ไม่มี origin secret (production) หรือรหัสผ่านเดิมผิดตอนเปลี่ยนรหัส · <code>404</code> ไม่มี, ถูกลบแล้ว หรือ<b>เป็นของคนอื่น</b> · <code>409</code> อีเมลหรือชื่อ category ซ้ำ · <code>413</code> body เกิน 64 KB (batch / changes 2 MB, ไฟล์ import 1 MB, ไฟล์ extract 4 MB) · <code>429</code> register / login / Google login ถี่เกิน, login ผิดเกินต่ออีเมล, extract เกิน 10 ครั้ง/นาที หรือโควตา Gemini หมด · <code>500</code> อื่นๆ · <code>502</code> AI อ่านไม่ได้ · <code>503</code> ไม่ได้ตั้ง <code>GEMINI_API_KEY</code></p>
 
   <!-- ===== Security ===== -->
   <h2 id="security">Security <a class="top" href="#top">↑ สารบัญ</a></h2>
@@ -248,30 +307,35 @@
       <h3>มีแล้ว</h3>
       <ul class="ok-list">
         <li>JWT รับแค่ <b>HS256</b> (กันการปลอมแบบ <code>alg: none</code>) และต้องมี <code>exp</code> · อายุ 24 ชั่วโมง</li>
-        <li>รหัสผ่านใช้ <b>bcrypt</b> ยาว 8–72 byte (bcrypt รับได้ไม่เกิน 72) · <code>PasswordHash</code> มี tag <code>json:"-"</code> ไม่มีทางหลุดออกไปใน response</li>
+        <li><b>ยกเลิก token ได้</b>: JWT middleware ถาม DB ทุก request (query ด้วย primary key 1 ครั้ง) ว่า user ยังไม่ถูกลบและ <code>token_version</code> ตรงกับ claim <code>ver</code> · เปลี่ยนรหัสผ่านหรือโดน Google เอาบัญชีคืน → token เก่าทุกตัวได้ <code>401</code> · ลบบัญชีแล้วใช้ต่อไม่ได้ทันที · เทสใน <code>auth_test.go</code> และ <code>bruno/users/</code></li>
+        <li>รหัสผ่านใช้ <b>bcrypt</b> ยาว 8–72 byte (bcrypt รับได้ไม่เกิน 72) · <code>PasswordHash</code> และ <code>TokenVersion</code> มี tag <code>json:"-"</code> ไม่มีทางหลุดออกไปใน response · เปลี่ยนรหัสต้องใส่รหัสเดิม (session ที่หลุดไปอย่างเดียวล็อกเจ้าของออกไม่ได้)</li>
         <li>login ผิดได้ error ข้อความเดียวกันทุกกรณี เดาไม่ได้ว่าอีเมลไหนมีในระบบ</li>
+        <li><b>จำกัด login ผิดต่ออีเมล</b> (<code>login_throttle</code>): 10 ครั้งใน 15 นาที กันการเดารหัสบัญชีเดียวจากหลาย IP · browser ที่เคย login อีเมลนั้นสำเร็จมี cookie <code>device</code> (HMAC ของอีเมล) ไม่โดนนับ คนเดารหัสจึงล็อกเจ้าของออกไม่ได้</li>
+        <li><b>Rate limit ต่อ IP</b> ที่ register + login + Google login / callback: โควตาเดียวกัน 60 ครั้ง/นาที (กัน bcrypt กิน CPU) · IP มาจาก connection จริง ไม่เชื่อ <code>X-Forwarded-For</code> · บน production มี Vercel Firewall 10 ครั้ง/นาทีต่อ IP เพิ่มอีกชั้น · extract จำกัด 10 ครั้ง/นาทีต่อ user ไม่ให้ใครคนเดียวใช้โควตาฟรีของ Gemini หมด</li>
         <li><b>user id มาจาก JWT เท่านั้น</b> ไม่เคยรับจาก URL หรือ body</li>
-        <li>ทุก query กรองตาม user · ข้อมูลของคนอื่นได้ <code>404</code> · มีชุดเทส <code>bruno/crossUser/</code> (bob พยายามอ่าน/แก้/ลบของ alice)</li>
-        <li>ชุดเทส token ผิดแบบต่างๆ ใน <code>bruno/tokens/</code> และเทส token หมดอายุใน <code>auth_test.go</code></li>
+        <li>ทุก query กรองตาม user · ข้อมูลของคนอื่นได้ <code>404</code> · มีชุดเทส <code>bruno/crossUser/</code> (bob พยายามอ่าน/แก้/ลบของ alice) · ชุดเทส token ผิดแบบต่างๆ ใน <code>bruno/tokens/</code></li>
         <li>SQL เป็น parameterized ทั้งหมด (<code>$1</code>, <code>$2</code>…)</li>
-        <li>export กัน CSV / formula injection ด้วย <code>safeCell</code></li>
+        <li>export กัน CSV / formula injection ด้วย <code>safeCell</code> · import จำกัดขนาด XLSX ตอนแตก zip ไว้ 32 MB (กัน zip bomb) และต้องเป็น UTF-8</li>
+        <li><b>ผลของ AI ไม่ได้รับความเชื่อใจมากกว่า CSV</b>: ทุกแถวผ่าน <code>parseImportRow</code> แบบเดียวกับไฟล์, ชนิดไฟล์ดูจาก byte จริงไม่ใช่ชื่อ, ไม่บันทึกอัตโนมัติ</li>
         <li>จำกัดความยาว input ทุก field, limit ≤ 200, cursor ที่ผิดรูปแบบได้ <code>400</code></li>
-        <li><code>JWT_SECRET</code> บังคับต้องมี และไม่ได้ commit (<code>.env</code> อยู่ใน .gitignore)</li>
+        <li><b>Secret</b>: <code>JWT_SECRET</code> บังคับต้องมี, <code>ORIGIN_SECRET</code> ต้องยาว ≥ 32, <code>.env</code> อยู่ใน .gitignore · <code>GEMINI_API_KEY</code> และ <code>GOOGLE_CLIENT_SECRET</code> อยู่ฝั่ง server เท่านั้น · production เก็บใน env ของ Lambda และ SSM · GitHub Actions ได้ credential AWS ผ่าน OIDC ไม่มี key เก็บไว้</li>
         <li><b>CORS แบบ whitelist</b> จาก <code>CORS_ORIGINS</code> (ไม่ใช้ <code>*</code>) · อนุญาตแค่ GET/POST/PUT/DELETE กับ header <code>Authorization</code>, <code>Content-Type</code> · เปิด credentials ไว้ให้ cookie ส่งไปได้ · เทสใน <code>router_test.go</code> และ <code>bruno/cors/</code></li>
         <li><b>token อยู่ใน httpOnly cookie</b>: JS อ่านไม่ได้ ถ้าโดน XSS ก็ขโมย token ไปใช้ที่อื่นไม่ได้ · <code>Secure</code> · <code>SameSite=Strict</code></li>
-        <li><b>กัน CSRF 2 ชั้น</b>: <code>SameSite=Strict</code> ทำให้เว็บอื่นส่ง cookie มาไม่ได้ และ <code>SameOriginWrites</code> ตอบ <code>403</code> ให้ POST/PUT/DELETE ที่ <code>Origin</code> ไม่อยู่ใน <code>CORS_ORIGINS</code> (รวมถึง login ด้วย)</li>
-        <li><b>Rate limit</b> ที่ <code>/auth/register</code> + <code>/auth/login</code>: ใช้โควตาเดียวกัน 10 ครั้ง/นาทีต่อ IP เกินได้ <code>429</code> · IP มาจาก <code>RemoteAddr</code> ปลอมด้วย <code>X-Forwarded-For</code> ไม่ได้ · เทสใน <code>router_test.go</code></li>
-        <li><b>Body limit 64 KB</b> (batch 512 KB ซึ่งอยู่หลัง JWT, เกินได้ <code>413</code>) และ server timeout: ReadHeader 5s, Read 10s, Write 30s, Idle 60s (กัน slowloris) · กด Ctrl+C หรือได้ SIGTERM แล้ว server หยุดรับ connection ใหม่และรอ request ที่ค้างอยู่ให้เสร็จก่อนปิด (สูงสุด 30s)</li>
-        <li><b>ลบบัญชีแล้ว token ใช้ต่อไม่ได้ทันที</b>: JWT middleware เช็ก <code>users.is_delete</code> ทุก request (query <code>EXISTS</code> ด้วย primary key 1 ครั้ง) · เทสใน <code>auth_test.go</code> และ <code>bruno/users/getMeAfterDelete</code></li>
+        <li><b>กัน CSRF 2 ชั้น</b>: <code>SameSite=Strict</code> ทำให้เว็บอื่นส่ง cookie มาไม่ได้ และ <code>SameOriginWrites</code> ตอบ <code>403</code> ให้ POST/PUT/DELETE ที่ <code>Origin</code> ไม่อยู่ใน <code>CORS_ORIGINS</code> (รวมถึง login ด้วย) · route GET ของ Google ใช้ state ใน cookie <code>oauth_google</code> แทน</li>
+        <li><b>Sign in with Google</b>: authorization code flow + PKCE, state (เทียบแบบ constant-time) และ nonce · cookie ของ state เป็น JWT ที่เซ็นไว้ (audience <code>oauth_google</code>, 10 นาที, <code>SameSite=Lax</code> เพราะกลับมาจากเว็บของ Google) ผู้ใช้แก้ uid ข้างในเพื่อผูกกับคนอื่นไม่ได้ · ตรวจ ID token ด้วย go-oidc · สมัครใหม่ต้องมี <code>email_verified</code></li>
+        <li><b>ผูกอัตโนมัติเฉพาะเมื่อ Google เป็นเจ้าของอีเมล</b> (<code>@gmail.com</code> หรือบัญชี Workspace ที่มี claim <code>hd</code>): ถ้ามีบัญชีที่ใช้อีเมลนี้อยู่แล้ว Google sign-in จะเอาบัญชีคืน (ผูก Google, ลบรหัสผ่าน, เพิ่ม <code>token_version</code> ใน statement เดียว) · อีเมลอื่นถูกปฏิเสธ ต้อง login ด้วยรหัสผ่านแล้วไปผูกในหน้า Account · กันการจองอีเมลคนอื่นไว้ก่อน (pre-account takeover) เพราะตอนสมัครไม่ได้ยืนยันอีเมล</li>
+        <li><b>Origin secret</b>: Lambda Function URL เปิดสาธารณะ แต่ request ที่ไม่ผ่าน Vercel ได้ <code>403</code> ทันที (เทียบแบบ constant-time) ทุก request จึงต้องผ่าน Vercel และ firewall ของมัน</li>
+        <li><b>Body limit</b> 64 KB (route ที่ใหญ่กว่าอยู่หลัง JWT ทั้งหมด, เกินได้ <code>413</code>) และ server timeout: ReadHeader 5s, Read 10s, Write 30s, Idle 60s (กัน slowloris) · ได้ SIGTERM แล้วหยุดรับ connection ใหม่และรอ request ที่ค้างอยู่ให้เสร็จก่อน (สูงสุด 30s)</li>
       </ul>
     </div>
     <div>
       <h3>ยังขาด</h3>
       <ul class="todo-list">
-        <li><b>Logout ไม่ได้ยกเลิก token จริง</b>: แค่ลบ cookie ออกจาก browser ถ้า token หลุดไปก่อนหน้านั้น ก็ยังใช้ได้จนหมดอายุ (ต้องมี revocation เช่นเก็บ token version ไว้ใน <code>users</code>)</li>
-        <li><b>Rate limit อยู่ใน memory</b> ของ process เดียว รันหลาย instance แล้วโควตาจะแยกกัน · ถ้าวางหลัง reverse proxy ต้องตั้ง <code>e.IPExtractor</code> ไม่งั้นทุกคนนับเป็น IP ของ proxy</li>
-        <li><b>Frontend กับ API ต้องอยู่ site เดียวกัน</b> ตอน deploy (เช่น <code>app.x.com</code> + <code>api.x.com</code>) เพราะ <code>SameSite=Strict</code></li>
-        <li>ตอน deploy: HTTPS, secret ที่ยาวและสุ่มจริง, เปลี่ยนรหัส DB จาก <code>postgres/postgres</code>, ไม่ต้องเปิด port 5432 ออกนอกเครื่อง</li>
+        <li><b>Logout ไม่ได้ยกเลิก token จริง</b>: แค่ลบ cookie ออกจาก browser ถ้า token หลุดไปก่อนหน้านั้นก็ยังใช้ได้จนหมดอายุ · มี <code>token_version</code> แล้วแต่ยังไม่มีปุ่ม "logout ทุกเครื่อง"</li>
+        <li><b>Rate limit อยู่ใน memory</b> ของแต่ละ Lambda instance นับแยกกัน · หลัง Vercel ทุกคนมาจาก IP เดียวกัน (127.0.0.1) limit ใน API จึงเป็นโควตารวมกันกันโดนยิงจากหลาย IP ส่วน limit ต่อคนจริงๆ มีแค่ Vercel Firewall ที่ login / register</li>
+        <li><b>ไม่ได้ยืนยันอีเมลตอนสมัคร</b> และยังไม่มี "ลืมรหัสผ่าน" ทางอีเมล (ผู้ใช้ Gmail กู้บัญชีด้วย Google sign-in ได้) · ยังไม่มีปุ่มยกเลิกการผูก Google</li>
+        <li><b>Gemini free tier</b>: Google อาจเอาข้อมูลที่ส่งไปใช้ปรับปรุงโมเดล (สลิป / ใบเสร็จอาจมีชื่อและเลขบัญชี) · ถ้ามีผู้ใช้จริงควรใช้ key แบบ paid (เปิด billing) ที่ไม่เอาข้อมูลไป train</li>
+        <li><b>ลบบัญชีเป็น soft delete</b>: ข้อมูลยังอยู่ใน DB · ยังไม่มีทั้งกู้บัญชีคืนและลบจริง</li>
       </ul>
     </div>
   </div>
@@ -287,7 +351,7 @@
       <dt>ทำไม</dt><dd>กู้ข้อมูลคืนได้ ข้อมูลเงินไม่หาย · partial unique index ทำให้ชื่อหรืออีเมลที่ลบไปแล้วนำกลับมาใช้ใหม่ได้</dd>
       <dt>แลกกับ</dt><dd>ทุก query ต้องจำไว้ว่าต้องใส่ <code>is_delete = FALSE</code> ถ้าลืมจะเห็นข้อมูลที่ลบไปแล้ว</dd></dl></div>
     <div class="card"><h3>เงินเก็บเป็น BIGINT หน่วยสตางค์</h3><dl>
-      <dt>ทำไม</dt><dd>float ปัดเศษเพี้ยน (0.1 + 0.2 ≠ 0.3) · ใช้ integer ล้วน ตอน export ค่อยแปลงเป็นบาทด้วยการหารจำนวนเต็ม (<code>formatBaht</code>)</dd>
+      <dt>ทำไม</dt><dd>float ปัดเศษเพี้ยน (0.1 + 0.2 ≠ 0.3) · ใช้ integer ล้วน ตอน export ค่อยแปลงเป็นบาทด้วยการหารจำนวนเต็ม (<code>formatBaht</code>) และตอน import / extract แปลงจากข้อความเป็นสตางค์โดยไม่ผ่าน float</dd>
       <dt>แลกกับ</dt><dd>frontend ต้องคูณและหาร 100 เอง</dd></dl></div>
     <div class="card"><h3>user id มาจาก JWT เท่านั้น</h3><dl>
       <dt>ทำไม</dt><dd>ถ้ารับ user id จาก URL หรือ body ก็แค่เปลี่ยนเลขเพื่อดูข้อมูลคนอื่นได้ (IDOR) · route ของ user จึงเป็น <code>/users/me</code></dd>
@@ -300,22 +364,42 @@
       <dt>แลกกับ</dt><dd>กระโดดไป "หน้าที่ 5" ไม่ได้ ได้แค่หน้าถัดไป (ซึ่งเหมาะกับ list ที่เลื่อนลงไปเรื่อยๆ อยู่แล้ว)</dd></dl></div>
     <div class="card"><h3>เก็บ token ใน httpOnly cookie ไม่ใช่ localStorage</h3><dl>
       <dt>ทำไม</dt><dd>ข้อมูลการเงิน ถ้าโดน XSS แล้วใช้ localStorage token จะถูกขโมยไปใช้ที่อื่นได้นาน 24 ชม. แต่ cookie แบบ httpOnly JS อ่านไม่ได้ · ปุ่ม export ใช้ <code>&lt;a href&gt;</code> ธรรมดาได้เพราะ cookie ติดไปเอง</dd>
-      <dt>แลกกับ</dt><dd>ต้องกัน CSRF (SameSite + เช็ก Origin), ต้องเปิด CORS แบบ credentials และต้องมี <code>/auth/logout</code> · frontend กับ API ต้องอยู่ site เดียวกัน · ยังรับ Bearer header อยู่สำหรับ Bruno / curl</dd></dl></div>
+      <dt>แลกกับ</dt><dd>ต้องกัน CSRF (SameSite + เช็ก Origin), ต้องเปิด CORS แบบ credentials และต้องมี <code>/auth/logout</code> · frontend กับ API ต้องอยู่ site เดียวกัน (แก้ด้วย proxy <code>/api</code> ดูการ์ดถัดไป) · ยังรับ Bearer header อยู่สำหรับ Bruno / curl</dd></dl></div>
+    <div class="card"><h3>Frontend กับ API อยู่ origin เดียวกันผ่าน <code>/api</code> + origin secret</h3><dl>
+      <dt>ทำไม</dt><dd>browser เห็นเว็บเดียว cookie แบบ <code>SameSite=Strict</code> จึงใช้ได้และไม่ต้องพึ่ง CORS · บน production Vercel rewrite <code>/api/*</code> ไป Lambda และใส่ <code>X-Origin-Secret</code> ให้ API ตอบเฉพาะ request ที่ผ่าน Vercel (และ firewall ของมัน)</dd>
+      <dt>แลกกับ</dt><dd>ทุก request ผ่าน Vercel อีก 1 hop และติด limit body 4.5 MB ของ Vercel (ไฟล์ extract จึงได้แค่ 4 MB) · API เห็น IP ของทุกคนเป็น 127.0.0.1 rate limit ต่อ IP จริงต้องไปทำที่ Vercel</dd></dl></div>
+    <div class="card"><h3>Production บน Lambda + Neon (serverless)</h3><dl>
+      <dt>ทำไม</dt><dd>แทบไม่เสียเงิน: Lambda อยู่ใน always free, Neon free plan, ไม่ต้องมี VPC / NAT (RDS ประมาณ $15/เดือน และต้องใช้ VPC) · image เดียวกับ Docker compose แค่เพิ่ม Lambda Web Adapter โค้ดไม่ต้องรู้ว่ารันบน Lambda</dd>
+      <dt>แลกกับ</dt><dd>cold start และ Neon ต้องตื่นก่อน (request แรกช้า) · ของที่อยู่ใน memory (rate limit) นับแยกต่อ instance · timeout 30 s จำกัดงานยาวๆ เช่น export ใหญ่หรือรอ AI</dd></dl></div>
+    <div class="card"><h3>ผูก Google อัตโนมัติเฉพาะอีเมลที่ Google เป็นเจ้าของ</h3><dl>
+      <dt>ทำไม</dt><dd>ตอนสมัครไม่ได้ยืนยันอีเมล ใครก็สมัครด้วยอีเมลคนอื่นไว้ก่อนได้ ถ้าผูกให้ทุกอีเมลที่ Google บอกว่า verified คนที่จองไว้จะยังเข้าบัญชีได้ · Google รับรองได้จริงแค่ Gmail และโดเมน Workspace จึงให้ Google sign-in เอาบัญชีคืน (ลบรหัสผ่าน + เพิ่ม <code>token_version</code>) เฉพาะกรณีนี้</dd>
+      <dt>แลกกับ</dt><dd>คนที่ใช้อีเมลอื่นต้อง login ด้วยรหัสผ่านแล้วไปกดผูกในหน้า Account เอง</dd></dl></div>
+    <div class="card"><h3><code>token_version</code> แทน blocklist ของ token</h3><dl>
+      <dt>ทำไม</dt><dd>เป็น int ตัวเดียวต่อ user เช็กใน query เดียวกับที่เช็กว่า user ถูกลบหรือยัง จึงไม่เพิ่ม query · ไม่ต้องเก็บรายการ token ที่ยกเลิกแล้ว</dd>
+      <dt>แลกกับ</dt><dd>ยกเลิกได้ทีละ "ทุก token ของ user" ยกเลิก token ตัวเดียวไม่ได้ · logout ธรรมดายังไม่ได้ใช้</dd></dl></div>
+    <div class="card"><h3>Import และ Read with AI ไม่บันทึกเอง</h3><dl>
+      <dt>ทำไม</dt><dd>ไฟล์และ AI อ่านผิดได้ จึงตอบเป็นแถว draft <code>{items, errors}</code> ให้ผู้ใช้ตรวจ / แก้ก่อน แล้วค่อย Save ผ่าน <code>/transactions/changes</code> ซึ่งเช็กเหมือนรายการที่พิมพ์เอง · ทั้งสองทางใช้รูปแบบผลลัพธ์เดียวกัน frontend จึงใช้โค้ดชุดเดียว</dd>
+      <dt>แลกกับ</dt><dd>ผู้ใช้ต้องกด Save อีกครั้ง และส่งข้อมูล 2 รอบ (อ่าน แล้วบันทึก)</dd></dl></div>
+    <div class="card"><h3>Gemini API key อยู่ฝั่ง server เท่านั้น</h3><dl>
+      <dt>ทำไม</dt><dd>browser ไม่เคยคุยกับ Gemini ตรงๆ key จึงไม่หลุด · API จำกัด 10 ครั้ง/นาทีต่อ user กันคนเดียวใช้โควตาฟรีหมด · ใช้ structured output (JSON schema) แล้วยังตรวจซ้ำเหมือนแถวจาก CSV · ไม่ตั้ง key ก็แค่ปิดฟีเจอร์ (<code>503</code>) CI ไม่ต้องมี key</dd>
+      <dt>แลกกับ</dt><dd>รูปผ่าน API ก่อนถึง Gemini (body ใหญ่ขึ้น, จำกัด 4 MB) · API ต้องรอ AI สูงสุด 28 วินาทีภายใน timeout 30 วินาที</dd></dl></div>
     <div class="card"><h3>handler → service → repository</h3><dl>
       <dt>ทำไม</dt><dd>แยก HTTP, กฎธุรกิจ และ SQL ออกจากกัน แต่ละชั้นอ่านง่าย · resource ใหม่ทำตามแบบ notebook</dd>
-      <dt>แลกกับ</dt><dd>service ส่วนใหญ่แค่ส่งต่อ · ตอนนี้ service รับ struct ตรงๆ ไม่ใช่ interface เลยเขียน unit test ที่ mock DB ยังไม่ได้</dd></dl></div>
-    <div class="card"><h3>export ใช้เขตเวลา ICT (UTC+7) แบบตายตัว</h3><dl>
-      <dt>ทำไม</dt><dd>ไทยไม่มี daylight saving · <code>time.FixedZone</code> ไม่ต้องพึ่ง tzdata ซึ่งบน Windows ไม่มี</dd>
+      <dt>แลกกับ</dt><dd>service ส่วนใหญ่แค่ส่งต่อ · service ส่วนใหญ่รับ struct ตรงๆ ไม่ใช่ interface เลยเขียน unit test ที่ mock DB ยังไม่ได้ (ยกเว้นส่วน Google กับ <code>Extractor</code> ที่เป็น interface แล้ว)</dd></dl></div>
+    <div class="card"><h3>เวลาไทย (ICT, UTC+7) แบบตายตัว</h3><dl>
+      <dt>ทำไม</dt><dd>export, import, <code>/summary/periods</code> และ extract ต้องรู้ว่า "วันนี้" / "เดือนนี้" ของผู้ใช้คือช่วงไหน · ไทยไม่มี daylight saving · <code>time.FixedZone</code> ไม่ต้องพึ่ง tzdata ซึ่งบน Windows ไม่มี</dd>
       <dt>แลกกับ</dt><dd>ถ้ามีผู้ใช้ต่างประเทศต้องส่ง timezone เข้ามาเพิ่ม</dd></dl></div>
   </div>
 
   <!-- ===== Next ===== -->
   <h2 id="next">Next steps <a class="top" href="#top">↑ สารบัญ</a></h2>
   <ol>
-    <li><b>Frontend</b>: login, เลือกสมุดแบบ checkbox, list ที่เลื่อนลงไปเรื่อยๆ ได้ (ใช้ <code>next_cursor</code>) · ทุก request ใช้ <code>credentials: "include"</code> และไม่ต้องเก็บ token เอง · ถ้า dev server ไม่ได้อยู่ที่ <code>:5173</code> ให้แก้ <code>CORS_ORIGINS</code></li>
-    <li><b>Google auth</b></li>
-    <li><b>Unit test</b> handler / service: ต้อง refactor ให้ service รับ interface ก่อน แล้วค่อยเทสเคส DB พังได้ <code>500</code></li>
-    <li><b>นำเข้าจากไฟล์</b> (รูป, PDF, Excel) ให้ LLM ช่วยดึงข้อมูล → ใช้ <code>source = 'import'</code></li>
+    <li><b>Unit test</b> handler / service: refactor ให้ service รับ interface ก่อน (แบบที่ <code>GoogleUserStore</code> กับ <code>Extractor</code> ทำแล้ว) แล้วค่อยเทสเคส DB พังได้ <code>500</code></li>
+    <li><b>Bruno</b>: เทสชื่อสมุดยาว 100 ตัวอักษร (ผ่าน) กับ 101 ตัวอักษร (<code>400</code>)</li>
+    <li><b>ปรับ seed</b>: รายรับในสมุด Daily ไม่ให้เป็น Gift เกือบทั้งหมด</li>
+    <li><b>ยกเลิกการผูก Google</b> (Disconnect) ในหน้า Account · ต้องไม่ปล่อยให้ user ไม่มีทั้งรหัสผ่านและ Google</li>
+    <li><b>ลืมรหัสผ่านทางอีเมล</b>: ต้องมีโดเมนและผู้ให้บริการส่งอีเมลก่อน · ระหว่างนี้ผู้ใช้ Gmail กู้บัญชีด้วย Google sign-in</li>
+    <li><b>[ไอเดีย ยังไม่ใช่แผน] ติดตามหนี้</b> เช่น กยศ. (ตาราง <code>debts</code>) ดู <code>_script/debt-idea.md</code></li>
   </ol>
   <p class="sub">ที่มา: <code>_script/next-task.txt</code>, <code>_script/idea.txt</code></p>
 

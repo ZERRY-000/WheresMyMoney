@@ -5,31 +5,31 @@
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
         <mxCell id="u" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;collapsible=0;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="users" vertex="1">
-          <mxGeometry height="270" width="260" x="40" y="40" as="geometry" />
+          <mxGeometry height="270" width="300" x="40" y="40" as="geometry" />
         </mxCell>
         <mxCell id="u1" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="&lt;b&gt;PK&lt;/b&gt;  id : UUID" vertex="1">
-          <mxGeometry height="30" width="260" y="30" as="geometry" />
+          <mxGeometry height="30" width="300" y="30" as="geometry" />
         </mxCell>
         <mxCell id="u2" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="email : TEXT (unique when active)" vertex="1">
-          <mxGeometry height="30" width="260" y="60" as="geometry" />
+          <mxGeometry height="30" width="300" y="60" as="geometry" />
         </mxCell>
         <mxCell id="u3" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="username : TEXT" vertex="1">
-          <mxGeometry height="30" width="260" y="90" as="geometry" />
+          <mxGeometry height="30" width="300" y="90" as="geometry" />
         </mxCell>
         <mxCell id="u4" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="password_hash : TEXT (nullable)" vertex="1">
-          <mxGeometry height="30" width="260" y="120" as="geometry" />
+          <mxGeometry height="30" width="300" y="120" as="geometry" />
         </mxCell>
         <mxCell id="u5" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="is_delete : BOOLEAN" vertex="1">
-          <mxGeometry height="30" width="260" y="150" as="geometry" />
+          <mxGeometry height="30" width="300" y="150" as="geometry" />
         </mxCell>
         <mxCell id="u6" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="created_at : TIMESTAMPTZ" vertex="1">
-          <mxGeometry height="30" width="260" y="180" as="geometry" />
+          <mxGeometry height="30" width="300" y="180" as="geometry" />
         </mxCell>
         <mxCell id="u7" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="google_sub : TEXT (nullable, unique when active)" vertex="1">
-          <mxGeometry height="30" width="260" y="210" as="geometry" />
+          <mxGeometry height="30" width="300" y="210" as="geometry" />
         </mxCell>
         <mxCell id="u8" parent="u" style="text;html=1;align=left;spacingLeft=8;verticalAlign=middle;" value="token_version : INTEGER (default 0)" vertex="1">
-          <mxGeometry height="30" width="260" y="240" as="geometry" />
+          <mxGeometry height="30" width="300" y="240" as="geometry" />
         </mxCell>
         <mxCell id="n" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;collapsible=0;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="notebooks" vertex="1">
           <mxGeometry height="210" width="250" x="400" y="40" as="geometry" />

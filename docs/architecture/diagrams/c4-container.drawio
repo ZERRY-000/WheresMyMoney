@@ -5,39 +5,60 @@
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
         <mxCell id="b-sys" parent="1" vertex="1" value="WheresMyMoney [Software System]" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#666666;dashed=1;dashPattern=8 4;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontSize=12;fontStyle=1;fontColor=#444444;">
-          <mxGeometry x="0" y="230" width="1100" height="250" as="geometry" />
+          <mxGeometry x="0" y="250" width="1100" height="290" as="geometry" />
         </mxCell>
-        <mxCell id="b-dev" parent="1" vertex="1" value="Developer tools (run on the dev machine)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#666666;dashed=1;dashPattern=8 4;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontSize=12;fontStyle=1;fontColor=#444444;">
-          <mxGeometry x="0" y="520" width="1100" height="220" as="geometry" />
+        <mxCell id="b-dev" parent="1" vertex="1" value="Developer and CI tools (dev machine, GitHub Actions)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#666666;dashed=1;dashPattern=8 4;verticalAlign=bottom;align=left;spacingLeft=10;spacingBottom=6;fontSize=12;fontStyle=1;fontColor=#444444;">
+          <mxGeometry x="0" y="580" width="1100" height="220" as="geometry" />
         </mxCell>
         <mxCell id="user" parent="1" vertex="1" value="&lt;b&gt;User&lt;/b&gt;&lt;br&gt;[Person]" style="shape=mxgraph.c4.person2;whiteSpace=wrap;html=1;align=center;metaEdit=1;points=[[0.5,0,0],[1,0.5,0],[1,0.75,0],[0.75,1,0],[0.5,1,0],[0.25,1,0],[0,0.75,0],[0,0.5,0]];resizable=0;fillColor=#083F75;fontColor=#ffffff;strokeColor=#06315C;fontSize=12;">
           <mxGeometry x="60" y="0" width="200" height="180" as="geometry" />
         </mxCell>
-        <mxCell id="fe" parent="1" vertex="1" value="&lt;b&gt;Frontend&lt;/b&gt;&lt;br&gt;[Container: SPA, planned]&lt;br&gt;&lt;br&gt;Login, notebook picker, scrolling transaction list" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#f5f5f5;strokeColor=#999999;fontColor=#555555;dashed=1;fontSize=12;spacing=10;">
-          <mxGeometry x="30" y="270" width="260" height="150" as="geometry" />
+        <mxCell id="google" parent="1" vertex="1" value="&lt;b&gt;Google&lt;/b&gt;&lt;br&gt;[External System]&lt;br&gt;&lt;br&gt;OAuth 2.0 / OpenID Connect sign-in" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#8C8496;strokeColor=#736782;fontColor=#ffffff;fontSize=12;spacing=10;">
+          <mxGeometry x="500" y="20" width="240" height="110" as="geometry" />
         </mxCell>
-        <mxCell id="api" parent="1" vertex="1" value="&lt;b&gt;API&lt;/b&gt;&lt;br&gt;[Container: Go, Echo v5]&lt;br&gt;&lt;br&gt;REST + JSON, JWT auth, port 1323&lt;br&gt;backend/cmd/api" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#1168BD;strokeColor=#0B4884;fontColor=#ffffff;fontSize=12;spacing=10;">
-          <mxGeometry x="430" y="270" width="260" height="150" as="geometry" />
+        <mxCell id="gemini" parent="1" vertex="1" value="&lt;b&gt;Google Gemini API&lt;/b&gt;&lt;br&gt;[External System]&lt;br&gt;&lt;br&gt;Reads a note, picture or PDF into rows" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#8C8496;strokeColor=#736782;fontColor=#ffffff;fontSize=12;spacing=10;">
+          <mxGeometry x="830" y="20" width="240" height="110" as="geometry" />
         </mxCell>
-        <mxCell id="db" parent="1" vertex="1" value="&lt;b&gt;Database&lt;/b&gt;&lt;br&gt;[Container: PostgreSQL 17, Docker]&lt;br&gt;&lt;br&gt;users, notebooks, categories, transactions&lt;br&gt;volume pgdata" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#1168BD;strokeColor=#0B4884;fontColor=#ffffff;fontSize=12;spacing=8;">
-          <mxGeometry x="820" y="260" width="250" height="170" as="geometry" />
+        <mxCell id="fe" parent="1" vertex="1" value="&lt;b&gt;Frontend&lt;/b&gt;&lt;br&gt;[Container: SPA, Vite + React + TypeScript]&lt;br&gt;&lt;br&gt;Login, Management grid, Dashboard, Account&lt;br&gt;&lt;br&gt;&lt;i&gt;dev: Vite :5173 · docker: nginx :8080&lt;br&gt;prod: Vercel&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#1168BD;strokeColor=#0B4884;fontColor=#ffffff;fontSize=12;spacing=10;">
+          <mxGeometry x="30" y="300" width="270" height="180" as="geometry" />
         </mxCell>
-        <mxCell id="bruno" parent="1" vertex="1" value="&lt;b&gt;Bruno&lt;/b&gt;&lt;br&gt;[API test collection]&lt;br&gt;&lt;br&gt;bruno/: requests + asserts, stands in for the frontend for now" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#85BBF0;strokeColor=#5D99CF;fontColor=#000000;fontSize=12;spacing=10;">
-          <mxGeometry x="430" y="560" width="260" height="130" as="geometry" />
+        <mxCell id="api" parent="1" vertex="1" value="&lt;b&gt;API&lt;/b&gt;&lt;br&gt;[Container: Go, Echo v5]&lt;br&gt;&lt;br&gt;REST + JSON, JWT auth&lt;br&gt;backend/cmd/api&lt;br&gt;&lt;br&gt;&lt;i&gt;dev / docker: :1323&lt;br&gt;prod: AWS Lambda, Singapore&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#1168BD;strokeColor=#0B4884;fontColor=#ffffff;fontSize=12;spacing=10;">
+          <mxGeometry x="430" y="300" width="270" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="db" parent="1" vertex="1" value="&lt;b&gt;Database&lt;/b&gt;&lt;br&gt;[Container: PostgreSQL 17]&lt;br&gt;&lt;br&gt;users, notebooks, categories, transactions, login_throttle&lt;br&gt;&lt;br&gt;&lt;i&gt;dev / docker: postgres:17&lt;br&gt;prod: Neon, Singapore&lt;/i&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#1168BD;strokeColor=#0B4884;fontColor=#ffffff;fontSize=12;spacing=8;">
+          <mxGeometry x="820" y="290" width="250" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="e2e" parent="1" vertex="1" value="&lt;b&gt;Playwright&lt;/b&gt;&lt;br&gt;[E2E tests]&lt;br&gt;&lt;br&gt;frontend/e2e: drives a real browser against the docker stack" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#85BBF0;strokeColor=#5D99CF;fontColor=#000000;fontSize=12;spacing=10;">
+          <mxGeometry x="30" y="620" width="270" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="bruno" parent="1" vertex="1" value="&lt;b&gt;Bruno&lt;/b&gt;&lt;br&gt;[API test collection]&lt;br&gt;&lt;br&gt;bruno/: requests + asserts, also run in CI" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#85BBF0;strokeColor=#5D99CF;fontColor=#000000;fontSize=12;spacing=10;">
+          <mxGeometry x="430" y="620" width="270" height="130" as="geometry" />
         </mxCell>
         <mxCell id="seed" parent="1" vertex="1" value="&lt;b&gt;seed&lt;/b&gt;&lt;br&gt;[Go CLI]&lt;br&gt;&lt;br&gt;backend/cmd/seed: mock users and data" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#85BBF0;strokeColor=#5D99CF;fontColor=#000000;fontSize=12;spacing=8;">
-          <mxGeometry x="750" y="560" width="150" height="130" as="geometry" />
+          <mxGeometry x="750" y="620" width="150" height="130" as="geometry" />
         </mxCell>
-        <mxCell id="migrate" parent="1" vertex="1" value="&lt;b&gt;golang-migrate&lt;/b&gt;&lt;br&gt;[CLI]&lt;br&gt;&lt;br&gt;Applies backend/migrations" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#85BBF0;strokeColor=#5D99CF;fontColor=#000000;fontSize=12;spacing=8;">
-          <mxGeometry x="920" y="560" width="150" height="130" as="geometry" />
+        <mxCell id="migrate" parent="1" vertex="1" value="&lt;b&gt;golang-migrate&lt;/b&gt;&lt;br&gt;[CLI]&lt;br&gt;&lt;br&gt;Applies backend/migrations (in prod: the deploy job)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=8;fillColor=#85BBF0;strokeColor=#5D99CF;fontColor=#000000;fontSize=12;spacing=8;">
+          <mxGeometry x="920" y="620" width="150" height="130" as="geometry" />
         </mxCell>
-        <mxCell id="e-user-fe" parent="1" edge="1" source="user" target="fe" value="Uses" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#999999;fontColor=#555555;labelBackgroundColor=#ffffff;dashed=1;">
+        <mxCell id="e-user-fe" parent="1" edge="1" source="user" target="fe" value="Uses&lt;br&gt;[browser, HTTPS]" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#707070;fontColor=#404040;labelBackgroundColor=#ffffff;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e-fe-api" parent="1" edge="1" source="fe" target="api" value="JSON / HTTP&lt;br&gt;JWT in httpOnly cookie" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#999999;fontColor=#555555;labelBackgroundColor=#ffffff;dashed=1;">
+        <mxCell id="e-user-google" parent="1" edge="1" source="user" target="google" value="Signs in on Google's page&lt;br&gt;[browser redirect]" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#707070;fontColor=#404040;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e-api-db" parent="1" edge="1" source="api" target="db" value="SQL&lt;br&gt;pgx pool, :5432" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#707070;fontColor=#404040;labelBackgroundColor=#ffffff;">
+        <mxCell id="e-fe-api" parent="1" edge="1" source="fe" target="api" value="Calls /api/*&lt;br&gt;[JSON, JWT in&lt;br&gt;httpOnly cookie]" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#707070;fontColor=#404040;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-api-db" parent="1" edge="1" source="api" target="db" value="SQL&lt;br&gt;[pgx pool]" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#707070;fontColor=#404040;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-api-google" parent="1" edge="1" source="api" target="google" value="Exchanges the code,&lt;br&gt;checks the ID token&lt;br&gt;[OIDC, HTTPS]" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#707070;fontColor=#404040;labelBackgroundColor=#ffffff;exitX=0.35;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-api-gemini" parent="1" edge="1" source="api" target="gemini" value="Note / picture / PDF&lt;br&gt;[REST, JSON schema]" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#707070;fontColor=#404040;labelBackgroundColor=#ffffff;exitX=0.85;exitY=0;exitDx=0;exitDy=0;entryX=0.25;entryY=1;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e-e2e-fe" parent="1" edge="1" source="e2e" target="fe" value="Clicks through [browser]" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#707070;fontColor=#404040;labelBackgroundColor=#ffffff;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e-bruno-api" parent="1" edge="1" source="bruno" target="api" value="Test requests [HTTP]" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#707070;fontColor=#404040;labelBackgroundColor=#ffffff;">
@@ -49,8 +70,8 @@
         <mxCell id="e-migrate-db" parent="1" edge="1" source="migrate" target="db" value="Changes schema" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#707070;fontColor=#404040;labelBackgroundColor=#ffffff;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="legend" parent="1" vertex="1" value="solid = built &amp;nbsp;·&amp;nbsp; dashed = planned &amp;nbsp;·&amp;nbsp; light blue = dev-only tool" style="text;html=1;align=center;verticalAlign=middle;fontSize=11;fontColor=#707070;">
-          <mxGeometry x="350" y="760" width="400" height="20" as="geometry" />
+        <mxCell id="legend" parent="1" vertex="1" value="dark blue = container of WheresMyMoney &amp;nbsp;·&amp;nbsp; grey = external system &amp;nbsp;·&amp;nbsp; light blue = dev / CI tool &amp;nbsp;·&amp;nbsp; &lt;i&gt;italic&lt;/i&gt; = where it runs&lt;br&gt;In prod the browser loads the SPA from Vercel, and Vercel forwards /api/* to the Lambda with a secret header (X-Origin-Secret)" style="text;html=1;align=center;verticalAlign=middle;fontSize=11;fontColor=#707070;whiteSpace=wrap;">
+          <mxGeometry x="100" y="815" width="900" height="36" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
