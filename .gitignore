@@ -11,3 +11,6 @@ _script
 
 # draw.io desktop backup files
 *.drawio.bkp
+
+# Slides live in Google Drive, not git
+docs/presentation/
