@@ -92,6 +92,7 @@
   <nav class="toc" id="top">
     <strong>Contents</strong>
     <ol>
+      <li><a href="#overview">System overview</a> <span class="desc">every part in one picture, with each technology's logo</span></li>
       <li><a href="#context">Level 1: Context</a> <span class="desc">the system, its users, Google and Gemini</span></li>
       <li><a href="#containers">Level 2: Containers</a> <span class="desc">Frontend, API, database, dev tools</span></li>
       <li><a href="#production">Production</a> <span class="desc">Vercel, AWS Lambda, Neon and the deploy</span></li>
@@ -105,6 +106,14 @@
       <li><a href="#next">Next steps</a></li>
     </ol>
   </nav>
+
+  <!-- ===== Overview ===== -->
+  <h2 id="overview">System overview (System Architecture) <a class="top" href="#top">↑ Contents</a></h2>
+  <p>One picture with every part of production: the user opens the site from <b>Vercel</b>, which forwards <code>/api/*</code> to the API on <b>AWS Lambda</b> (Singapore). The API keeps its data in <b>Neon</b> and calls <b>Google</b> (sign-in) and <b>Gemini</b> (Read with AI). The bottom row is the tooling used to build and deploy. This picture doesn't follow C4; it's for a quick look or a slide, and the sections below go into detail.</p>
+  <figure class="diagram">
+    <a href="diagrams/system-architecture.svg"><img src="diagrams/system-architecture.svg" alt="System architecture: the user opens the React SPA on Vercel, which forwards /api/* to the API on AWS Lambda; the API talks to Neon PostgreSQL, Google sign-in and Gemini. The bottom row: GitHub, GitHub Actions, Terraform, Docker Compose, Bruno, Playwright and Figma"></a>
+    <figcaption>diagrams/system-architecture.drawio · click the picture for full size</figcaption>
+  </figure>
 
   <!-- ===== Level 1 ===== -->
   <h2 id="context">1. Context <a class="top" href="#top">↑ Contents</a></h2>
@@ -419,7 +428,7 @@
   <p class="sub">Sources: <code>_script/next-task.txt</code>, <code>_script/idea.txt</code></p>
 
   <h3>Editing the diagrams</h3>
-  <p>Open <code>docs/architecture/diagrams/*.drawio</code> (or <code>docs/er-diagram.drawio</code>) in draw.io, edit and save, then run <code>bash docs/architecture/export-diagrams.sh</code> to regenerate the SVGs, and commit both the <code>.drawio</code> and the <code>.svg</code> files.</p>
+  <p>Open <code>docs/architecture/diagrams/*.drawio</code> (or <code>docs/er-diagram.drawio</code>) in draw.io, edit and save, then run <code>bash docs/architecture/export-diagrams.sh</code> to regenerate the SVGs, and commit both the <code>.drawio</code> and the <code>.svg</code> files. The script also embeds the Anuphan font in <code>system-architecture.svg</code> (<code>embed-fonts.mjs</code>), so it needs Node and internet access.</p>
 </main>
 </body>
 </html>

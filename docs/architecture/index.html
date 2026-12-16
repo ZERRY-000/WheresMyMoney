@@ -92,6 +92,7 @@
   <nav class="toc" id="top">
     <strong>สารบัญ</strong>
     <ol>
+      <li><a href="#overview">ภาพรวมระบบ</a> <span class="desc">ทุกส่วนในรูปเดียว พร้อมโลโก้ของแต่ละเทคโนโลยี</span></li>
       <li><a href="#context">Level 1: Context</a> <span class="desc">ระบบ, คนที่ใช้ และ Google / Gemini</span></li>
       <li><a href="#containers">Level 2: Containers</a> <span class="desc">Frontend, API, Database, เครื่องมือ dev</span></li>
       <li><a href="#production">Production</a> <span class="desc">Vercel, AWS Lambda, Neon และการ deploy</span></li>
@@ -105,6 +106,14 @@
       <li><a href="#next">Next steps</a></li>
     </ol>
   </nav>
+
+  <!-- ===== Overview ===== -->
+  <h2 id="overview">ภาพรวมระบบ (System Architecture) <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>รูปเดียวที่เห็นทุกส่วนของ production: ผู้ใช้เปิดเว็บจาก <b>Vercel</b> ซึ่งส่ง <code>/api/*</code> ต่อไปที่ API บน <b>AWS Lambda</b> (Singapore) API เก็บข้อมูลใน <b>Neon</b> และเรียก <b>Google</b> (sign-in) กับ <b>Gemini</b> (Read with AI) ส่วนแถวล่างเป็นเครื่องมือที่ใช้ตอนพัฒนาและ deploy รูปนี้ไม่ได้ทำตาม C4 แต่เอาไว้ดูภาพรวมเร็วๆ หรือใช้ในสไลด์ รายละเอียดอยู่ในหัวข้อถัดไป</p>
+  <figure class="diagram">
+    <a href="diagrams/system-architecture.svg"><img src="diagrams/system-architecture.svg" alt="System architecture: User เปิด React SPA บน Vercel ซึ่งส่ง /api/* ไป API บน AWS Lambda ที่ต่อ Neon PostgreSQL, Google sign-in และ Gemini ส่วนแถวล่างคือ GitHub, GitHub Actions, Terraform, Docker Compose, Bruno, Playwright และ Figma"></a>
+    <figcaption>diagrams/system-architecture.drawio · กดที่รูปเพื่อดูขนาดเต็ม</figcaption>
+  </figure>
 
   <!-- ===== Level 1 ===== -->
   <h2 id="context">1. Context <a class="top" href="#top">↑ สารบัญ</a></h2>
@@ -419,7 +428,7 @@
   <p class="sub">ที่มา: <code>_script/next-task.txt</code>, <code>_script/idea.txt</code></p>
 
   <h3>แก้ diagram ยังไง</h3>
-  <p>เปิดไฟล์ <code>docs/architecture/diagrams/*.drawio</code> (หรือ <code>docs/er-diagram.drawio</code>) ใน draw.io แก้แล้ว save จากนั้นรัน <code>bash docs/architecture/export-diagrams.sh</code> เพื่อสร้าง SVG ใหม่ แล้ว commit ทั้ง <code>.drawio</code> และ <code>.svg</code></p>
+  <p>เปิดไฟล์ <code>docs/architecture/diagrams/*.drawio</code> (หรือ <code>docs/er-diagram.drawio</code>) ใน draw.io แก้แล้ว save จากนั้นรัน <code>bash docs/architecture/export-diagrams.sh</code> เพื่อสร้าง SVG ใหม่ แล้ว commit ทั้ง <code>.drawio</code> และ <code>.svg</code> · script จะฝังฟอนต์ Anuphan ลงใน <code>system-architecture.svg</code> ให้ด้วย (<code>embed-fonts.mjs</code>) จึงต้องมี Node และต่อเน็ต</p>
 </main>
 </body>
 </html>
