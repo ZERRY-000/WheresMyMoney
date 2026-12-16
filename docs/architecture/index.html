@@ -97,6 +97,7 @@
       <li><a href="#production">Production</a> <span class="desc">Vercel, AWS Lambda, Neon และการ deploy</span></li>
       <li><a href="#components">Level 3: Components</a> <span class="desc">handler → service → repository</span></li>
       <li><a href="#request-flow">ตัวอย่าง request หนึ่งตัว</a> <span class="desc">สร้าง transaction ตั้งแต่ต้นจนจบ</span></li>
+      <li><a href="#auth-flow">Auth flow</a> <span class="desc">login ด้วยรหัสผ่าน, Google, การเช็ก JWT</span></li>
       <li><a href="#data-model">Data model</a> <span class="desc">ตาราง, index, constraint</span></li>
       <li><a href="#api">API</a> <span class="desc">endpoint ทั้งหมด</span></li>
       <li><a href="#security">Security</a> <span class="desc">มีอะไรแล้ว ยังขาดอะไร</span></li>
@@ -211,6 +212,19 @@
     <li><b>Repository</b>: สร้าง UUID v7 ใน Go แล้ว <code>INSERT … RETURNING</code> (<code>source = 'manual'</code>) → <code>201</code> พร้อม JSON ของ transaction</li>
   </ol>
 
+  <!-- ===== Auth flow ===== -->
+  <h2 id="auth-flow">Auth flow: รหัสผ่าน, Google และการเช็ก JWT <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>รูปเดียวมี 3 diagram เรียงตามลำดับที่ผู้ใช้เจอ: (A) login ด้วยรหัสผ่าน (B) Sign in with Google (C) token ถูกเช็กยังไงในทุก request หลังจากนั้น · ทั้ง login ด้วยรหัสผ่านและ Google จบที่ <code>issueToken(u)</code> เหมือนกัน middleware ใน (C) จึงแยกไม่ออกว่ามาจากทางไหน · เหตุผลของแต่ละขั้นอยู่ใน <a href="#security">Security</a> และ <a href="#decisions">Decisions</a></p>
+  <figure class="diagram">
+    <a href="diagrams/auth-flow.svg"><img src="diagrams/auth-flow.svg" alt="Sequence diagram ของ login ด้วยรหัสผ่าน, Sign in with Google และการเช็ก token ของ JWT middleware ในทุก request ที่ต้อง login"></a>
+    <figcaption>diagrams/auth-flow.drawio</figcaption>
+  </figure>
+  <ol>
+    <li><b>รหัสผ่าน (A)</b>: browser ที่ไม่มี <code>device</code> cookie ที่ถูกต้องของอีเมลนี้จะถูกนับใน <code>login_throttle</code> <i>ก่อน</i>เช็กรหัสผ่าน ดังนั้นเกิน 10 ครั้งใน 15 นาที ต่อให้รหัสถูกก็ได้ <code>429</code> · อีเมลที่ไม่มีอยู่กับรหัสผิดได้ <code>401</code> เหมือนกัน · สำเร็จแล้วได้ <code>token</code> cookie (24 ชม.) และ <code>device</code> cookie (1 ปี) และล้างตัวนับ · register ตอบ <code>201</code> โดยไม่ตั้ง cookie</li>
+    <li><b>Google (B)</b>: <code>start</code> เก็บ state, nonce และ PKCE verifier ไว้ใน <code>oauth_google</code> cookie ที่เซ็นไว้ แล้ว redirect ไป Google · callback ลบ cookie นั้นทิ้งเสมอ เทียบ state แล้ว <code>Exchange</code> แลก code เป็น ID token พร้อมเช็กลายเซ็นและ nonce · จากนั้น <code>GoogleAuthService.Login</code>: ถ้ามี user ที่ผูกไว้แล้วก็ login เลย ถ้าไม่มี <code>signUp</code> จะสร้าง user ใหม่, ยึดคืน user ที่มีอีเมลนั้น (เฉพาะเมื่อ Google เป็นเจ้าของอีเมล) หรือปฏิเสธ · callback ตอบเป็น <code>302</code> ไปหน้า frontend เสมอ ไม่เคยตอบ JSON</li>
+    <li><b>ทุก request ที่ต้อง login (C)</b>: <code>JWT</code> อ่าน token (header <code>Authorization: Bearer</code> ชนะ cookie) เช็กว่าเป็น HS256 และยังไม่หมดอายุ แล้วถาม DB หา <code>token_version</code> ของ user ด้วย query ทาง primary key ครั้งเดียว · user ถูกลบ หรือ <code>ver</code> ไม่ตรงแล้ว → <code>401</code> · มีแค่การเปลี่ยนรหัสผ่านกับการยึดคืนผ่าน Google ที่เพิ่ม <code>token_version</code> ส่วน logout ไม่เพิ่ม</li>
+  </ol>
+
   <!-- ===== Data model ===== -->
   <h2 id="data-model">Data model <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>มี 5 ตาราง: user มีหลาย notebook และหลาย category ส่วน notebook มีหลาย transaction โดย transaction จะติด category หรือไม่ติดก็ได้ ความเป็นเจ้าของของ transaction ดูผ่าน notebook (ตาราง transactions ไม่มี <code>user_id</code>) · <code>login_throttle</code> แยกออกมาต่างหาก: นับ login ผิดต่ออีเมล ไม่มี FK และลบจริง (ไม่ใช่ soft delete) เพราะเป็นตัวนับอายุสั้น และนับอีเมลที่ไม่มีบัญชีด้วย <code>429</code> จึงไม่บอกว่าอีเมลไหนสมัครไว้</p>
@@ -253,7 +267,7 @@
     <tr><th>Endpoint</th><th>ทำอะไร</th></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/healthz</code></td><td>ตอบ <code>ok</code> ทันทีที่ server ขึ้น ไม่แตะ DB · ใช้กับ Lambda Web Adapter และ smoke test</td></tr>
     <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/register</code></td><td>สมัคร (username, email, password 8–72 byte) → <code>201</code> user · อีเมลซ้ำ → <code>409</code></td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>ตั้ง cookie <code>token</code> (HttpOnly, Secure, SameSite=Strict, 24 ชม.) กับ cookie <code>device</code> (1 ปี) และตอบ <code>{"token": "..."}</code> ไว้ให้ Bruno / curl ใช้ · ผิด → <code>401</code> (ข้อความเดียวกันทั้งอีเมลผิดและรหัสผิด) · browser ที่ไม่เคย login อีเมลนี้ผิดเกิน 10 ครั้งใน 15 นาที → <code>429</code> + <code>Retry-After</code></td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>ตั้ง cookie <code>token</code> (HttpOnly, Secure, SameSite=Strict, 24 ชม.) กับ cookie <code>device</code> (1 ปี) และตอบ <code>{"token": "..."}</code> ไว้ให้ Bruno / curl ใช้ · ผิด → <code>401</code> (ข้อความเดียวกันทั้งอีเมลผิดและรหัสผิด) · browser ที่ไม่เคย login อีเมลนี้สำเร็จ พยายามเกิน 10 ครั้งใน 15 นาที (นับทุกครั้ง แม้รหัสถูก) → <code>429</code> + <code>Retry-After</code></td></tr>
     <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/logout</code></td><td>ลบ cookie <code>token</code> → <code>204</code> · ไม่ต้องมี token · ตัว JWT ยังใช้ได้จนหมดอายุ (แค่ลบสำเนาใน browser)</td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/auth/google/login</code></td><td>ตั้ง cookie <code>oauth_google</code> (state, nonce, PKCE verifier; อายุ 10 นาที) แล้ว <code>302</code> ไปหน้า sign-in ของ Google</td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/auth/google/callback</code></td><td>Google ส่ง browser กลับมาที่นี่: เช็ก state, แลก code, ตรวจ ID token แล้ว login / สมัคร / เอาบัญชีคืน (ดู <a href="#security">Security</a>) · ตอบเป็น <code>302</code> ไปหน้า frontend เสมอ: <code>/management</code>, <code>/account?google=reclaimed</code> หรือ <code>/login?error=…</code></td></tr>
@@ -311,7 +325,7 @@
         <li><b>ยกเลิก token ได้</b>: JWT middleware ถาม DB ทุก request (query ด้วย primary key 1 ครั้ง) ว่า user ยังไม่ถูกลบและ <code>token_version</code> ตรงกับ claim <code>ver</code> · เปลี่ยนรหัสผ่านหรือโดน Google เอาบัญชีคืน → token เก่าทุกตัวได้ <code>401</code> · ลบบัญชีแล้วใช้ต่อไม่ได้ทันที · เทสใน <code>auth_test.go</code> และ <code>bruno/users/</code></li>
         <li>รหัสผ่านใช้ <b>bcrypt</b> ยาว 8–72 byte (bcrypt รับได้ไม่เกิน 72) · <code>PasswordHash</code> และ <code>TokenVersion</code> มี tag <code>json:"-"</code> ไม่มีทางหลุดออกไปใน response · เปลี่ยนรหัสต้องใส่รหัสเดิม (session ที่หลุดไปอย่างเดียวล็อกเจ้าของออกไม่ได้)</li>
         <li>login ผิดได้ error ข้อความเดียวกันทุกกรณี เดาไม่ได้ว่าอีเมลไหนมีในระบบ</li>
-        <li><b>จำกัด login ผิดต่ออีเมล</b> (<code>login_throttle</code>): 10 ครั้งใน 15 นาที กันการเดารหัสบัญชีเดียวจากหลาย IP · browser ที่เคย login อีเมลนั้นสำเร็จมี cookie <code>device</code> (HMAC ของอีเมล) ไม่โดนนับ คนเดารหัสจึงล็อกเจ้าของออกไม่ได้</li>
+        <li><b>จำกัดการ login ต่ออีเมล</b> (<code>login_throttle</code>): นับทุกครั้งที่พยายาม login ก่อนเช็กรหัส เกิน 10 ครั้งใน 15 นาทีได้ <code>429</code> แม้รหัสถูก (login สำเร็จแล้วล้างตัวนับ) กันการเดารหัสบัญชีเดียวจากหลาย IP · browser ที่เคย login อีเมลนั้นสำเร็จมี cookie <code>device</code> (HMAC ของอีเมล) ไม่โดนนับ คนเดารหัสจึงล็อกเจ้าของออกไม่ได้</li>
         <li><b>Rate limit ต่อ IP</b> ที่ register + login + Google login / callback: โควตาเดียวกัน 60 ครั้ง/นาที (กัน bcrypt กิน CPU) · IP มาจาก connection จริง ไม่เชื่อ <code>X-Forwarded-For</code> · บน production มี Vercel Firewall 10 ครั้ง/นาทีต่อ IP เพิ่มอีกชั้น · extract จำกัด 10 ครั้ง/นาทีต่อ user ไม่ให้ใครคนเดียวใช้โควตาฟรีของ Gemini หมด</li>
         <li><b>user id มาจาก JWT เท่านั้น</b> ไม่เคยรับจาก URL หรือ body</li>
         <li>ทุก query กรองตาม user · ข้อมูลของคนอื่นได้ <code>404</code> · มีชุดเทส <code>bruno/crossUser/</code> (bob พยายามอ่าน/แก้/ลบของ alice) · ชุดเทส token ผิดแบบต่างๆ ใน <code>bruno/tokens/</code></li>

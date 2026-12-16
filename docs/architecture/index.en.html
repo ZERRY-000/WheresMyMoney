@@ -97,6 +97,7 @@
       <li><a href="#production">Production</a> <span class="desc">Vercel, AWS Lambda, Neon and the deploy</span></li>
       <li><a href="#components">Level 3: Components</a> <span class="desc">handler → service → repository</span></li>
       <li><a href="#request-flow">One request, end to end</a> <span class="desc">creating a transaction</span></li>
+      <li><a href="#auth-flow">Auth flow</a> <span class="desc">password login, Google sign-in, the JWT check</span></li>
       <li><a href="#data-model">Data model</a> <span class="desc">tables, indexes, constraints</span></li>
       <li><a href="#api">API</a> <span class="desc">every endpoint</span></li>
       <li><a href="#security">Security</a> <span class="desc">what is in place and what is missing</span></li>
@@ -211,6 +212,19 @@
     <li><b>Repository</b>: makes a UUID v7 in Go and runs <code>INSERT … RETURNING</code> (<code>source = 'manual'</code>) → <code>201</code> with the transaction as JSON</li>
   </ol>
 
+  <!-- ===== Auth flow ===== -->
+  <h2 id="auth-flow">Auth flow: password, Google, and the JWT check <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Three diagrams in one picture, in the order a user meets them: (A) log in with a password, (B) sign in with Google, (C) what happens to the token on every later request. Password and Google login both end in <code>issueToken(u)</code>, so the middleware in (C) can't tell them apart. The rules behind each step are in <a href="#security">Security</a> and <a href="#decisions">Decisions</a>.</p>
+  <figure class="diagram">
+    <a href="diagrams/auth-flow.svg"><img src="diagrams/auth-flow.svg" alt="Sequence diagrams of password login, Sign in with Google, and the JWT middleware's check on every logged-in request"></a>
+    <figcaption>diagrams/auth-flow.drawio</figcaption>
+  </figure>
+  <ol>
+    <li><b>Password (A)</b>: a browser without a valid <code>device</code> cookie for this email is counted in <code>login_throttle</code> <i>before</i> the password is checked, so past 10 attempts in 15 minutes even the right password gets <code>429</code> · an unknown email and a wrong password are the same <code>401</code> · success sets the <code>token</code> cookie (24 h) and the <code>device</code> cookie (1 year) and clears the count · register answers <code>201</code> with no cookie</li>
+    <li><b>Google (B)</b>: <code>start</code> puts the state, nonce and PKCE verifier in a signed <code>oauth_google</code> cookie, then redirects to Google · the callback deletes that cookie whatever happens, compares the state, and <code>Exchange</code> trades the code for an ID token whose signature and nonce it checks · then <code>GoogleAuthService.Login</code>: a linked user logs in; otherwise <code>signUp</code> creates a user, takes back the one with the email (only when Google owns it), or refuses · the callback always answers with a <code>302</code> to a frontend page, never JSON</li>
+    <li><b>Every logged-in request (C)</b>: <code>JWT</code> reads the token (an <code>Authorization: Bearer</code> header wins over the cookie), checks it is HS256 and not expired, then asks the DB for the user's <code>token_version</code> in one primary-key query · a deleted user or a <code>ver</code> that no longer matches is a <code>401</code> · only a password change and a Google reclaim raise <code>token_version</code>; logout doesn't</li>
+  </ol>
+
   <!-- ===== Data model ===== -->
   <h2 id="data-model">Data model <a class="top" href="#top">↑ Contents</a></h2>
   <p>Five tables. A user has many notebooks and many categories; a notebook has many transactions; a transaction may or may not have a category. A transaction's owner is found through its notebook (the transactions table has no <code>user_id</code>). <code>login_throttle</code> stands apart: it counts failed logins per email, has no FK and its rows are really deleted (no soft delete), since it is a short-lived counter. It also counts emails with no account, so a <code>429</code> doesn't reveal which emails are registered.</p>
@@ -253,7 +267,7 @@
     <tr><th>Endpoint</th><th>What it does</th></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/healthz</code></td><td>Answers <code>ok</code> as soon as the server is up, never touches the DB · for the Lambda Web Adapter and the smoke test</td></tr>
     <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/register</code></td><td>Sign up (username, email, password 8–72 bytes) → <code>201</code> user · email taken → <code>409</code></td></tr>
-    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>Sets the <code>token</code> cookie (HttpOnly, Secure, SameSite=Strict, 24 h) and the <code>device</code> cookie (1 year), and answers <code>{"token": "..."}</code> for Bruno / curl · wrong → <code>401</code> (same message for an unknown email and a wrong password) · a browser that never logged in to this email, past 10 failures in 15 minutes → <code>429</code> + <code>Retry-After</code></td></tr>
+    <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/login</code></td><td>Sets the <code>token</code> cookie (HttpOnly, Secure, SameSite=Strict, 24 h) and the <code>device</code> cookie (1 year), and answers <code>{"token": "..."}</code> for Bruno / curl · wrong → <code>401</code> (same message for an unknown email and a wrong password) · a browser that never logged in to this email, past 10 attempts in 15 minutes (every attempt counts, even with the right password) → <code>429</code> + <code>Retry-After</code></td></tr>
     <tr><td class="nw"><span class="m m-post">POST</span><code>/auth/logout</code></td><td>Clears the <code>token</code> cookie → <code>204</code> · needs no token · the JWT itself stays valid until it expires (only the browser's copy is removed)</td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/auth/google/login</code></td><td>Sets the <code>oauth_google</code> cookie (state, nonce, PKCE verifier; 10 minutes) and <code>302</code>s to Google's sign-in page</td></tr>
     <tr><td class="nw"><span class="m m-get">GET</span><code>/auth/google/callback</code></td><td>Where Google sends the browser back: checks the state, exchanges the code, verifies the ID token, then logs in / signs up / takes the account back (see <a href="#security">Security</a>) · always a <code>302</code> to a frontend page: <code>/management</code>, <code>/account?google=reclaimed</code> or <code>/login?error=…</code></td></tr>
@@ -311,7 +325,7 @@
         <li><b>Tokens can be revoked</b>: the JWT middleware asks the DB on every request (one primary-key query) whether the user still exists and its <code>token_version</code> matches the <code>ver</code> claim · a password change, or Google taking the account back, makes every older token a <code>401</code> · a deleted account's tokens stop at once · tested in <code>auth_test.go</code> and <code>bruno/users/</code></li>
         <li>Passwords use <b>bcrypt</b>, 8–72 bytes (bcrypt's limit is 72) · <code>PasswordHash</code> and <code>TokenVersion</code> are tagged <code>json:"-"</code>, so they never reach a response · changing the password needs the current one (a stolen session alone can't lock the owner out)</li>
         <li>A failed login always gets the same message, so nobody can probe which emails are registered</li>
-        <li><b>Per-email login limit</b> (<code>login_throttle</code>): 10 failures in 15 minutes, which stops guessing one account's password from many IPs · a browser that has logged in to that email before holds a <code>device</code> cookie (an HMAC of the email) and isn't counted, so a guesser can't lock the owner out</li>
+        <li><b>Per-email login limit</b> (<code>login_throttle</code>): every attempt counts, before the password is checked, so past 10 in 15 minutes even the right password gets <code>429</code> (a successful login clears the count), which stops guessing one account's password from many IPs · a browser that has logged in to that email before holds a <code>device</code> cookie (an HMAC of the email) and isn't counted, so a guesser can't lock the owner out</li>
         <li><b>Per-IP rate limit</b> on register + login + Google login / callback: one shared quota of 60 per minute (keeps bcrypt from eating the CPU) · the IP is the connection's own; <code>X-Forwarded-For</code> is not trusted · production adds the Vercel Firewall, 10 per minute per IP · extract is limited to 10 per minute per user, so no one user spends Gemini's free quota</li>
         <li><b>The user id comes from the JWT only</b>, never from the URL or body</li>
         <li>Every query filters by user; other people's data is a <code>404</code> · test suite <code>bruno/crossUser/</code> (bob tries to read / change / delete alice's data) · bad-token suite in <code>bruno/tokens/</code></li>
