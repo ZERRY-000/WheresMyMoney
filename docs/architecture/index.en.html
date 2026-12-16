@@ -97,6 +97,7 @@
       <li><a href="#production">Production</a> <span class="desc">Vercel, AWS Lambda, Neon and the deploy</span></li>
       <li><a href="#components">Level 3: Components</a> <span class="desc">handler → service → repository</span></li>
       <li><a href="#request-flow">One request, end to end</a> <span class="desc">creating a transaction</span></li>
+      <li><a href="#auth-flow">Auth flow</a> <span class="desc">password login, Google sign-in, the JWT check</span></li>
       <li><a href="#data-model">Data model</a> <span class="desc">tables, indexes, constraints</span></li>
       <li><a href="#api">API</a> <span class="desc">every endpoint</span></li>
       <li><a href="#security">Security</a> <span class="desc">what is in place and what is missing</span></li>
@@ -209,6 +210,19 @@
     <li><b>Handler</b>: <code>:id</code> isn't a UUID, body isn't JSON, <code>type</code> isn't income / expense, topic empty or over 100 characters, detail over 1000, amount ≤ 0 → <code>400</code></li>
     <li><b>Service</b>: the notebook doesn't exist, was deleted or belongs to someone else → <code>404</code> (all three look the same) · the category isn't ours or has the other type → <code>400</code></li>
     <li><b>Repository</b>: makes a UUID v7 in Go and runs <code>INSERT … RETURNING</code> (<code>source = 'manual'</code>) → <code>201</code> with the transaction as JSON</li>
+  </ol>
+
+  <!-- ===== Auth flow ===== -->
+  <h2 id="auth-flow">Auth flow: password, Google, and the JWT check <a class="top" href="#top">↑ Contents</a></h2>
+  <p>Three diagrams in one picture, in the order a user meets them: (A) log in with a password, (B) sign in with Google, (C) what happens to the token on every later request. Password and Google login both end in <code>issueToken(u)</code>, so the middleware in (C) can't tell them apart. The rules behind each step are in <a href="#security">Security</a> and <a href="#decisions">Decisions</a>.</p>
+  <figure class="diagram">
+    <a href="diagrams/auth-flow.svg"><img src="diagrams/auth-flow.svg" alt="Sequence diagrams of password login, Sign in with Google, and the JWT middleware's check on every logged-in request"></a>
+    <figcaption>diagrams/auth-flow.drawio</figcaption>
+  </figure>
+  <ol>
+    <li><b>Password (A)</b>: a browser without a valid <code>device</code> cookie for this email is counted in <code>login_throttle</code> <i>before</i> the password is checked, so past 10 attempts in 15 minutes even the right password gets <code>429</code> · an unknown email and a wrong password are the same <code>401</code> · success sets the <code>token</code> cookie (24 h) and the <code>device</code> cookie (1 year) and clears the count · register answers <code>201</code> with no cookie</li>
+    <li><b>Google (B)</b>: <code>start</code> puts the state, nonce and PKCE verifier in a signed <code>oauth_google</code> cookie, then redirects to Google · the callback deletes that cookie whatever happens, compares the state, and <code>Exchange</code> trades the code for an ID token whose signature and nonce it checks · then <code>GoogleAuthService.Login</code>: a linked user logs in; otherwise <code>signUp</code> creates a user, takes back the one with the email (only when Google owns it), or refuses · the callback always answers with a <code>302</code> to a frontend page, never JSON</li>
+    <li><b>Every logged-in request (C)</b>: <code>JWT</code> reads the token (an <code>Authorization: Bearer</code> header wins over the cookie), checks it is HS256 and not expired, then asks the DB for the user's <code>token_version</code> in one primary-key query · a deleted user or a <code>ver</code> that no longer matches is a <code>401</code> · only a password change and a Google reclaim raise <code>token_version</code>; logout doesn't</li>
   </ol>
 
   <!-- ===== Data model ===== -->

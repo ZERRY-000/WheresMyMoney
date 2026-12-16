@@ -1,0 +1,211 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="auth-flow" name="Auth flow: password, Google, JWT check">
+    <mxGraphModel grid="1" gridSize="5" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="t1" parent="1" vertex="1" value="A · Register and log in with a password" style="text;html=1;align=left;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#333333;">
+          <mxGeometry x="5" y="0" width="900" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="l2" parent="1" vertex="1" value="Browser" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#f5f5f5;strokeColor=#999999;">
+          <mxGeometry x="5" y="40" width="150" height="880" as="geometry" />
+        </mxCell>
+        <mxCell id="l3" parent="1" vertex="1" value="middleware&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:10px&quot;&gt;origin secret, BodyLimit, CORS, SameOriginWrites, authLimit&lt;/span&gt;" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#85BBF0;strokeColor=#5D99CF;">
+          <mxGeometry x="170" y="40" width="150" height="880" as="geometry" />
+        </mxCell>
+        <mxCell id="l4" parent="1" vertex="1" value="AuthHandler" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;">
+          <mxGeometry x="335" y="40" width="150" height="880" as="geometry" />
+        </mxCell>
+        <mxCell id="l5" parent="1" vertex="1" value="AuthService" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#d5e8d4;strokeColor=#82b366;">
+          <mxGeometry x="500" y="40" width="150" height="880" as="geometry" />
+        </mxCell>
+        <mxCell id="l6" parent="1" vertex="1" value="LoginThrottleRepository&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:10px&quot;&gt;table login_throttle&lt;/span&gt;" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#fff2cc;strokeColor=#d6b656;">
+          <mxGeometry x="665" y="40" width="150" height="880" as="geometry" />
+        </mxCell>
+        <mxCell id="l7" parent="1" vertex="1" value="UserService → UserRepository&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:10px&quot;&gt;table users&lt;/span&gt;" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#fff2cc;strokeColor=#d6b656;">
+          <mxGeometry x="830" y="40" width="150" height="880" as="geometry" />
+        </mxCell>
+        <mxCell id="m8" parent="1" edge="1" value="POST /auth/login {email, password}&lt;br&gt;Cookie: device=… (if this browser logged in to the email before)" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="80" y="130" as="sourcePoint" /><mxPoint x="245" y="130" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m9" parent="1" edge="1" value="403 no origin secret (prod) / other origin · 413 body over 64 KB&lt;br&gt;429 per-IP limit (register + login share 60 per minute)" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#b85450;fontColor=#b85450;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="245" y="180" as="sourcePoint" /><mxPoint x="80" y="180" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m10" parent="1" edge="1" value="Login(c)" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="245" y="225" as="sourcePoint" /><mxPoint x="410" y="225" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m11" parent="1" edge="1" value="400 invalid request body / email and password are required" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#b85450;fontColor=#b85450;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="410" y="270" as="sourcePoint" /><mxPoint x="80" y="270" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m12" parent="1" edge="1" value="Login(ctx, email, password, device)" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="410" y="315" as="sourcePoint" /><mxPoint x="575" y="315" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="n13" parent="1" vertex="1" value="knownDevice(email, device)&lt;br&gt;device = HMAC of the email" style="shape=note;whiteSpace=wrap;html=1;size=10;fontSize=11;fillColor=#ffffff;strokeColor=#82b366;align=left;spacingLeft=6;spacingRight=4;">
+          <mxGeometry x="583" y="332" width="160" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="m14" parent="1" edge="1" value="Attempt(ctx, email, 15 min)&lt;br&gt;only from an unknown device" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="575" y="420" as="sourcePoint" /><mxPoint x="740" y="420" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="n15" parent="1" vertex="1" value="one statement:&lt;br&gt;INSERT … ON CONFLICT&lt;br&gt;DO UPDATE, DB now()" style="shape=note;whiteSpace=wrap;html=1;size=10;fontSize=11;fillColor=#ffffff;strokeColor=#d6b656;align=left;spacingLeft=6;spacingRight=4;">
+          <mxGeometry x="748" y="435" width="150" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="m16" parent="1" edge="1" value="429 too many failed logins for this account + Retry-After (count over 10)" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#b85450;fontColor=#b85450;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="575" y="530" as="sourcePoint" /><mxPoint x="80" y="530" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m17" parent="1" edge="1" value="GetByEmail(ctx, email)" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="575" y="580" as="sourcePoint" /><mxPoint x="905" y="580" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="n18" parent="1" vertex="1" value="bcrypt.CompareHashAndPassword&lt;br&gt;(no password → never matches)" style="shape=note;whiteSpace=wrap;html=1;size=10;fontSize=11;fillColor=#ffffff;strokeColor=#82b366;align=left;spacingLeft=6;spacingRight=4;">
+          <mxGeometry x="583" y="595" width="180" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="m19" parent="1" edge="1" value="401 invalid email or password (unknown email and wrong password look the same)" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#b85450;fontColor=#b85450;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="575" y="680" as="sourcePoint" /><mxPoint x="80" y="680" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m20" parent="1" edge="1" value="Clear(ctx, email)&lt;br&gt;only from an unknown device" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="575" y="730" as="sourcePoint" /><mxPoint x="740" y="730" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="n21" parent="1" vertex="1" value="issueToken(u): HS256&lt;br&gt;sub = user id, ver = token_version&lt;br&gt;exp = now + 24 h" style="shape=note;whiteSpace=wrap;html=1;size=10;fontSize=11;fillColor=#ffffff;strokeColor=#82b366;align=left;spacingLeft=6;spacingRight=4;">
+          <mxGeometry x="583" y="748" width="185" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="m22" parent="1" edge="1" value="200 {&quot;token&quot;: &quot;…&quot;} (for Bruno / curl)&lt;br&gt;Set-Cookie: token (HttpOnly, Secure, SameSite=Strict, 24 h)&lt;br&gt;Set-Cookie: device (HMAC of the email, 1 year)" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#2d7a3a;fontColor=#2d7a3a;fontStyle=1;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="410" y="875" as="sourcePoint" /><mxPoint x="80" y="875" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="n23" parent="1" vertex="1" value="&lt;b&gt;POST /auth/register&lt;/b&gt;&lt;br&gt;same middleware → AuthHandler.Register → AuthService.Register → UserService.Create (bcrypt)&lt;br&gt;400 invalid email / password not 8–72 bytes · 409 email already taken · 201 user, no cookie: log in next" style="shape=note;whiteSpace=wrap;html=1;size=10;fontSize=11;fillColor=#ffffff;strokeColor=#6c8ebf;align=left;spacingLeft=6;spacingRight=4;">
+          <mxGeometry x="990" y="130" width="230" height="125" as="geometry" />
+        </mxCell>
+        <mxCell id="t24" parent="1" vertex="1" value="B · Sign in with Google (and linking Google from Account)" style="text;html=1;align=left;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#333333;">
+          <mxGeometry x="5" y="960" width="900" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="l25" parent="1" vertex="1" value="Browser" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#f5f5f5;strokeColor=#999999;">
+          <mxGeometry x="5" y="1000" width="150" height="1110" as="geometry" />
+        </mxCell>
+        <mxCell id="l26" parent="1" vertex="1" value="Google&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:10px&quot;&gt;accounts.google.com&lt;/span&gt;" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#8C8496;strokeColor=#736782;fontColor=#ffffff;">
+          <mxGeometry x="170" y="1000" width="150" height="1110" as="geometry" />
+        </mxCell>
+        <mxCell id="l27" parent="1" vertex="1" value="GoogleAuthHandler" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;">
+          <mxGeometry x="335" y="1000" width="150" height="1110" as="geometry" />
+        </mxCell>
+        <mxCell id="l28" parent="1" vertex="1" value="GoogleOIDC&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:10px&quot;&gt;service/google_oidc.go&lt;/span&gt;" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#d5e8d4;strokeColor=#82b366;">
+          <mxGeometry x="500" y="1000" width="150" height="1110" as="geometry" />
+        </mxCell>
+        <mxCell id="l29" parent="1" vertex="1" value="GoogleAuthService" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#d5e8d4;strokeColor=#82b366;">
+          <mxGeometry x="665" y="1000" width="150" height="1110" as="geometry" />
+        </mxCell>
+        <mxCell id="l30" parent="1" vertex="1" value="UserRepository&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:10px&quot;&gt;table users&lt;/span&gt;" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#fff2cc;strokeColor=#d6b656;">
+          <mxGeometry x="830" y="1000" width="150" height="1110" as="geometry" />
+        </mxCell>
+        <mxCell id="m31" parent="1" edge="1" value="GET /auth/google/login&lt;br&gt;(or GET /auth/google/link, logged in: mode link + uid)" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="80" y="1090" as="sourcePoint" /><mxPoint x="410" y="1090" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="n32" parent="1" vertex="1" value="start(c, mode, uid)&lt;br&gt;rand state, nonce, PKCE verifier&lt;br&gt;→ JWT, aud oauth_google, 10 min" style="shape=note;whiteSpace=wrap;html=1;size=10;fontSize=11;fillColor=#ffffff;strokeColor=#6c8ebf;align=left;spacingLeft=6;spacingRight=4;">
+          <mxGeometry x="418" y="1108" width="205" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="m33" parent="1" edge="1" value="AuthCodeURL(state, nonce, verifier)" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="410" y="1200" as="sourcePoint" /><mxPoint x="575" y="1200" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m34" parent="1" edge="1" value="302 to Google (state, nonce, S256 challenge, prompt=select_account)&lt;br&gt;Set-Cookie: oauth_google (HttpOnly, SameSite=Lax, 10 min)" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="410" y="1250" as="sourcePoint" /><mxPoint x="80" y="1250" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m35" parent="1" edge="1" value="sign in, pick the account" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="80" y="1295" as="sourcePoint" /><mxPoint x="245" y="1295" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m36" parent="1" edge="1" value="302 /auth/google/callback?code=…&amp;state=…" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="245" y="1335" as="sourcePoint" /><mxPoint x="80" y="1335" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m37" parent="1" edge="1" value="GET /auth/google/callback?code=…&amp;state=…&lt;br&gt;Cookie: oauth_google" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="80" y="1390" as="sourcePoint" /><mxPoint x="410" y="1390" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="n38" parent="1" vertex="1" value="readState(c): HS256, aud, exp&lt;br&gt;delete the cookie (used once)&lt;br&gt;ConstantTimeCompare(state)" style="shape=note;whiteSpace=wrap;html=1;size=10;fontSize=11;fillColor=#ffffff;strokeColor=#6c8ebf;align=left;spacingLeft=6;spacingRight=4;">
+          <mxGeometry x="418" y="1408" width="205" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="m39" parent="1" edge="1" value="302 /login?error=google (no / bad cookie or state) · google_cancelled" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#b85450;fontColor=#b85450;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="410" y="1505" as="sourcePoint" /><mxPoint x="80" y="1505" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m40" parent="1" edge="1" value="Exchange(ctx, code, verifier, nonce)" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="410" y="1550" as="sourcePoint" /><mxPoint x="575" y="1550" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m41" parent="1" edge="1" value="token endpoint: code + client secret + PKCE verifier" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="575" y="1590" as="sourcePoint" /><mxPoint x="245" y="1590" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m42" parent="1" edge="1" value="id_token" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="245" y="1630" as="sourcePoint" /><mxPoint x="575" y="1630" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="n43" parent="1" vertex="1" value="verifier.Verify: signature,&lt;br&gt;aud, iss, exp · nonce matches&lt;br&gt;→ GoogleClaims" style="shape=note;whiteSpace=wrap;html=1;size=10;fontSize=11;fillColor=#ffffff;strokeColor=#82b366;align=left;spacingLeft=6;spacingRight=4;">
+          <mxGeometry x="583" y="1648" width="175" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="m44" parent="1" edge="1" value="302 …?error=google (exchange or verify failed)" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#b85450;fontColor=#b85450;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="410" y="1745" as="sourcePoint" /><mxPoint x="80" y="1745" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m45" parent="1" edge="1" value="Login(ctx, claims)&lt;br&gt;(mode link: Link(ctx, uid, claims))" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="410" y="1800" as="sourcePoint" /><mxPoint x="740" y="1800" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m46" parent="1" edge="1" value="GetByGoogleSub(ctx, sub)" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="740" y="1845" as="sourcePoint" /><mxPoint x="905" y="1845" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m47" parent="1" edge="1" value="not linked → signUp: GetByEmail&lt;br&gt;→ ReclaimForGoogle or CreateGoogle" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="740" y="1895" as="sourcePoint" /><mxPoint x="905" y="1895" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="n48" parent="1" vertex="1" value="issueToken(u)&lt;br&gt;same as password login" style="shape=note;whiteSpace=wrap;html=1;size=10;fontSize=11;fillColor=#ffffff;strokeColor=#82b366;align=left;spacingLeft=6;spacingRight=4;">
+          <mxGeometry x="748" y="1912" width="150" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="n49" parent="1" vertex="1" value="&lt;b&gt;signUp&lt;/b&gt; (no user has this Google sub)&lt;br&gt;• email_verified false → ErrGoogleEmailNotVerified&lt;br&gt;• new email → CreateGoogle (no password)&lt;br&gt;• email taken and Google owns it (@gmail.com or a Workspace hd) → ReclaimForGoogle: google_sub = sub, password_hash = NULL, token_version + 1, one UPDATE&lt;br&gt;• email taken, any other email → ErrGoogleEmailTaken&lt;br&gt;&lt;b&gt;Link&lt;/b&gt;: sub already on another user → ErrGoogleAlreadyLinked · else SetGoogleSub · no new token" style="shape=note;whiteSpace=wrap;html=1;size=10;fontSize=11;fillColor=#ffffff;strokeColor=#82b366;align=left;spacingLeft=6;spacingRight=4;">
+          <mxGeometry x="990" y="1800" width="300" height="165" as="geometry" />
+        </mxCell>
+        <mxCell id="m50" parent="1" edge="1" value="302 /login?error=google_email_taken / google_email_unverified&lt;br&gt;link: /account?error=google_already_linked" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#b85450;fontColor=#b85450;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="410" y="2000" as="sourcePoint" /><mxPoint x="80" y="2000" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m51" parent="1" edge="1" value="302 /management (reclaimed: /account?google=reclaimed · link: /account?google=linked)&lt;br&gt;Set-Cookie: token + device, as in password login (not for a link)" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#2d7a3a;fontColor=#2d7a3a;fontStyle=1;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="410" y="2065" as="sourcePoint" /><mxPoint x="80" y="2065" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="t52" parent="1" vertex="1" value="C · Every request to a 🔒 route: the JWT middleware" style="text;html=1;align=left;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#333333;">
+          <mxGeometry x="5" y="2150" width="900" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="l53" parent="1" vertex="1" value="Browser" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#f5f5f5;strokeColor=#999999;">
+          <mxGeometry x="5" y="2190" width="150" height="500" as="geometry" />
+        </mxCell>
+        <mxCell id="l54" parent="1" vertex="1" value="JWT&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:10px&quot;&gt;middleware/auth.go&lt;/span&gt;" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#85BBF0;strokeColor=#5D99CF;">
+          <mxGeometry x="170" y="2190" width="150" height="500" as="geometry" />
+        </mxCell>
+        <mxCell id="l55" parent="1" vertex="1" value="UserService → UserRepository" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#fff2cc;strokeColor=#d6b656;">
+          <mxGeometry x="335" y="2190" width="150" height="500" as="geometry" />
+        </mxCell>
+        <mxCell id="l56" parent="1" vertex="1" value="PostgreSQL" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#1168BD;strokeColor=#0B4884;fontColor=#ffffff;">
+          <mxGeometry x="500" y="2190" width="150" height="500" as="geometry" />
+        </mxCell>
+        <mxCell id="l57" parent="1" vertex="1" value="Handler&lt;br&gt;&lt;span style=&quot;font-weight:normal;font-size:10px&quot;&gt;any 🔒 route&lt;/span&gt;" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=0;collapsible=0;recursiveResize=0;outlineConnect=0;size=50;fontStyle=1;fontSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;">
+          <mxGeometry x="665" y="2190" width="150" height="500" as="geometry" />
+        </mxCell>
+        <mxCell id="m58" parent="1" edge="1" value="GET /users/me (any 🔒 route)&lt;br&gt;Cookie: token=… (an Authorization: Bearer header wins)" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="80" y="2280" as="sourcePoint" /><mxPoint x="245" y="2280" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="n59" parent="1" vertex="1" value="tokenFrom(c)&lt;br&gt;ParseWithClaims: HS256 only,&lt;br&gt;exp required, sub is a UUID" style="shape=note;whiteSpace=wrap;html=1;size=10;fontSize=11;fillColor=#ffffff;strokeColor=#5D99CF;align=left;spacingLeft=6;spacingRight=4;">
+          <mxGeometry x="253" y="2298" width="180" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="m60" parent="1" edge="1" value="401 missing or malformed token&lt;br&gt;invalid or expired token · invalid token subject" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#b85450;fontColor=#b85450;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="245" y="2405" as="sourcePoint" /><mxPoint x="80" y="2405" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m61" parent="1" edge="1" value="TokenVersion(ctx, id)" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="245" y="2450" as="sourcePoint" /><mxPoint x="410" y="2450" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m62" parent="1" edge="1" value="SELECT token_version FROM users&lt;br&gt;WHERE id = $1 AND is_delete = FALSE" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="410" y="2495" as="sourcePoint" /><mxPoint x="575" y="2495" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m63" parent="1" edge="1" value="401 user no longer exists (deleted)" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#b85450;fontColor=#b85450;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="245" y="2545" as="sourcePoint" /><mxPoint x="80" y="2545" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m64" parent="1" edge="1" value="401 token revoked, log in again (ver ≠ token_version)" style="endArrow=open;endSize=10;html=1;fontSize=11;dashed=1;strokeColor=#b85450;fontColor=#b85450;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="245" y="2590" as="sourcePoint" /><mxPoint x="80" y="2590" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="m65" parent="1" edge="1" value="next(c), user id in context" style="endArrow=block;endFill=1;html=1;fontSize=11;strokeColor=#333333;verticalAlign=bottom;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="245" y="2640" as="sourcePoint" /><mxPoint x="740" y="2640" as="targetPoint" /></mxGeometry>
+        </mxCell>
+        <mxCell id="n66" parent="1" vertex="1" value="&lt;b&gt;What raises token_version&lt;/b&gt; (every older token → 401)&lt;br&gt;• PUT /users/me/password: SetPassword; the device that asked gets a new token&lt;br&gt;• Google reclaim: ReclaimForGoogle&lt;br&gt;Logout only clears the cookie; it doesn't raise it." style="shape=note;whiteSpace=wrap;html=1;size=10;fontSize=11;fillColor=#ffffff;strokeColor=#5D99CF;align=left;spacingLeft=6;spacingRight=4;">
+          <mxGeometry x="825" y="2280" width="300" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" parent="1" vertex="1" value="solid = call / request &amp;nbsp;·&amp;nbsp; black dashed = response or redirect &amp;nbsp;·&amp;nbsp; &lt;span style=&quot;color:#b85450&quot;&gt;red dashed&lt;/span&gt; = error response &amp;nbsp;·&amp;nbsp; &lt;span style=&quot;color:#2d7a3a&quot;&gt;green dashed&lt;/span&gt; = success" style="text;html=1;align=center;verticalAlign=middle;fontSize=11;fontColor=#707070;whiteSpace=wrap;">
+          <mxGeometry x="105" y="2705" width="1000" height="22" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

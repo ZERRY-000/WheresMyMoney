@@ -97,6 +97,7 @@
       <li><a href="#production">Production</a> <span class="desc">Vercel, AWS Lambda, Neon และการ deploy</span></li>
       <li><a href="#components">Level 3: Components</a> <span class="desc">handler → service → repository</span></li>
       <li><a href="#request-flow">ตัวอย่าง request หนึ่งตัว</a> <span class="desc">สร้าง transaction ตั้งแต่ต้นจนจบ</span></li>
+      <li><a href="#auth-flow">Auth flow</a> <span class="desc">login ด้วยรหัสผ่าน, Google, การเช็ก JWT</span></li>
       <li><a href="#data-model">Data model</a> <span class="desc">ตาราง, index, constraint</span></li>
       <li><a href="#api">API</a> <span class="desc">endpoint ทั้งหมด</span></li>
       <li><a href="#security">Security</a> <span class="desc">มีอะไรแล้ว ยังขาดอะไร</span></li>
@@ -209,6 +210,19 @@
     <li><b>Handler</b>: <code>:id</code> ไม่ใช่ UUID, body ไม่ใช่ JSON, <code>type</code> ไม่ใช่ income / expense, topic ว่างหรือยาวเกิน 100 ตัวอักษร, detail ยาวเกิน 1000, amount ≤ 0 → <code>400</code></li>
     <li><b>Service</b>: notebook ไม่มีอยู่, ถูกลบไปแล้ว หรือเป็นของคนอื่น → <code>404</code> (ทั้ง 3 กรณีตอบเหมือนกัน) · category ไม่ใช่ของเรา หรือ type ไม่ตรง → <code>400</code></li>
     <li><b>Repository</b>: สร้าง UUID v7 ใน Go แล้ว <code>INSERT … RETURNING</code> (<code>source = 'manual'</code>) → <code>201</code> พร้อม JSON ของ transaction</li>
+  </ol>
+
+  <!-- ===== Auth flow ===== -->
+  <h2 id="auth-flow">Auth flow: รหัสผ่าน, Google และการเช็ก JWT <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>รูปเดียวมี 3 diagram เรียงตามลำดับที่ผู้ใช้เจอ: (A) login ด้วยรหัสผ่าน (B) Sign in with Google (C) token ถูกเช็กยังไงในทุก request หลังจากนั้น · ทั้ง login ด้วยรหัสผ่านและ Google จบที่ <code>issueToken(u)</code> เหมือนกัน middleware ใน (C) จึงแยกไม่ออกว่ามาจากทางไหน · เหตุผลของแต่ละขั้นอยู่ใน <a href="#security">Security</a> และ <a href="#decisions">Decisions</a></p>
+  <figure class="diagram">
+    <a href="diagrams/auth-flow.svg"><img src="diagrams/auth-flow.svg" alt="Sequence diagram ของ login ด้วยรหัสผ่าน, Sign in with Google และการเช็ก token ของ JWT middleware ในทุก request ที่ต้อง login"></a>
+    <figcaption>diagrams/auth-flow.drawio</figcaption>
+  </figure>
+  <ol>
+    <li><b>รหัสผ่าน (A)</b>: browser ที่ไม่มี <code>device</code> cookie ที่ถูกต้องของอีเมลนี้จะถูกนับใน <code>login_throttle</code> <i>ก่อน</i>เช็กรหัสผ่าน ดังนั้นเกิน 10 ครั้งใน 15 นาที ต่อให้รหัสถูกก็ได้ <code>429</code> · อีเมลที่ไม่มีอยู่กับรหัสผิดได้ <code>401</code> เหมือนกัน · สำเร็จแล้วได้ <code>token</code> cookie (24 ชม.) และ <code>device</code> cookie (1 ปี) และล้างตัวนับ · register ตอบ <code>201</code> โดยไม่ตั้ง cookie</li>
+    <li><b>Google (B)</b>: <code>start</code> เก็บ state, nonce และ PKCE verifier ไว้ใน <code>oauth_google</code> cookie ที่เซ็นไว้ แล้ว redirect ไป Google · callback ลบ cookie นั้นทิ้งเสมอ เทียบ state แล้ว <code>Exchange</code> แลก code เป็น ID token พร้อมเช็กลายเซ็นและ nonce · จากนั้น <code>GoogleAuthService.Login</code>: ถ้ามี user ที่ผูกไว้แล้วก็ login เลย ถ้าไม่มี <code>signUp</code> จะสร้าง user ใหม่, ยึดคืน user ที่มีอีเมลนั้น (เฉพาะเมื่อ Google เป็นเจ้าของอีเมล) หรือปฏิเสธ · callback ตอบเป็น <code>302</code> ไปหน้า frontend เสมอ ไม่เคยตอบ JSON</li>
+    <li><b>ทุก request ที่ต้อง login (C)</b>: <code>JWT</code> อ่าน token (header <code>Authorization: Bearer</code> ชนะ cookie) เช็กว่าเป็น HS256 และยังไม่หมดอายุ แล้วถาม DB หา <code>token_version</code> ของ user ด้วย query ทาง primary key ครั้งเดียว · user ถูกลบ หรือ <code>ver</code> ไม่ตรงแล้ว → <code>401</code> · มีแค่การเปลี่ยนรหัสผ่านกับการยึดคืนผ่าน Google ที่เพิ่ม <code>token_version</code> ส่วน logout ไม่เพิ่ม</li>
   </ol>
 
   <!-- ===== Data model ===== -->
