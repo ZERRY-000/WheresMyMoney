@@ -8,3 +8,6 @@ _script
 *.tfstate
 *.tfstate.*
 *.tfplan
+
+# draw.io desktop backup files
+*.drawio.bkp

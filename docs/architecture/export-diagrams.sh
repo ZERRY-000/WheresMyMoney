@@ -28,3 +28,7 @@ for f in *.drawio; do
 done
 # the ER diagram stays at docs/er-diagram.drawio (CLAUDE.md points there)
 export_svg ../../er-diagram.drawio er-diagram.svg
+
+# system-architecture uses Anuphan (a Google font): embed it, cut down to the characters
+# the diagram uses, so it shows the same everywhere. Needs Node and internet access.
+node ../embed-fonts.mjs system-architecture.svg Anuphan
