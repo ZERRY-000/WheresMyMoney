@@ -103,8 +103,11 @@ func TestExtractedRows(t *testing.T) {
 		!lunch.OccurredAt.Equal(time.Date(2026, 12, 13, 12, 30, 0, 0, exportZone)) {
 		t.Errorf("lunch = %+v", lunch)
 	}
-	if refund.Row != 2 || !refund.OccurredAt.Equal(time.Date(2026, 12, 14, 0, 0, 0, 0, exportZone)) || refund.Detail == nil || *refund.Detail != "ref 123" {
-		t.Errorf("a row without a date is dated today: %+v", refund)
+	if refund.Row != 2 || !refund.OccurredAt.Equal(time.Date(2026, 12, 14, 9, 30, 0, 0, exportZone)) || refund.Detail == nil || *refund.Detail != "ref 123" {
+		t.Errorf("a row without a date is dated now: %+v", refund)
+	}
+	if !taxi.OccurredAt.Equal(time.Date(2026, 12, 13, 9, 30, 0, 0, exportZone)) {
+		t.Errorf("a date without a time gets now's time of day: %+v", taxi)
 	}
 	if taxi.CategoryID != nil || len(taxi.Warnings) != 1 || !strings.Contains(taxi.Warnings[0], "income category") {
 		t.Errorf("a category of the other type is left empty with a warning: %+v", taxi)

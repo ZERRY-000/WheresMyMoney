@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -107,7 +108,8 @@ func (h *TransactionHandler) Extract(c *echo.Context) error {
 }
 
 // extractedRows checks the model's rows like the rows of an imported file. A row with no date
-// is dated today (the prompt asks for that already; this covers a model that forgets).
+// is dated today (the prompt asks for that already; this covers a model that forgets), and a
+// date without a time gets the current time of day, like a row added by hand, not midnight.
 func extractedRows(rows []service.ExtractedRow, categories []model.Category, now time.Time) importResponse {
 	byName := map[string]model.Category{}
 	for _, c := range categories {
@@ -115,9 +117,7 @@ func extractedRows(rows []service.ExtractedRow, categories []model.Category, now
 	}
 	res := importResponse{Items: []importItem{}, Errors: []importRowError{}}
 	for i, r := range rows {
-		if strings.TrimSpace(r.Date) == "" {
-			r.Date = now.Format("2006-01-02")
-		}
+		r.Date = withTimeOfDay(strings.TrimSpace(r.Date), now)
 		fields := map[string]string{"date": r.Date, "type": r.Type, "category": r.Category, "topic": r.Topic, "detail": r.Detail, "amount": r.Amount}
 		cell := func(name string) string { return strings.TrimSpace(fields[name]) }
 		item, err := parseImportRow(cell, byName)
@@ -129,4 +129,19 @@ func extractedRows(rows []service.ExtractedRow, categories []model.Category, now
 		res.Items = append(res.Items, item)
 	}
 	return res
+}
+
+// withTimeOfDay fills in what the model left out: a blank date becomes now, and a day without
+// a time (2026-12-13 or 13/12/2026) gets now's hour and minute. Anything else is left for
+// parseImportDate to read or reject.
+func withTimeOfDay(date string, now time.Time) string {
+	if date == "" {
+		return now.Format("2006-01-02 15:04")
+	}
+	for _, re := range []*regexp.Regexp{isoDate, dmyDate} {
+		if p := re.FindStringSubmatch(date); p != nil && p[4] == "" {
+			return date + now.Format(" 15:04")
+		}
+	}
+	return date
 }
