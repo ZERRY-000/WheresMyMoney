@@ -47,11 +47,14 @@ function CategoryDonuts({ filter }: { filter: TransactionFilter }) {
       ) : totals.isError ? (
         <Empty>Could not load the totals.</Empty>
       ) : (
-        <div className="grid gap-8 sm:grid-cols-2">
-          {(['expense', 'income'] as const).map((type) => (
-            <TypeDonut key={type} type={type} totals={totals.data.filter((t) => t.type === type)} />
-          ))}
-        </div>
+        <>
+          <div className="grid gap-8 sm:grid-cols-2">
+            {(['expense', 'income'] as const).map((type) => (
+              <TypeDonut key={type} type={type} totals={totals.data.filter((t) => t.type === type)} />
+            ))}
+          </div>
+          <NetLine net={totals.data.reduce((a, t) => a + (t.type === 'income' ? t.amount : -t.amount), 0)} />
+        </>
       )}
     </Card>
   )
@@ -106,6 +109,19 @@ function TypeDonut({ type, totals }: { type: TxType; totals: CategoryTotal[] }) 
         </>
       )}
     </section>
+  )
+}
+
+/** Income minus expense for the range, in one line under the donuts. */
+function NetLine({ net }: { net: number }) {
+  return (
+    <p className="mt-4 flex items-baseline justify-between border-t border-neutral-200 pt-3 text-base">
+      <span className="font-medium">Net total</span>
+      <span className={cn('font-medium tabular-nums', net > 0 ? 'text-money-in' : net < 0 && 'text-money-out')}>
+        {net > 0 ? '+' : net < 0 ? '−' : ''}
+        {formatSatang(Math.abs(net))}
+      </span>
+    </p>
   )
 }
 
