@@ -1,4 +1,4 @@
-<!--config {"lang": "th", "title": "handler/transaction_extract.go", "documented": ["maxExtractBytes", "maxExtractTextLen", "extractTimeout", "extractTypes", "WithExtractor", "extractedRows"], "pkgs": ["context", "errors", "io", "http", "slices", "strings", "time", "utf8", "echo", "middleware", "model", "service"]} -->
+<!--config {"lang": "th", "title": "handler/transaction_extract.go", "documented": ["maxExtractBytes", "maxExtractTextLen", "extractTimeout", "extractTypes", "WithExtractor", "extractedRows", "withTimeOfDay"], "pkgs": ["context", "errors", "io", "http", "regexp", "slices", "strings", "time", "utf8", "echo", "middleware", "model", "service"]} -->
   <h1><code>handler/transaction_extract.go</code></h1>
   <p class="sub">ไฟล์: <code>backend/internal/handler/transaction_extract.go</code> · <a href="transaction_extract.en.html">English</a></p>
   <p>handler <code>POST /notebooks/:id/transactions/extract</code> ("Read with AI"): ให้ AI model อ่านรายการเงินจากโน้ต รูป หรือ PDF ที่ user ส่งมา แล้วตอบเป็นรายการทีละแถว <b>ไม่บันทึกอะไรลง DB</b>
@@ -23,6 +23,8 @@
         <span class="desc">ตรวจโน้ตและไฟล์ ถาม model แล้วตอบ 200 พร้อมแถวที่ตรวจแล้ว</span></li>
       <li><a href="#extractedRows"><code>extractedRows(rows []service.ExtractedRow, categories []model.Category, now time.Time) importResponse</code></a>
         <span class="desc">แถวจาก model → <code>{ items, errors }</code> ด้วยการตรวจแถวแบบ import</span></li>
+      <li><a href="#withTimeOfDay"><code>withTimeOfDay(date string, now time.Time) string</code></a>
+        <span class="desc">เติมวันที่ว่าง หรือวันที่ที่ไม่มีเวลา ด้วยเวลาตอนนี้</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
         <span class="desc">ผูก route, ต่อใน main.go, เรียกจาก curl, เรียกจาก frontend</span></li>
     </ul>
@@ -53,7 +55,7 @@
 
   <h2 id="Extract"><code>(h *TransactionHandler) Extract(c *echo.Context) error</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>อ่าน multipart field <code>text</code> (โน้ต) <code>file</code> (รูปหรือ PDF เช่น ใบเสร็จ หรือสลิปโอนเงิน) และ <code>each_item</code> ถาม model แล้วตอบ <code>200</code> พร้อมแถว ต้องมี <code>text</code> หรือ <code>file</code> อย่างน้อยหนึ่งอย่าง ส่งทั้งคู่ก็ได้ <code>each_item=true</code> ทำให้ใบเสร็จออกมาหนึ่งแถวต่อสินค้าหนึ่งรายการ แทนที่จะเป็นแถวเดียวของยอดรวม</p>
-  {{code:backend/internal/handler/transaction_extract.go:37-107:s1=45-78,s2=79-88,s3=90-97,s4=98-106}}
+  {{code:backend/internal/handler/transaction_extract.go:38-108:s1=46-79,s2=80-89,s3=91-98,s4=99-107}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>id สมุดไม่ใช่ UUID → <span class="err">400</span> <code>invalid notebook id</code> อ่านไฟล์ก่อน เพราะ <code>FormFile</code> เป็นตัว parse multipart body จึงรายงาน body ที่เกิน limit ของ route (<span class="err">413</span>) ได้ ส่วน <code>FormValue</code> จะกลืน error นี้ไป ไม่มี field <code>file</code> หรือ body ไม่ใช่ multipart ถือว่าโอเค (มีแต่โน้ต) อ่านไม่ได้ด้วยเหตุอื่น → <span class="err">400</span> <code>cannot read file</code> ไฟล์เกิน 4 MB → <span class="err">413</span> <code>file must be at most 4 MB</code> ดูชนิดจากเนื้อไฟล์ ไม่อยู่ใน <code>extractTypes</code> → <span class="err">400</span> <code>file must be a JPEG, PNG or WebP picture, or a PDF</code></span></li>
@@ -78,17 +80,17 @@
 
   <h2 id="extractedRows"><code>extractedRows(rows []service.ExtractedRow, categories []model.Category, now time.Time) importResponse</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>แปลงแถวจาก model เป็น <a href="transaction_import.html#importResponse"><code>importResponse</code></a> ตัวเดียวกับที่ import ตอบ โดยส่งทีละแถวให้ <a href="transaction_import.html#parseImportRow"><code>parseImportRow</code></a> ของ import ผลจาก model จึงไม่ได้รับความเชื่อถือมากกว่าช่องใน CSV: แปลงวันที่และยอดแบบเดียวกัน <code>validate</code> ตัวเดียวกัน จับคู่ category และ warning แบบเดียวกัน</p>
-  {{code:backend/internal/handler/transaction_extract.go:109-132:s1=112-116,s2=117-122,s3=123-130}}
+  {{code:backend/internal/handler/transaction_extract.go:110-132:s1=114-118,s2=119-122,s3=123-130}}
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>ทำ map จาก <code>type|ชื่อตัวเล็ก</code> ไป category แบบเดียวกับ <code>parseImport</code> และเริ่มทั้งสองลิสต์เป็น slice ว่าง (JSON ได้ <code>[]</code> ไม่ใช่ <code>null</code>)</span></li>
-    <li class="s2"><span class="badge">2</span><span>แถวที่วันที่ว่างได้วันที่วันนี้ (<code>YYYY-MM-DD</code> จึงเป็นเที่ยงคืน) prompt ขอไว้แล้ว ตรงนี้กันไว้เผื่อ model ลืม แล้วใส่ field ของแถวลง map ให้ <code>cell</code> คืนค่าที่ trim แล้ว</span></li>
+    <li class="s2"><span class="badge">2</span><span><a href="#withTimeOfDay"><code>withTimeOfDay</code></a> เติมวันที่ให้: วันที่ว่างได้เวลาตอนนี้ (prompt ขอวันนี้ไว้แล้ว ตรงนี้กันไว้เผื่อ model ลืม) วันที่ที่ไม่มีเวลาได้ชั่วโมงและนาทีของตอนนี้ จะได้ไม่ถูกบันทึกเป็นเที่ยงคืน แล้วใส่ field ของแถวลง map ให้ <code>cell</code> คืนค่าที่ trim แล้ว</span></li>
     <li class="s3"><span class="badge">3</span><span><code>parseImportRow</code> อ่านแถว: ยอด (ข้อความบาท เช่น <code>"1,234.50"</code>) แปลงเป็นสตางค์ด้วย <a href="transaction_import.html#parseAmount"><code>parseAmount</code></a> โดยไม่ผ่าน float วันที่ผ่าน <a href="transaction_import.html#parseImportDate"><code>parseImportDate</code></a> สำเร็จเข้า <code>Items</code> ไม่สำเร็จเข้า <code>Errors</code> เลขแถวคือ <code>i + 1</code> คือลำดับในลิสต์ของ model</span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
     <tr><td><code>rows</code></td><td>สิ่งที่ model เขียนมา</td></tr>
-    <tr><td><code>now</code></td><td>วันนี้แบบเวลาไทย สำหรับแถวที่ไม่มีวันที่</td></tr>
+    <tr><td><code>now</code></td><td>ตอนนี้แบบเวลาไทย สำหรับแถวที่ไม่มีวันที่หรือไม่มีเวลา</td></tr>
     <tr><td><code>byName</code></td><td><code>type|ชื่อตัวเล็ก</code> → category</td></tr>
     <tr><td><code>fields</code></td><td>แถวในรูปชื่อคอลัมน์ → ข้อความ ใช้ชื่อเดียวกับที่ <code>cell</code> ของ import ใช้</td></tr>
     <tr><td><code>cell</code></td><td>อ่าน field หนึ่งของแถว แบบ trim แล้ว</td></tr>
@@ -97,12 +99,25 @@
   <div class="table-wrap"><table>
     <tr><th>แถวจาก model</th><th>ผล (now = 2026-12-14 09:30)</th></tr>
     <tr><td><code>2026-12-13 12:30</code>, expense, <code>food</code>, ยอด <code>1,234.50</code></td><td>item แถว 1 <code>123450</code> สตางค์ ได้ category Food (ชื่อจับคู่แบบไม่สนตัวพิมพ์เล็กใหญ่)</td></tr>
-    <tr><td>วันที่ <code>""</code>, income, ยอด <code>20</code></td><td>item วันที่ <code>2026-12-14T00:00:00+07:00</code></td></tr>
+    <tr><td>วันที่ <code>""</code>, income, ยอด <code>20</code></td><td>item วันที่ <code>2026-12-14T09:30:00+07:00</code></td></tr>
+    <tr><td><code>2026-12-13</code> (ไม่มีเวลา)</td><td>item วันที่ <code>2026-12-13T09:30:00+07:00</code></td></tr>
     <tr><td>expense ที่ category เป็น <code>Salary</code> (category ของ income)</td><td>item ที่ไม่มี category พร้อม warning <code>category "Salary" is an income category, left empty</code></td></tr>
     <tr><td>ยอด <code>-5</code></td><td>error <code>amount must be a positive number of baht with at most 2 decimals</code></td></tr>
     <tr><td>วันที่ <code>yesterday</code></td><td>error <code>date must look like 2026-12-31 18:30 or 31/12/2026</code></td></tr>
   </table></div>
   <div class="note">มีแค่ prompt ที่ขอว่าวันที่ต้องไม่เลยวันนี้ <code>parseImportRow</code> ไม่ได้ตรวจ วันที่ในอนาคตที่ model เขียนมาจึงกลับไปเป็น item ได้ prompt ยังขอ detail ไม่เกิน 300 ตัวอักษร แต่ที่ตรวจจริงคือ 1000 ของ <code>validate</code></div>
+
+  <h2 id="withTimeOfDay"><code>withTimeOfDay(date string, now time.Time) string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>เติมส่วนที่ model ไม่ได้เขียนในวันที่ วันที่ว่างได้เวลาตอนนี้ วันที่ที่ไม่มีเวลา (<code>2026-12-13</code> หรือ <code>13/12/2026</code> ตรงกับ <code>isoDate</code> / <code>dmyDate</code> ของ import โดยไม่มีกลุ่มเวลา) ได้ <code>HH:MM</code> ของตอนนี้ แถวที่อ่านจากโน้ตที่ไม่มีเวลาจึงถูกบันทึกเป็นเวลาที่อ่าน เหมือนแถวที่เพิ่มเอง ไม่ใช่เที่ยงคืน แบบอื่นคืนไปตามเดิมให้ <a href="transaction_import.html#parseImportDate"><code>parseImportDate</code></a> อ่านหรือปฏิเสธ ส่วน import เองไม่เปลี่ยน ช่องวันที่ในไฟล์ที่ไม่มีเวลายังเป็นเที่ยงคืน</p>
+  {{pre:backend/internal/handler/transaction_extract.go:134-147}}
+  <div class="table-wrap"><table>
+    <tr><th>ค่าที่เข้า (now = 2026-12-14 09:30)</th><th>ผล</th></tr>
+    <tr><td><code>""</code></td><td><code>2026-12-14 09:30</code></td></tr>
+    <tr><td><code>2026-12-13</code></td><td><code>2026-12-13 09:30</code></td></tr>
+    <tr><td><code>13/12/2026</code></td><td><code>13/12/2026 09:30</code></td></tr>
+    <tr><td><code>2026-12-13 12:30</code></td><td>ไม่เปลี่ยน</td></tr>
+    <tr><td><code>yesterday</code></td><td>ไม่เปลี่ยน (parseImportDate ปฏิเสธ)</td></tr>
+  </table></div>
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>ผูก route (<code>router/router.go</code>) พร้อม body limit ของตัวเองและ rate limit ต่อ user</h3>
@@ -113,7 +128,7 @@
 <pre><code>curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
   -H "Authorization: Bearer $TOKEN" -F "text=ข้าวมันไก่ 60 เมื่อวาน" -F "file=@slip.jpg"
 # → 200 {"items":[{"row":1,"category_name":"Food","category_id":"0193…","type":"expense","topic":"ข้าวมันไก่",
-#        "detail":null,"amount":6000,"occurred_at":"2026-12-13T00:00:00+07:00","warnings":[]}],"errors":[]}
+#        "detail":null,"amount":6000,"occurred_at":"2026-12-13T09:30:00+07:00","warnings":[]}],"errors":[]}
 
 curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
   -H "Authorization: Bearer $TOKEN" -F "file=@notes.txt"

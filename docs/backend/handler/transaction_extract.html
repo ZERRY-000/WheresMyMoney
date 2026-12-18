@@ -113,6 +113,8 @@
         <span class="desc">ตรวจโน้ตและไฟล์ ถาม model แล้วตอบ 200 พร้อมแถวที่ตรวจแล้ว</span></li>
       <li><a href="#extractedRows"><code>extractedRows(rows []service.ExtractedRow, categories []model.Category, now time.Time) importResponse</code></a>
         <span class="desc">แถวจาก model → <code>{ items, errors }</code> ด้วยการตรวจแถวแบบ import</span></li>
+      <li><a href="#withTimeOfDay"><code>withTimeOfDay(date string, now time.Time) string</code></a>
+        <span class="desc">เติมวันที่ว่าง หรือวันที่ที่ไม่มีเวลา ด้วยเวลาตอนนี้</span></li>
       <li><a href="#examples">ตัวอย่างการใช้งาน</a>
         <span class="desc">ผูก route, ต่อใน main.go, เรียกจาก curl, เรียกจาก frontend</span></li>
     </ul>
@@ -124,12 +126,12 @@
     <span class="t-par">parameter</span><span class="t-str">"string"</span><span class="t-op">operator := ! &amp; *</span><span class="t-pun">( ) { } [ ]</span>
   </div>
   <p>ขีดจำกัดของสิ่งที่ user ส่งมา และเวลาที่ให้ model ทำงาน</p>
-  <pre><code class="go">const (
+  <pre><code class="go">
+const (
 	maxExtractBytes   = 4 * 1024 * 1024 <span class="c">// the picture or PDF; Vercel takes at most 4.5 MB a request</span>
 	maxExtractTextLen = 5000            <span class="c">// characters of the note</span>
 	<span class="c">// under the server's 30 s WriteTimeout, so a slow model still gets a JSON error back</span>
-	extractTimeout = 28 * time.Second
-)</code></pre>
+	extractTimeout = 28 * time.Second</code></pre>
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>ค่า</th><th>ใช้ที่</th></tr>
     <tr><td><code>maxExtractBytes</code></td><td>4 MB</td><td>ไฟล์ใหญ่กว่านี้ <span class="err">413</span> Vercel รับได้ไม่เกิน 4.5 MB ต่อ request route นี้มี body limit ของตัวเอง 4 MB + 64 KB เผื่อโน้ตและ header ของ multipart (<code>extractBodyLimit</code> ใน <code>router.go</code>)</td></tr>
@@ -139,17 +141,17 @@
 
   <h2 id="extractTypes"><code>var extractTypes</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>MIME type ที่ไฟล์เป็นได้ ดูจากเนื้อไฟล์ (<code>http.DetectContentType</code>) ไม่ใช่จากชื่อไฟล์หรือ <code>Content-Type</code> ที่ browser ส่งมา เป็นชนิดที่ส่งให้ model ได้ตรงๆ</p>
-  <pre><code class="go"><span class="c">// extractTypes are the files the model is sent, by the type their bytes sniff as.</span>
-var extractTypes = []string{"image/jpeg", "image/png", "image/webp", "application/pdf"}</code></pre>
+  <pre><code class="go">
+<span class="c">// extractTypes are the files the model is sent, by the type their bytes sniff as.</span></code></pre>
 
   <h2 id="WithExtractor"><code>(h *TransactionHandler) WithExtractor(ex service.Extractor) *TransactionHandler</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <p>ตั้ง <a href="../service/extract.html#Extractor"><code>Extractor</code></a> ที่ handler ใช้ แล้วคืน handler ตัวเดิม <code>main.go</code> เรียกเฉพาะตอนตั้ง <code>GEMINI_API_KEY</code> ไว้ ถ้าไม่ได้ตั้ง <code>h.extractor</code> เป็น <code>nil</code> และ <code>Extract</code> ตอบ <span class="err">503</span></p>
-  <pre><code class="go"><span class="c">// WithExtractor turns on POST /notebooks/:id/transactions/extract. Without it (no</span>
+  <pre><code class="go">
+<span class="c">// WithExtractor turns on POST /notebooks/:id/transactions/extract. Without it (no</span>
 <span class="c">// GEMINI_API_KEY) the route answers 503.</span>
 func (h *TransactionHandler) WithExtractor(ex service.Extractor) *TransactionHandler {
 	h.extractor = ex
-	return h
-}</code></pre>
+	return h</code></pre>
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
     <tr><td><code>ex</code></td><td>ตัวอ่านรายการ: <code>*service.Gemini</code> ในแอปจริง ตัวปลอมใน test</td></tr>
@@ -256,7 +258,8 @@ func (h *TransactionHandler) WithExtractor(ex service.Extractor) *TransactionHan
   <p>แปลงแถวจาก model เป็น <a href="transaction_import.html#importResponse"><code>importResponse</code></a> ตัวเดียวกับที่ import ตอบ โดยส่งทีละแถวให้ <a href="transaction_import.html#parseImportRow"><code>parseImportRow</code></a> ของ import ผลจาก model จึงไม่ได้รับความเชื่อถือมากกว่าช่องใน CSV: แปลงวันที่และยอดแบบเดียวกัน <code>validate</code> ตัวเดียวกัน จับคู่ category และ warning แบบเดียวกัน</p>
   <div class="code">
 <div><span class="c">// extractedRows checks the model's rows like the rows of an imported file. A row with no date</span></div>
-<div><span class="c">// is dated today (the prompt asks for that already; this covers a model that forgets).</span></div>
+<div><span class="c">// is dated today (the prompt asks for that already; this covers a model that forgets), and a</span></div>
+<div><span class="c">// date without a time gets the current time of day, like a row added by hand, not midnight.</span></div>
 <div>func extractedRows(rows []service.ExtractedRow, categories []model.Category, now time.Time) importResponse {</div>
 <div class="s1">	byName := map[string]model.Category{}</div>
 <div class="s1">	for _, c := range categories {</div>
@@ -264,9 +267,7 @@ func (h *TransactionHandler) WithExtractor(ex service.Extractor) *TransactionHan
 <div class="s1">	}</div>
 <div class="s1">	res := importResponse{Items: []importItem{}, Errors: []importRowError{}}</div>
 <div class="s2">	for i, r := range rows {</div>
-<div class="s2">		if strings.TrimSpace(r.Date) == "" {</div>
-<div class="s2">			r.Date = now.Format("2006-01-02")</div>
-<div class="s2">		}</div>
+<div class="s2">		r.Date = withTimeOfDay(strings.TrimSpace(r.Date), now)</div>
 <div class="s2">		fields := map[string]string{"date": r.Date, "type": r.Type, "category": r.Category, "topic": r.Topic, "detail": r.Detail, "amount": r.Amount}</div>
 <div class="s2">		cell := func(name string) string { return strings.TrimSpace(fields[name]) }</div>
 <div class="s3">		item, err := parseImportRow(cell, byName)</div>
@@ -283,13 +284,13 @@ func (h *TransactionHandler) WithExtractor(ex service.Extractor) *TransactionHan
   <h3>ลำดับการทำงาน (สีตรงกับโค้ดด้านบน)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>ทำ map จาก <code>type|ชื่อตัวเล็ก</code> ไป category แบบเดียวกับ <code>parseImport</code> และเริ่มทั้งสองลิสต์เป็น slice ว่าง (JSON ได้ <code>[]</code> ไม่ใช่ <code>null</code>)</span></li>
-    <li class="s2"><span class="badge">2</span><span>แถวที่วันที่ว่างได้วันที่วันนี้ (<code>YYYY-MM-DD</code> จึงเป็นเที่ยงคืน) prompt ขอไว้แล้ว ตรงนี้กันไว้เผื่อ model ลืม แล้วใส่ field ของแถวลง map ให้ <code>cell</code> คืนค่าที่ trim แล้ว</span></li>
+    <li class="s2"><span class="badge">2</span><span><a href="#withTimeOfDay"><code>withTimeOfDay</code></a> เติมวันที่ให้: วันที่ว่างได้เวลาตอนนี้ (prompt ขอวันนี้ไว้แล้ว ตรงนี้กันไว้เผื่อ model ลืม) วันที่ที่ไม่มีเวลาได้ชั่วโมงและนาทีของตอนนี้ จะได้ไม่ถูกบันทึกเป็นเที่ยงคืน แล้วใส่ field ของแถวลง map ให้ <code>cell</code> คืนค่าที่ trim แล้ว</span></li>
     <li class="s3"><span class="badge">3</span><span><code>parseImportRow</code> อ่านแถว: ยอด (ข้อความบาท เช่น <code>"1,234.50"</code>) แปลงเป็นสตางค์ด้วย <a href="transaction_import.html#parseAmount"><code>parseAmount</code></a> โดยไม่ผ่าน float วันที่ผ่าน <a href="transaction_import.html#parseImportDate"><code>parseImportDate</code></a> สำเร็จเข้า <code>Items</code> ไม่สำเร็จเข้า <code>Errors</code> เลขแถวคือ <code>i + 1</code> คือลำดับในลิสต์ของ model</span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>ชื่อ</th><th>คืออะไร</th></tr>
     <tr><td><code>rows</code></td><td>สิ่งที่ model เขียนมา</td></tr>
-    <tr><td><code>now</code></td><td>วันนี้แบบเวลาไทย สำหรับแถวที่ไม่มีวันที่</td></tr>
+    <tr><td><code>now</code></td><td>ตอนนี้แบบเวลาไทย สำหรับแถวที่ไม่มีวันที่หรือไม่มีเวลา</td></tr>
     <tr><td><code>byName</code></td><td><code>type|ชื่อตัวเล็ก</code> → category</td></tr>
     <tr><td><code>fields</code></td><td>แถวในรูปชื่อคอลัมน์ → ข้อความ ใช้ชื่อเดียวกับที่ <code>cell</code> ของ import ใช้</td></tr>
     <tr><td><code>cell</code></td><td>อ่าน field หนึ่งของแถว แบบ trim แล้ว</td></tr>
@@ -298,12 +299,38 @@ func (h *TransactionHandler) WithExtractor(ex service.Extractor) *TransactionHan
   <div class="table-wrap"><table>
     <tr><th>แถวจาก model</th><th>ผล (now = 2026-12-14 09:30)</th></tr>
     <tr><td><code>2026-12-13 12:30</code>, expense, <code>food</code>, ยอด <code>1,234.50</code></td><td>item แถว 1 <code>123450</code> สตางค์ ได้ category Food (ชื่อจับคู่แบบไม่สนตัวพิมพ์เล็กใหญ่)</td></tr>
-    <tr><td>วันที่ <code>""</code>, income, ยอด <code>20</code></td><td>item วันที่ <code>2026-12-14T00:00:00+07:00</code></td></tr>
+    <tr><td>วันที่ <code>""</code>, income, ยอด <code>20</code></td><td>item วันที่ <code>2026-12-14T09:30:00+07:00</code></td></tr>
+    <tr><td><code>2026-12-13</code> (ไม่มีเวลา)</td><td>item วันที่ <code>2026-12-13T09:30:00+07:00</code></td></tr>
     <tr><td>expense ที่ category เป็น <code>Salary</code> (category ของ income)</td><td>item ที่ไม่มี category พร้อม warning <code>category "Salary" is an income category, left empty</code></td></tr>
     <tr><td>ยอด <code>-5</code></td><td>error <code>amount must be a positive number of baht with at most 2 decimals</code></td></tr>
     <tr><td>วันที่ <code>yesterday</code></td><td>error <code>date must look like 2026-12-31 18:30 or 31/12/2026</code></td></tr>
   </table></div>
   <div class="note">มีแค่ prompt ที่ขอว่าวันที่ต้องไม่เลยวันนี้ <code>parseImportRow</code> ไม่ได้ตรวจ วันที่ในอนาคตที่ model เขียนมาจึงกลับไปเป็น item ได้ prompt ยังขอ detail ไม่เกิน 300 ตัวอักษร แต่ที่ตรวจจริงคือ 1000 ของ <code>validate</code></div>
+
+  <h2 id="withTimeOfDay"><code>withTimeOfDay(date string, now time.Time) string</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <p>เติมส่วนที่ model ไม่ได้เขียนในวันที่ วันที่ว่างได้เวลาตอนนี้ วันที่ที่ไม่มีเวลา (<code>2026-12-13</code> หรือ <code>13/12/2026</code> ตรงกับ <code>isoDate</code> / <code>dmyDate</code> ของ import โดยไม่มีกลุ่มเวลา) ได้ <code>HH:MM</code> ของตอนนี้ แถวที่อ่านจากโน้ตที่ไม่มีเวลาจึงถูกบันทึกเป็นเวลาที่อ่าน เหมือนแถวที่เพิ่มเอง ไม่ใช่เที่ยงคืน แบบอื่นคืนไปตามเดิมให้ <a href="transaction_import.html#parseImportDate"><code>parseImportDate</code></a> อ่านหรือปฏิเสธ ส่วน import เองไม่เปลี่ยน ช่องวันที่ในไฟล์ที่ไม่มีเวลายังเป็นเที่ยงคืน</p>
+  <pre><code class="go"><span class="c">// withTimeOfDay fills in what the model left out: a blank date becomes now, and a day without</span>
+<span class="c">// a time (2026-12-13 or 13/12/2026) gets now's hour and minute. Anything else is left for</span>
+<span class="c">// parseImportDate to read or reject.</span>
+func withTimeOfDay(date string, now time.Time) string {
+	if date == "" {
+		return now.Format("2006-01-02 15:04")
+	}
+	for _, re := range []*regexp.Regexp{isoDate, dmyDate} {
+		if p := re.FindStringSubmatch(date); p != nil &amp;&amp; p[4] == "" {
+			return date + now.Format(" 15:04")
+		}
+	}
+	return date
+}</code></pre>
+  <div class="table-wrap"><table>
+    <tr><th>ค่าที่เข้า (now = 2026-12-14 09:30)</th><th>ผล</th></tr>
+    <tr><td><code>""</code></td><td><code>2026-12-14 09:30</code></td></tr>
+    <tr><td><code>2026-12-13</code></td><td><code>2026-12-13 09:30</code></td></tr>
+    <tr><td><code>13/12/2026</code></td><td><code>13/12/2026 09:30</code></td></tr>
+    <tr><td><code>2026-12-13 12:30</code></td><td>ไม่เปลี่ยน</td></tr>
+    <tr><td><code>yesterday</code></td><td>ไม่เปลี่ยน (parseImportDate ปฏิเสธ)</td></tr>
+  </table></div>
 
   <h2 id="examples">ตัวอย่างการใช้งาน <a class="top" href="#top">↑ สารบัญ</a></h2>
   <h3>ผูก route (<code>router/router.go</code>) พร้อม body limit ของตัวเองและ rate limit ต่อ user</h3>
@@ -328,7 +355,7 @@ func (h *TransactionHandler) WithExtractor(ex service.Extractor) *TransactionHan
 <pre><code>curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
   -H "Authorization: Bearer $TOKEN" -F "text=ข้าวมันไก่ 60 เมื่อวาน" -F "file=@slip.jpg"
 # → 200 {"items":[{"row":1,"category_name":"Food","category_id":"0193…","type":"expense","topic":"ข้าวมันไก่",
-#        "detail":null,"amount":6000,"occurred_at":"2026-12-13T00:00:00+07:00","warnings":[]}],"errors":[]}
+#        "detail":null,"amount":6000,"occurred_at":"2026-12-13T09:30:00+07:00","warnings":[]}],"errors":[]}
 
 curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
   -H "Authorization: Bearer $TOKEN" -F "file=@notes.txt"
@@ -354,9 +381,9 @@ curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
 (() => {
   // ---- fill these per page ----
   // names documented on this page; their uses in snippets link to the section (h2 id)
-  const DOCUMENTED = new Set(['maxExtractBytes','maxExtractTextLen','extractTimeout','extractTypes','WithExtractor','extractedRows']);
+  const DOCUMENTED = new Set(['maxExtractBytes','maxExtractTextLen','extractTimeout','extractTypes','WithExtractor','extractedRows','withTimeOfDay']);
   // package names used in the snippets
-  const PKGS = new Set(['context','errors','io','http','slices','strings','time','utf8','echo','middleware','model','service']);
+  const PKGS = new Set(['context','errors','io','http','regexp','slices','strings','time','utf8','echo','middleware','model','service']);
   // tooltip on those links, in the page language (build.js sets it from cfg.lang)
   const LINK_TITLE = 'ไปที่ ';
   // -----------------------------

@@ -1,4 +1,4 @@
-<!--config {"lang": "en", "title": "handler/transaction_extract.go", "documented": ["maxExtractBytes", "maxExtractTextLen", "extractTimeout", "extractTypes", "WithExtractor", "extractedRows"], "pkgs": ["context", "errors", "io", "http", "slices", "strings", "time", "utf8", "echo", "middleware", "model", "service"]} -->
+<!--config {"lang": "en", "title": "handler/transaction_extract.go", "documented": ["maxExtractBytes", "maxExtractTextLen", "extractTimeout", "extractTypes", "WithExtractor", "extractedRows", "withTimeOfDay"], "pkgs": ["context", "errors", "io", "http", "regexp", "slices", "strings", "time", "utf8", "echo", "middleware", "model", "service"]} -->
   <h1><code>handler/transaction_extract.go</code></h1>
   <p class="sub">File: <code>backend/internal/handler/transaction_extract.go</code> · <a href="transaction_extract.html">ภาษาไทย</a></p>
   <p>The handler for <code>POST /notebooks/:id/transactions/extract</code> ("Read with AI"): an AI model reads transactions out of a note, a picture or a PDF the user sends, and the handler answers with them as rows. <b>Nothing is saved to the DB.</b>
@@ -23,6 +23,8 @@
         <span class="desc">Checks the note and file, asks the model, answers 200 with the checked rows</span></li>
       <li><a href="#extractedRows"><code>extractedRows(rows []service.ExtractedRow, categories []model.Category, now time.Time) importResponse</code></a>
         <span class="desc">The model's rows → <code>{ items, errors }</code>, with import's row checks</span></li>
+      <li><a href="#withTimeOfDay"><code>withTimeOfDay(date string, now time.Time) string</code></a>
+        <span class="desc">Fills in a blank date, or a day without a time, from now</span></li>
       <li><a href="#examples">Usage examples</a>
         <span class="desc">The route, the wiring in main.go, a curl call, the frontend call</span></li>
     </ul>
@@ -53,7 +55,7 @@
 
   <h2 id="Extract"><code>(h *TransactionHandler) Extract(c *echo.Context) error</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Reads the multipart fields <code>text</code> (a note), <code>file</code> (a picture or PDF, e.g. a receipt or a transfer slip) and <code>each_item</code>, asks the model, and answers <code>200</code> with the rows. At least one of <code>text</code> and <code>file</code> is needed; both is fine. <code>each_item=true</code> makes a receipt one row per item bought instead of one row for its total.</p>
-  {{code:backend/internal/handler/transaction_extract.go:37-107:s1=45-78,s2=79-88,s3=90-97,s4=98-106}}
+  {{code:backend/internal/handler/transaction_extract.go:38-108:s1=46-79,s2=80-89,s3=91-98,s4=99-107}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Notebook id not a UUID → <span class="err">400</span> <code>invalid notebook id</code>. The file is read first, because <code>FormFile</code> parses the multipart body and so reports a body over the route's limit (<span class="err">413</span>), which <code>FormValue</code> would swallow. No <code>file</code> field, or a body that isn't multipart, is fine (a note alone). Any other read error → <span class="err">400</span> <code>cannot read file</code>. File over 4 MB → <span class="err">413</span> <code>file must be at most 4 MB</code>. The type is sniffed from the bytes; not one of <code>extractTypes</code> → <span class="err">400</span> <code>file must be a JPEG, PNG or WebP picture, or a PDF</code></span></li>
@@ -78,17 +80,17 @@
 
   <h2 id="extractedRows"><code>extractedRows(rows []service.ExtractedRow, categories []model.Category, now time.Time) importResponse</code> <a class="top" href="#top">↑ Contents</a></h2>
   <p>Turns the model's rows into the same <a href="transaction_import.en.html#importResponse"><code>importResponse</code></a> that import answers, by passing each row to import's <a href="transaction_import.en.html#parseImportRow"><code>parseImportRow</code></a>. The model's output gets no more trust than a CSV cell: the same date and amount parsing, the same <code>validate</code>, the same category matching and warnings.</p>
-  {{code:backend/internal/handler/transaction_extract.go:109-132:s1=112-116,s2=117-122,s3=123-130}}
+  {{code:backend/internal/handler/transaction_extract.go:110-132:s1=114-118,s2=119-122,s3=123-130}}
   <h3>Steps (colors match the code above)</h3>
   <ol class="steps">
     <li class="s1"><span class="badge">1</span><span>Map <code>type|lower-case name</code> to the category, as <code>parseImport</code> does, and start both lists empty (so the JSON has <code>[]</code>, not <code>null</code>)</span></li>
-    <li class="s2"><span class="badge">2</span><span>A row with a blank date gets today's date (<code>YYYY-MM-DD</code>, so midnight). The prompt already asks for that; this covers a model that forgets. The row's fields go into a map, and <code>cell</code> returns one trimmed</span></li>
+    <li class="s2"><span class="badge">2</span><span><a href="#withTimeOfDay"><code>withTimeOfDay</code></a> fills in the date: a blank one becomes now (the prompt already asks for today; this covers a model that forgets), and a day without a time gets now's hour and minute, so it isn't saved at midnight. The row's fields go into a map, and <code>cell</code> returns one trimmed</span></li>
     <li class="s3"><span class="badge">3</span><span><code>parseImportRow</code> reads the row: the amount (baht text such as <code>"1,234.50"</code>) becomes satang with <a href="transaction_import.en.html#parseAmount"><code>parseAmount</code></a>, without a float; the date goes through <a href="transaction_import.en.html#parseImportDate"><code>parseImportDate</code></a>. Success goes in <code>Items</code>, failure in <code>Errors</code>; the row number is <code>i + 1</code>, the position in the model's list</span></li>
   </ol>
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>
     <tr><td><code>rows</code></td><td>What the model wrote</td></tr>
-    <tr><td><code>now</code></td><td>Today in Thai time, for a row without a date</td></tr>
+    <tr><td><code>now</code></td><td>Now in Thai time, for a row without a date or a time</td></tr>
     <tr><td><code>byName</code></td><td><code>type|lower-case name</code> → the category</td></tr>
     <tr><td><code>fields</code></td><td>The row as column name → text, the names import's <code>cell</code> uses</td></tr>
     <tr><td><code>cell</code></td><td>Reads one field of the row, trimmed</td></tr>
@@ -97,12 +99,25 @@
   <div class="table-wrap"><table>
     <tr><th>Model row</th><th>Result (now = 2026-12-14 09:30)</th></tr>
     <tr><td><code>2026-12-13 12:30</code>, expense, <code>food</code>, amount <code>1,234.50</code></td><td>item, row 1, <code>123450</code> satang, the Food category (names match ignoring case)</td></tr>
-    <tr><td>date <code>""</code>, income, amount <code>20</code></td><td>item dated <code>2026-12-14T00:00:00+07:00</code></td></tr>
+    <tr><td>date <code>""</code>, income, amount <code>20</code></td><td>item dated <code>2026-12-14T09:30:00+07:00</code></td></tr>
+    <tr><td><code>2026-12-13</code> (no time)</td><td>item dated <code>2026-12-13T09:30:00+07:00</code></td></tr>
     <tr><td>expense with category <code>Salary</code> (an income category)</td><td>item without a category, warning <code>category "Salary" is an income category, left empty</code></td></tr>
     <tr><td>amount <code>-5</code></td><td>error <code>amount must be a positive number of baht with at most 2 decimals</code></td></tr>
     <tr><td>date <code>yesterday</code></td><td>error <code>date must look like 2026-12-31 18:30 or 31/12/2026</code></td></tr>
   </table></div>
   <div class="note">Only the prompt asks that a date not be after today; <code>parseImportRow</code> does not check it, so a future date the model writes comes back as an item. The prompt also asks for a detail of at most 300 characters, but the check here is <code>validate</code>'s 1000.</div>
+
+  <h2 id="withTimeOfDay"><code>withTimeOfDay(date string, now time.Time) string</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <p>What the model left out of a date. A blank date becomes now; a day without a time (<code>2026-12-13</code> or <code>13/12/2026</code>, matched by import's <code>isoDate</code> / <code>dmyDate</code> with no time group) gets now's <code>HH:MM</code>, so a row read from a note with no time is saved at the time it was read, like a row added by hand, not at midnight. Anything else is returned as it is, for <a href="transaction_import.en.html#parseImportDate"><code>parseImportDate</code></a> to read or reject. Import itself is unchanged: a file's date-only cell is still midnight.</p>
+  {{pre:backend/internal/handler/transaction_extract.go:134-147}}
+  <div class="table-wrap"><table>
+    <tr><th>Input (now = 2026-12-14 09:30)</th><th>Result</th></tr>
+    <tr><td><code>""</code></td><td><code>2026-12-14 09:30</code></td></tr>
+    <tr><td><code>2026-12-13</code></td><td><code>2026-12-13 09:30</code></td></tr>
+    <tr><td><code>13/12/2026</code></td><td><code>13/12/2026 09:30</code></td></tr>
+    <tr><td><code>2026-12-13 12:30</code></td><td>unchanged</td></tr>
+    <tr><td><code>yesterday</code></td><td>unchanged (parseImportDate rejects it)</td></tr>
+  </table></div>
 
   <h2 id="examples">Usage examples <a class="top" href="#top">↑ Contents</a></h2>
   <h3>The route (<code>router/router.go</code>), with its own body limit and a per-user rate limit</h3>
@@ -113,7 +128,7 @@
 <pre><code>curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
   -H "Authorization: Bearer $TOKEN" -F "text=lunch 60 yesterday" -F "file=@slip.jpg"
 # → 200 {"items":[{"row":1,"category_name":"Food","category_id":"0193…","type":"expense","topic":"lunch",
-#        "detail":null,"amount":6000,"occurred_at":"2026-12-13T00:00:00+07:00","warnings":[]}],"errors":[]}
+#        "detail":null,"amount":6000,"occurred_at":"2026-12-13T09:30:00+07:00","warnings":[]}],"errors":[]}
 
 curl -X POST "localhost:1323/notebooks/$NB/transactions/extract" \
   -H "Authorization: Bearer $TOKEN" -F "file=@notes.txt"
