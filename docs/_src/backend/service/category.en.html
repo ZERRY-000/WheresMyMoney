@@ -7,7 +7,7 @@
   <nav class="toc" id="top">
     <strong>Contents</strong>
     <ul>
-      <li><a href="#CategoryService"><code>NewCategoryService(repo *repository.CategoryRepository) *CategoryService</code></a>
+      <li><a href="#CategoryService"><code>NewCategoryService(repo CategoryStore) *CategoryService</code></a>
         <span class="desc">The struct holding the repository, and its constructor</span></li>
       <li><a href="#List"><code>List(ctx, userID uuid.UUID, typ string) ([]model.Category, error)</code></a>
         <span class="desc">The user's categories, optionally filtered by type</span></li>
@@ -24,9 +24,9 @@
     </ul>
   </nav>
 
-  <h2 id="CategoryService"><a id="NewCategoryService"></a><code>NewCategoryService(repo *repository.CategoryRepository) *CategoryService</code> <a class="top" href="#top">↑ Contents</a></h2>
+  <h2 id="CategoryService"><a id="NewCategoryService"></a><code>NewCategoryService(repo CategoryStore) *CategoryService</code> <a class="top" href="#top">↑ Contents</a></h2>
   {{legend}}
-  <p>The struct holding the <code>CategoryRepository</code>. Built once in <code>main.go</code> and passed to <code>NewCategoryHandler</code>.</p>
+  <p>The struct holding a <code>CategoryStore</code>, the interface in <code>service/stores.go</code> that <code>CategoryRepository</code> implements, so tests can pass a fake (for example a failing database). Built once in <code>main.go</code> and passed to <code>NewCategoryHandler</code>.</p>
   {{pre:backend/internal/service/category.go:12-18}}
   <div class="table-wrap"><table>
     <tr><th>Name</th><th>What it is</th></tr>

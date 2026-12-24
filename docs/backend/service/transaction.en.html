@@ -186,14 +186,14 @@ func (e *BatchError) Error() string {
   </table></div>
 
   <h2 id="TransactionService"><a id="NewTransactionService"></a><code>NewTransactionService(repo, notebooks, categories) *TransactionService</code> <a class="top" href="#top">↑ Contents</a></h2>
-  <p>Holds three repositories, because it checks notebooks and categories too, not just transactions. The <code>NotebookRepository</code> and <code>CategoryRepository</code> are the same instances the notebook and category services use (built once in <code>main.go</code>).</p>
+  <p>Holds three repositories, because it checks notebooks and categories too, not just transactions. The <code>NotebookRepository</code> and <code>CategoryRepository</code> are the same instances the notebook and category services use (built once in <code>main.go</code>). The fields are interfaces from <code>service/stores.go</code>, so tests can pass fakes instead of a database.</p>
   <pre><code class="go">type TransactionService struct {
-	repo       *repository.TransactionRepository
-	notebooks  *repository.NotebookRepository
-	categories *repository.CategoryRepository
+	repo       TransactionStore
+	notebooks  NotebookStore
+	categories CategoryStore
 }
 
-func NewTransactionService(repo *repository.TransactionRepository, notebooks *repository.NotebookRepository, categories *repository.CategoryRepository) *TransactionService {
+func NewTransactionService(repo TransactionStore, notebooks NotebookStore, categories CategoryStore) *TransactionService {
 	return &amp;TransactionService{repo: repo, notebooks: notebooks, categories: categories}
 }</code></pre>
   <div class="table-wrap"><table>

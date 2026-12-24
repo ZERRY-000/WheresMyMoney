@@ -55,11 +55,11 @@ func minutesUp(d time.Duration) int {
 
 type AuthService struct {
 	users     *UserService
-	throttle  *repository.LoginThrottleRepository
+	throttle  LoginThrottleStore
 	jwtSecret []byte
 }
 
-func NewAuthService(users *UserService, throttle *repository.LoginThrottleRepository, jwtSecret string) *AuthService {
+func NewAuthService(users *UserService, throttle LoginThrottleStore, jwtSecret string) *AuthService {
 	return &AuthService{users: users, throttle: throttle, jwtSecret: []byte(jwtSecret)}
 }
 

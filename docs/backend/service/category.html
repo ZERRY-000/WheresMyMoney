@@ -97,7 +97,7 @@
   <nav class="toc" id="top">
     <strong>สารบัญ</strong>
     <ul>
-      <li><a href="#CategoryService"><code>NewCategoryService(repo *repository.CategoryRepository) *CategoryService</code></a>
+      <li><a href="#CategoryService"><code>NewCategoryService(repo CategoryStore) *CategoryService</code></a>
         <span class="desc">struct ที่ถือ repository และตัวสร้าง</span></li>
       <li><a href="#List"><code>List(ctx, userID uuid.UUID, typ string) ([]model.Category, error)</code></a>
         <span class="desc">category ของ user กรองด้วย type ได้</span></li>
@@ -114,17 +114,17 @@
     </ul>
   </nav>
 
-  <h2 id="CategoryService"><a id="NewCategoryService"></a><code>NewCategoryService(repo *repository.CategoryRepository) *CategoryService</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
+  <h2 id="CategoryService"><a id="NewCategoryService"></a><code>NewCategoryService(repo CategoryStore) *CategoryService</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
   <div class="legend">
     <span class="t-kw">keyword</span><span class="t-ty">type</span><span class="t-fn">function</span><span class="t-pkg">package</span>
     <span class="t-par">parameter</span><span class="t-str">"string"</span><span class="t-op">operator := ! &amp; *</span><span class="t-pun">( ) { } [ ]</span>
   </div>
-  <p>struct ที่ถือ <code>CategoryRepository</code> สร้างครั้งเดียวใน <code>main.go</code> แล้วส่งให้ <code>NewCategoryHandler</code></p>
+  <p>struct ที่ถือ <code>CategoryStore</code> ซึ่งเป็น interface ใน <code>service/stores.go</code> ที่ <code>CategoryRepository</code> ทำตาม เทสจึงใส่ตัวปลอมแทนได้ (เช่น DB ที่พัง) สร้างครั้งเดียวใน <code>main.go</code> แล้วส่งให้ <code>NewCategoryHandler</code></p>
   <pre><code class="go">type CategoryService struct {
-	repo *repository.CategoryRepository
+	repo CategoryStore
 }
 
-func NewCategoryService(repo *repository.CategoryRepository) *CategoryService {
+func NewCategoryService(repo CategoryStore) *CategoryService {
 	return &amp;CategoryService{repo: repo}
 }</code></pre>
   <div class="table-wrap"><table>

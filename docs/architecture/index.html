@@ -409,7 +409,7 @@
       <dt>แลกกับ</dt><dd>รูปผ่าน API ก่อนถึง Gemini (body ใหญ่ขึ้น, จำกัด 4 MB) · API ต้องรอ AI สูงสุด 28 วินาทีภายใน timeout 30 วินาที</dd></dl></div>
     <div class="card"><h3>handler → service → repository</h3><dl>
       <dt>ทำไม</dt><dd>แยก HTTP, กฎธุรกิจ และ SQL ออกจากกัน แต่ละชั้นอ่านง่าย · resource ใหม่ทำตามแบบ notebook</dd>
-      <dt>แลกกับ</dt><dd>service ส่วนใหญ่แค่ส่งต่อ · service ส่วนใหญ่รับ struct ตรงๆ ไม่ใช่ interface เลยเขียน unit test ที่ mock DB ยังไม่ได้ (ยกเว้นส่วน Google กับ <code>Extractor</code> ที่เป็น interface แล้ว)</dd></dl></div>
+      <dt>แลกกับ</dt><dd>service ส่วนใหญ่แค่ส่งต่อ · service รับ repository เป็น interface (<code>service/stores.go</code>) เพิ่ม method ใน repository ต้องเพิ่มที่นั่นด้วย แต่ได้เทสที่ไม่ต้องมี DB (<code>router/db_error_test.go</code> เช็กว่า DB พังแล้วได้ <code>500</code>)</dd></dl></div>
     <div class="card"><h3>เวลาไทย (ICT, UTC+7) แบบตายตัว</h3><dl>
       <dt>ทำไม</dt><dd>export, import, <code>/summary/periods</code> และ extract ต้องรู้ว่า "วันนี้" / "เดือนนี้" ของผู้ใช้คือช่วงไหน · ไทยไม่มี daylight saving · <code>time.FixedZone</code> ไม่ต้องพึ่ง tzdata ซึ่งบน Windows ไม่มี</dd>
       <dt>แลกกับ</dt><dd>ถ้ามีผู้ใช้ต่างประเทศต้องส่ง timezone เข้ามาเพิ่ม</dd></dl></div>
@@ -418,9 +418,6 @@
   <!-- ===== Next ===== -->
   <h2 id="next">Next steps <a class="top" href="#top">↑ สารบัญ</a></h2>
   <ol>
-    <li><b>Unit test</b> handler / service: refactor ให้ service รับ interface ก่อน (แบบที่ <code>GoogleUserStore</code> กับ <code>Extractor</code> ทำแล้ว) แล้วค่อยเทสเคส DB พังได้ <code>500</code></li>
-    <li><b>Bruno</b>: เทสชื่อสมุดยาว 100 ตัวอักษร (ผ่าน) กับ 101 ตัวอักษร (<code>400</code>)</li>
-    <li><b>ปรับ seed</b>: รายรับในสมุด Daily ไม่ให้เป็น Gift เกือบทั้งหมด</li>
     <li><b>ยกเลิกการผูก Google</b> (Disconnect) ในหน้า Account · ต้องไม่ปล่อยให้ user ไม่มีทั้งรหัสผ่านและ Google</li>
     <li><b>ลืมรหัสผ่านทางอีเมล</b>: ต้องมีโดเมนและผู้ให้บริการส่งอีเมลก่อน · ระหว่างนี้ผู้ใช้ Gmail กู้บัญชีด้วย Google sign-in</li>
     <li><b>[ไอเดีย ยังไม่ใช่แผน] ติดตามหนี้</b> เช่น กยศ. (ตาราง <code>debts</code>) ดู <code>_script/debt-idea.md</code></li>

@@ -6,14 +6,14 @@ import (
 	"github.com/google/uuid"
 
 	"wheresmymoney/internal/model"
-	"wheresmymoney/internal/repository"
 )
 
+// NotebookService passes each call to the repository, as an interface so tests need no database.
 type NotebookService struct {
-	repo *repository.NotebookRepository
+	repo NotebookStore
 }
 
-func NewNotebookService(repo *repository.NotebookRepository) *NotebookService {
+func NewNotebookService(repo NotebookStore) *NotebookService {
 	return &NotebookService{repo: repo}
 }
 
