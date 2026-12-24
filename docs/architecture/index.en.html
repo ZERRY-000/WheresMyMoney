@@ -409,7 +409,7 @@
       <dt>Cost</dt><dd>Pictures pass through the API on their way to Gemini (bigger bodies, a 4 MB cap) · the API waits up to 28 seconds for the AI, inside the 30 second timeout</dd></dl></div>
     <div class="card"><h3>handler → service → repository</h3><dl>
       <dt>Why</dt><dd>Keeps HTTP, business rules and SQL apart, so each layer is easy to read · new resources copy the notebook pattern</dd>
-      <dt>Cost</dt><dd>Most services just pass calls through · most services take concrete structs, not interfaces, so unit tests that mock the DB aren't possible yet (the Google parts and <code>Extractor</code> are interfaces already)</dd></dl></div>
+      <dt>Cost</dt><dd>Most services just pass calls through · services take the repositories as interfaces (<code>service/stores.go</code>), so a new repository method has to be added there too; in return tests run without a DB (<code>router/db_error_test.go</code> checks that a failing DB gives a <code>500</code>)</dd></dl></div>
     <div class="card"><h3>A fixed Thai time zone (ICT, UTC+7)</h3><dl>
       <dt>Why</dt><dd>Export, import, <code>/summary/periods</code> and extract need the user's "today" / "this month" · Thailand has no daylight saving time · <code>time.FixedZone</code> needs no tzdata, which Windows lacks</dd>
       <dt>Cost</dt><dd>Users abroad would need a time zone parameter</dd></dl></div>
@@ -418,9 +418,6 @@
   <!-- ===== Next ===== -->
   <h2 id="next">Next steps <a class="top" href="#top">↑ Contents</a></h2>
   <ol>
-    <li><b>Unit tests</b> for handlers / services: first refactor the services to take interfaces (as <code>GoogleUserStore</code> and <code>Extractor</code> already do), then test that a failing DB gives a <code>500</code></li>
-    <li><b>Bruno</b>: test notebook names of 100 characters (accepted) and 101 characters (<code>400</code>)</li>
-    <li><b>Seed tweak</b>: income in the Daily notebook shouldn't be almost all Gift</li>
     <li><b>Disconnect Google</b> on the Account page · it must never leave a user with neither a password nor Google</li>
     <li><b>Forgot password by email</b>: needs a domain and an email provider first · until then, Gmail users recover through Google sign-in</li>
     <li><b>[Idea, not a plan] Debt tracking</b>, e.g. a student loan (a <code>debts</code> table), see <code>_script/debt-idea.md</code></li>

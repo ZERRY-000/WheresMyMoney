@@ -186,14 +186,14 @@ func (e *BatchError) Error() string {
   </table></div>
 
   <h2 id="TransactionService"><a id="NewTransactionService"></a><code>NewTransactionService(repo, notebooks, categories) *TransactionService</code> <a class="top" href="#top">↑ สารบัญ</a></h2>
-  <p>ถือ repository สามตัว เพราะต้องเช็คสมุดและ category ด้วย ไม่ใช่แค่ transaction <code>NotebookRepository</code> กับ <code>CategoryRepository</code> เป็นตัวเดียวกับที่ notebook และ category service ใช้ (สร้างครั้งเดียวใน <code>main.go</code>)</p>
+  <p>ถือ repository สามตัว เพราะต้องเช็คสมุดและ category ด้วย ไม่ใช่แค่ transaction <code>NotebookRepository</code> กับ <code>CategoryRepository</code> เป็นตัวเดียวกับที่ notebook และ category service ใช้ (สร้างครั้งเดียวใน <code>main.go</code>) field เป็น interface จาก <code>service/stores.go</code> เทสจึงใส่ตัวปลอมแทน DB ได้</p>
   <pre><code class="go">type TransactionService struct {
-	repo       *repository.TransactionRepository
-	notebooks  *repository.NotebookRepository
-	categories *repository.CategoryRepository
+	repo       TransactionStore
+	notebooks  NotebookStore
+	categories CategoryStore
 }
 
-func NewTransactionService(repo *repository.TransactionRepository, notebooks *repository.NotebookRepository, categories *repository.CategoryRepository) *TransactionService {
+func NewTransactionService(repo TransactionStore, notebooks NotebookStore, categories CategoryStore) *TransactionService {
 	return &amp;TransactionService{repo: repo, notebooks: notebooks, categories: categories}
 }</code></pre>
   <div class="table-wrap"><table>
