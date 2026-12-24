@@ -1,0 +1,13 @@
+{
+  "name": "WheresMyMoney",
+  "short_name": "WheresMyMoney",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#fbfbfb",
+  "theme_color": "#050505",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
