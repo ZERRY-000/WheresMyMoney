@@ -6,14 +6,14 @@ import (
 	"github.com/google/uuid"
 
 	"wheresmymoney/internal/model"
-	"wheresmymoney/internal/repository"
 )
 
+// CategoryService passes each call to the repository, as an interface so tests need no database.
 type CategoryService struct {
-	repo *repository.CategoryRepository
+	repo CategoryStore
 }
 
-func NewCategoryService(repo *repository.CategoryRepository) *CategoryService {
+func NewCategoryService(repo CategoryStore) *CategoryService {
 	return &CategoryService{repo: repo}
 }
 

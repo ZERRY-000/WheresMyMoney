@@ -8,17 +8,16 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"wheresmymoney/internal/model"
-	"wheresmymoney/internal/repository"
 )
 
 // ErrWrongPassword means the current password given to ChangePassword doesn't match.
 var ErrWrongPassword = errors.New("current password is wrong")
 
 type UserService struct {
-	repo *repository.UserRepository
+	repo UserStore
 }
 
-func NewUserService(repo *repository.UserRepository) *UserService {
+func NewUserService(repo UserStore) *UserService {
 	return &UserService{repo: repo}
 }
 

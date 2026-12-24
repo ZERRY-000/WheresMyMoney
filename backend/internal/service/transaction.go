@@ -36,12 +36,12 @@ func (e *BatchError) Error() string {
 }
 
 type TransactionService struct {
-	repo       *repository.TransactionRepository
-	notebooks  *repository.NotebookRepository
-	categories *repository.CategoryRepository
+	repo       TransactionStore
+	notebooks  NotebookStore
+	categories CategoryStore
 }
 
-func NewTransactionService(repo *repository.TransactionRepository, notebooks *repository.NotebookRepository, categories *repository.CategoryRepository) *TransactionService {
+func NewTransactionService(repo TransactionStore, notebooks NotebookStore, categories CategoryStore) *TransactionService {
 	return &TransactionService{repo: repo, notebooks: notebooks, categories: categories}
 }
 
