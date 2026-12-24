@@ -1,0 +1,38 @@
+info:
+  name: createNotebookNameMaxLength
+  type: http
+  seq: 9
+
+http:
+  method: POST
+  url: "{{URL}}/notebooks"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "{{longNotebookName}}"
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // Thai letters are 3 bytes each: the limit counts characters, not bytes
+        bru.setVar("longNotebookName", "ก".repeat(100));
+    - type: tests
+      code: |-
+        test("100-character name returns 201", function () {
+          expect(bru.getVar("longNotebookName")).to.have.lengthOf(100);
+          expect(res.status).to.equal(201);
+          expect(res.body.name).to.have.lengthOf(100);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
