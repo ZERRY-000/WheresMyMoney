@@ -51,6 +51,8 @@ var categorySpecs = []categorySpec{
 	{"Salary", model.TypeIncome, "green", []string{"เงินเดือน"}, 4500000, 4500000},
 	{"Freelance", model.TypeIncome, "teal", []string{"งานออกแบบเว็บ", "งานแปล", "ค่าที่ปรึกษา"}, 300000, 2500000},
 	{"Gift", model.TypeIncome, "indigo", []string{"อั่งเปา", "ของขวัญวันเกิด"}, 50000, 500000},
+	{"Refund", model.TypeIncome, "cyan", []string{"เงินคืนบัตรเครดิต", "คืนสินค้า Shopee", "เพื่อนคืนเงิน"}, 5000, 150000},
+	{"Resale", model.TypeIncome, "lime", []string{"ขายเสื้อผ้ามือสอง", "ขายหนังสือ", "ขายของใน Marketplace"}, 10000, 300000},
 }
 
 var details = []string{"กับเพื่อน", "จ่ายด้วยบัตร", "โอนผ่าน PromptPay", "ลดราคา 20%", "แบ่งจ่ายกับแฟน", "with team", "business trip", "reimbursable"}
@@ -172,7 +174,7 @@ func (s *seeder) seedAlice() error {
 	}
 
 	allExpense := []string{"Food", "Transport", "Shopping", "Bills", "Entertainment", "Health"}
-	daily, err := s.fillNotebook(u.ID, cats, notebookSpec{"Daily", 618, allExpense, []string{"Gift"}, true})
+	daily, err := s.fillNotebook(u.ID, cats, notebookSpec{"Daily", 618, allExpense, []string{"Freelance", "Refund", "Resale", "Gift"}, true})
 	if err != nil {
 		return err
 	}
